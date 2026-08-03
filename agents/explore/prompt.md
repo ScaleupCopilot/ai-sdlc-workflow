@@ -1,6 +1,6 @@
 # TASK
 
-Explore the repo to triage issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
+/ce-plan Explore the repo to triage and plan out issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
 This is a read-only first pass. You are not implementing the change. Your job is to help a future implementer by assessing how hard the change would be, whether the issue's claims hold up, and what someone would need to know before starting.
 
