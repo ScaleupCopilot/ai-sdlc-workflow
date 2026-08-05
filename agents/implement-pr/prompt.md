@@ -1,6 +1,6 @@
 # TASK
 
-Address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
+/ce-work Address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
