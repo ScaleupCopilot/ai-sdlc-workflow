@@ -16,7 +16,7 @@ Read the project's domain and architecture docs before changing code:
 - `docs/adr/` if relevant
 - `.sandcastle/CODING_STANDARDS.md`
 
-Explore the repo and relevant tests before editing.
+Explore the repo and relevant tests before editing. Check for any files or work that is currently on the branch, that may contribute to the current task / issue - don't re-perform that same work, use what's available.
 
 Write the plan as described in the issue to the "docs/plans" folder to preserve history of features. Review comment history and make any updates to the plans that are necessary.
 
