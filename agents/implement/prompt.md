@@ -1,6 +1,6 @@
 # TASK
 
-Implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
+/ce-work Implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issues content.
 
 You are on branch `{{BRANCH}}`, already created from `main`.
 
@@ -18,6 +18,8 @@ Read the project's domain and architecture docs before changing code:
 
 Explore the repo and relevant tests before editing.
 
+Write the plan as described in the issue to the "docs/plans" folder to preserve history of features. Review comment history and make any updates to the plans that are necessary.
+
 # EXECUTION
 
 Where a test seam already exists, or a new one is being proposed, do red-green-refactor:
@@ -29,7 +31,7 @@ Where a test seam already exists, or a new one is being proposed, do red-green-r
 
 Do not improvise new test seams, such as extracting out a function so that it can be tested in isolation. This creates spaghetti tests.
 
-Run `npm run typecheck` before committing. Run focused tests where relevant.
+Run focused tests where relevant.
 
 # COMMIT
 
