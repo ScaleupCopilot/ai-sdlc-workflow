@@ -37,5 +37,6 @@ Do not push the branch.
 Do not close the issue.
 Do not edit labels.
 Do not create or edit PRs.
+Fix any merge conflicts on the PR.
 
 When complete, output `<promise>COMPLETE</promise>`.

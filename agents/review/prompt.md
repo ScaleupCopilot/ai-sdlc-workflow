@@ -48,5 +48,6 @@ Do not edit labels.
 Do not mark review threads resolved.
 Do not create GitHub comments yourself.
 Do not commit any code or fixes.
+Fix any merge conflicts on the PR.
 
 When complete, output `<promise>COMPLETE</promise>`.
