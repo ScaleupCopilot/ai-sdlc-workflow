@@ -37,6 +37,8 @@ Run focused tests where relevant.
 
 Make one or more commits on `{{BRANCH}}` with conventional commit messages.
 
+Use /mattpocock-skills:pr to create the message for the PR 
+
 Do not push the branch.
 Do not close the issue.
 Do not edit labels.
