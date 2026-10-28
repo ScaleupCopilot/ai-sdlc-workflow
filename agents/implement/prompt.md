@@ -2,6 +2,8 @@
 
 /ce-work Implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issues content.
 
+Use /mattpocock-skills:pr to create the PR.
+
 You are on branch `{{BRANCH}}`, already created from `main`.
 
 # ISSUE
@@ -36,8 +38,6 @@ Run focused tests where relevant.
 # COMMIT
 
 Make one or more commits on `{{BRANCH}}` with conventional commit messages.
-
-Use /mattpocock-skills:pr to create the message for the PR 
 
 Do not push the branch.
 Do not close the issue.
