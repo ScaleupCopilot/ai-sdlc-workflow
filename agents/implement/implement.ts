@@ -1,7 +1,14 @@
 import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
-import { claudeAgent, fail, required, safeSh, sh } from "../shared/common";
+import {
+  claudeAgent,
+  fail,
+  outputDir,
+  required,
+  safeSh,
+  sh,
+} from "../shared/common";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -23,6 +30,7 @@ try {
       ISSUE_TITLE,
       BRANCH,
       ISSUE_CONTEXT: issueContext,
+      PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },
   });
 

@@ -2,7 +2,7 @@
 
 /ce-work Implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issues content.
 
-Use /mattpocock-skills:pr to create the PR.
+When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 
 You are on branch `{{BRANCH}}`, already created from `main`.
 
