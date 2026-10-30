@@ -38,7 +38,7 @@ If you change code, commit with a conventional commit message.
 
 Do not push.
 Do not edit labels.
-Do not resolve review threads.
+Do not resolve review threads yourself; the workflow resolves threads you report as fixed.
 Do not create GitHub comments yourself.
 Fix any merge conflicts on the PR.
 

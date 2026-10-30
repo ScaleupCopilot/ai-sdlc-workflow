@@ -15,6 +15,7 @@ export interface InlineComment {
 export interface ThreadReply {
   readonly commentId: string;
   readonly body: string;
+  readonly resolved: boolean;
 }
 
 export interface ReviewOutput {
@@ -57,6 +58,7 @@ const parseReply = (value: unknown): ThreadReply => {
   return {
     commentId: asString(record.commentId, "reply commentId"),
     body: asString(record.body ?? record.comment, "reply body"),
+    resolved: record.resolved === true,
   };
 };
 

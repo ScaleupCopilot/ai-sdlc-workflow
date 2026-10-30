@@ -20,6 +20,7 @@ export interface PullRequestContext {
   readonly prCommentsJson: string;
   readonly diffLines: Map<string, Set<number>>;
   readonly validReplyIds: Set<string>;
+  readonly threadIdByCommentId: Map<string, string>;
 }
 
 export const fetchPullRequestContext = (
@@ -167,5 +168,8 @@ query($owner:String!,$repo:String!,$number:Int!) {
     prCommentsJson: JSON.stringify(prComments, null, 2),
     diffLines: parseDiffLines(diff),
     validReplyIds: new Set(reviewThreads.map((comment) => comment.commentId)),
+    threadIdByCommentId: new Map(
+      reviewThreads.map((comment) => [comment.commentId, comment.threadId]),
+    ),
   };
 };

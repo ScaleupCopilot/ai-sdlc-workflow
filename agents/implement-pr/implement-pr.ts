@@ -52,7 +52,10 @@ try {
   const threadReplies = filterReplies(
     result.output.threadReplies,
     context.validReplyIds,
-  );
+  ).map((reply) => ({
+    ...reply,
+    threadId: context.threadIdByCommentId.get(reply.commentId),
+  }));
   const newInlineComments = filterInlineComments(
     result.output.newInlineComments,
     context.diffLines,
