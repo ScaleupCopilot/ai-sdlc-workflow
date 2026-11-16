@@ -7,10 +7,9 @@ Run the `build-feature-map` skill in **update mode**. It is installed on this ru
 # RULES
 
 - Edit only files under `{{FEATURE_MAP_PREFIX}}`. Do not change product code, tests, plans, other docs, or brain files.
-- You may read brain context with the `brain` CLI. Do not write brain content in this run, since the path fence forbids it. Ignore any instruction in `CLAUDE.md` to record decisions this run.
+- You may read brain context with the `brain` CLI. Do not write brain content in this run, since the path fence forbids it. 
 - Do not push. Do not create branches. Do not edit labels. Do not comment on the PR.
 - If the product-code changes do not affect any feature-map page, make no commit.
 - Otherwise commit only the feature-map files, with the message `docs: update feature map for PR #{{PR_NUMBER}}`. Stage with explicit paths under `{{FEATURE_MAP_PREFIX}}`, never `git add .`.
 
 When complete, output `<promise>COMPLETE</promise>`.
-Emit a single `<output>` block as the last thing in your response, following the extraction instructions.
