@@ -33,6 +33,8 @@ Run focused tests where relevant.
 
 Make one or more commits on `{{BRANCH}}` with conventional commit messages.
 
+When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
+
 Do not push the branch.
 Do not close the issue.
 Do not edit labels.
