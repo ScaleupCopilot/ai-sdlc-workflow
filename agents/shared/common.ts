@@ -39,6 +39,22 @@ export const gh = (args: string[]): string =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+// Context files an earlier workflow step writes to OUTPUT_DIR. The workflow YAML repeats these names.
+export const ISSUE_CONTEXT_FILE = "issue_context.txt";
+export const PR_VIEW_FILE = "pr_view.txt";
+
+/**
+ * Reads a context file that an earlier workflow step wrote to OUTPUT_DIR. Returns "" when it
+ * is missing. Agent scripts use this instead of calling `gh`, so the agent step needs no token.
+ */
+export const readContextFile = (filename: string): string => {
+  try {
+    return fs.readFileSync(path.join(outputDir(), filename), "utf8");
+  } catch {
+    return "";
+  }
+};
+
 export const writeJson = (filename: string, value: unknown): void => {
   fs.mkdirSync(outputDir(), { recursive: true });
   fs.writeFileSync(
