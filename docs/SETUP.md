@@ -15,6 +15,8 @@ changes, pushes and commits show up as `sdlc-agent[bot]`.
    - Contents: Read & write
    - Issues: Read & write
    - Pull requests: Read & write
+   - Workflows: Read & write (GitHub rejects an App's push that touches
+     `.github/workflows/`, e.g. when update-branch merges in workflow changes)
    - Metadata: Read
 2. **Generate a private key** on the App's page and download the `.pem` file.
 3. **Install the App** on `roughley/startup-sourcing` and on `roughley/sdlc-skills`

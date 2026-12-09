@@ -39,8 +39,10 @@ export const gh = (args: string[]): string =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-// Context files an earlier workflow step writes to OUTPUT_DIR. The workflow YAML repeats these names.
+/** Issue view the "Fetch issue context" workflow step writes to OUTPUT_DIR. The YAML repeats this name. */
 export const ISSUE_CONTEXT_FILE = "issue_context.txt";
+
+/** PR view the "Fetch PR view" workflow step writes to OUTPUT_DIR. The YAML repeats this name. */
 export const PR_VIEW_FILE = "pr_view.txt";
 
 /**

@@ -1,7 +1,7 @@
 import { gh, readContextFile, safeSh, sh } from "./common";
 import { parseDiffLines } from "./diff-lines";
 
-/** File in OUTPUT_DIR that `fetch-context.ts pr` writes and agent scripts read. */
+/** File in OUTPUT_DIR that `fetch-context.ts <pr-number>` writes and agent scripts read. */
 export const PR_CONTEXT_FILE = "pr_context.json";
 
 export interface ReviewThreadComment {
@@ -184,7 +184,7 @@ query($owner:String!,$repo:String!,$number:Int!) {
 };
 
 /**
- * Builds the full PR context from the data file written by `fetch-context.ts pr` plus the
+ * Builds the full PR context from the data file written by `fetch-context.ts <pr-number>` plus the
  * local git diff. Makes no GitHub API calls.
  */
 export const loadPullRequestContext = (): PullRequestContext => {
