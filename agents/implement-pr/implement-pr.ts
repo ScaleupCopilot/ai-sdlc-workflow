@@ -9,7 +9,7 @@ import {
   writeJson,
   writeText,
 } from "../shared/common";
-import { loadPullRequestContext } from "../shared/review-context";
+import { fetchPullRequestContext } from "../shared/review-context";
 import {
   filterInlineComments,
   filterReplies,
@@ -21,7 +21,7 @@ const PR_NUMBER = required("PR_NUMBER");
 const BRANCH = required("BRANCH");
 
 try {
-  const context = loadPullRequestContext();
+  const context = fetchPullRequestContext(PR_NUMBER);
 
   const result = await runWithExtraction({
     name: `implement-pr-${PR_NUMBER}`,

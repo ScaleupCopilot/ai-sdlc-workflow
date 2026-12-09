@@ -8,7 +8,6 @@ import {
   asString,
   claudeAgent,
   fail,
-  readContextFile,
   required,
   sh,
   standardSchema,
@@ -30,7 +29,8 @@ const BRANCH = required("BRANCH");
 const BASE_REF = required("BASE_REF");
 
 try {
-  // The workflow's "Prepare branch" step fetches origin/BASE_REF; this step has no token.
+  execFileSync("git", ["fetch", "origin", BASE_REF], { stdio: "inherit" });
+
   const preMergeSha = sh("git rev-parse HEAD").trim();
   const baseSha = sh(`git rev-parse origin/${BASE_REF}`).trim();
 
@@ -74,8 +74,6 @@ try {
       PR_NUMBER,
       BRANCH,
       BASE_REF,
-      PR_VIEW:
-        readContextFile("pr_view.txt").trim() || "(PR details unavailable)",
     },
     output: sandcastle.Output.object({
       tag: "output",

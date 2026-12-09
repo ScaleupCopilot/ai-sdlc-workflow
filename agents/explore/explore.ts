@@ -7,8 +7,8 @@ import {
   asString,
   claudeAgent,
   fail,
-  readContextFile,
   required,
+  safeSh,
   standardSchema,
   writeText,
 } from "../shared/common";
@@ -30,7 +30,7 @@ const ISSUE_TITLE = required("ISSUE_TITLE");
 
 try {
   const issueContext =
-    readContextFile("issue_context.txt").trim() ||
+    safeSh(`gh issue view ${ISSUE_NUMBER} --comments`) ||
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const result = await runWithExtraction({

@@ -5,8 +5,8 @@ import {
   claudeAgent,
   fail,
   outputDir,
-  readContextFile,
   required,
+  safeSh,
   sh,
 } from "../shared/common";
 
@@ -16,7 +16,7 @@ const BRANCH = required("BRANCH");
 
 try {
   const issueContext =
-    readContextFile("issue_context.txt").trim() ||
+    safeSh(`gh issue view ${ISSUE_NUMBER} --comments`) ||
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const result = await sandcastle.run({
