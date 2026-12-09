@@ -1,0 +1,65 @@
+# Agent workflows setup
+
+The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
+and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
+(feature or bug fix on an issue, follow-up on a PR), `agent:review`,
+`agent:update-branch`, plus the feature-map run on every new PR. They act on
+GitHub as a GitHub App called **`sdlc-agent`**, so their comments, PRs, label
+changes, pushes and commits show up as `sdlc-agent[bot]`.
+
+## One-time setup
+
+1. **Create the App.** Settings → Developer settings → GitHub Apps → New GitHub
+   App. Name it `sdlc-agent`. Turn off the webhook (uncheck *Active*). Give it
+   these repository permissions:
+   - Contents: Read & write
+   - Issues: Read & write
+   - Pull requests: Read & write
+   - Workflows: Read & write (GitHub rejects an App's push that touches
+     `.github/workflows/`, e.g. when update-branch merges in workflow changes)
+   - Metadata: Read
+2. **Generate a private key** on the App's page and download the `.pem` file.
+3. **Install the App** on `roughley/startup-sourcing` and on `roughley/sdlc-skills`
+   (the private skills repo the feature-map job checks out). The public
+   `mindmuxai/brain.md` checkout uses no token, so it needs no install.
+4. **Add repo secrets** under Settings → Secrets and variables → Actions on
+   `roughley/startup-sourcing`:
+
+   | Secret | Value |
+   |---|---|
+   | `AGENT_APP_ID` | The App ID from the App's settings page |
+   | `AGENT_APP_PRIVATE_KEY` | The full contents of the `.pem` file |
+   | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code OAuth token the agent steps run with |
+
+5. **Remove the old secrets.** Once a run has worked under the App, delete
+   `GH_TOKEN` and `AGENT_PAT`; no workflow references them.
+
+You don't need to configure the bot's user ID. Each job looks it up at run time
+(`gh api '/users/sdlc-agent%5Bbot%5D' --jq .id`) and sets the commit email to
+`<id>+sdlc-agent[bot]@users.noreply.github.com`, which links commits to the
+bot's avatar. You can run the same command to check the App is set up.
+
+## How the token is handled
+
+- Each job's first step mints a short-lived installation token with
+  `actions/create-github-app-token`. The token expires after about an hour and
+  only covers the repos the job asks for: this repo, plus `sdlc-skills` for the
+  feature-map job. A second token is minted right after the agent step for the
+  push and comment steps, because an agent run can take close to an hour.
+- The token is passed only to the steps that call `gh` or push and fetch. The
+  "Run … agent" steps never have a GitHub token in their environment. Any
+  issue or PR context the agent needs is fetched in an earlier step and handed
+  over through a file in `$RUNNER_TEMP`.
+- Checkouts use `persist-credentials: false`, so the token is not left in
+  `.git/config` where the agent could read it. Push and fetch steps pass it in
+  explicitly.
+
+## Why a GitHub App
+
+- **Not `GITHUB_TOKEN`:** events created with the built-in token don't trigger
+  other workflows. The pipeline depends on that chaining: `agent-implement`
+  adds `agent:review` to start `agent-review`, and agent pushes need to start
+  CI.
+- **Not a personal access token:** GitHub credits every action to the token's
+  owner, so the agent's work would look like a person's. A long-lived personal
+  token would also be exposed to every step of the job.

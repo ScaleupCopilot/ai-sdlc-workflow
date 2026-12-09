@@ -1,5 +1,8 @@
-import { gh, safeSh, sh } from "./common";
+import { gh, readContextFile, safeSh, sh } from "./common";
 import { parseDiffLines } from "./diff-lines";
+
+/** File in OUTPUT_DIR that `fetch-context.ts <pr-number>` writes and agent scripts read. */
+export const PR_CONTEXT_FILE = "pr_context.json";
 
 export interface ReviewThreadComment {
   readonly commentId: string;
@@ -23,9 +26,22 @@ export interface PullRequestContext {
   readonly threadIdByCommentId: Map<string, string>;
 }
 
-export const fetchPullRequestContext = (
-  prNumber: string,
-): PullRequestContext => {
+/** The GitHub-sourced part of the PR context. Plain JSON so it can cross a step boundary. */
+export interface PullRequestData {
+  readonly prTitle: string;
+  readonly prBody: string;
+  readonly issueNumber: string;
+  readonly issueTitle: string;
+  readonly linkedIssue: string;
+  readonly prCommentsJson: string;
+  readonly reviewThreads: ReviewThreadComment[];
+}
+
+/**
+ * Fetches PR data from GitHub. Needs a GitHub token, so it runs in its own workflow step
+ * before the agent step, which never has a token in its environment.
+ */
+export const fetchPullRequestData = (prNumber: string): PullRequestData => {
   const prView = JSON.parse(
     gh(["pr", "view", prNumber, "--json", "title,body,comments"]),
   ) as {
@@ -156,20 +172,45 @@ query($owner:String!,$repo:String!,$number:Int!) {
     review_threads: reviewThreads,
   };
 
-  const diff = safeSh("git diff main...HEAD") || sh("git diff main..HEAD");
-
   return {
     prTitle: prView.title,
     prBody: prView.body ?? "",
     issueNumber,
     issueTitle,
     linkedIssue,
-    diff,
     prCommentsJson: JSON.stringify(prComments, null, 2),
+    reviewThreads,
+  };
+};
+
+/**
+ * Builds the full PR context from the data file written by `fetch-context.ts <pr-number>` plus the
+ * local git diff. Makes no GitHub API calls.
+ */
+export const loadPullRequestContext = (): PullRequestContext => {
+  const raw = readContextFile(PR_CONTEXT_FILE);
+  if (!raw) {
+    throw new Error(
+      `${PR_CONTEXT_FILE} not found in OUTPUT_DIR; the fetch-context step must run first`,
+    );
+  }
+  const data = JSON.parse(raw) as PullRequestData;
+  const diff = safeSh("git diff main...HEAD") || sh("git diff main..HEAD");
+
+  return {
+    prTitle: data.prTitle,
+    prBody: data.prBody,
+    issueNumber: data.issueNumber,
+    issueTitle: data.issueTitle,
+    linkedIssue: data.linkedIssue,
+    diff,
+    prCommentsJson: data.prCommentsJson,
     diffLines: parseDiffLines(diff),
-    validReplyIds: new Set(reviewThreads.map((comment) => comment.commentId)),
+    validReplyIds: new Set(
+      data.reviewThreads.map((comment) => comment.commentId),
+    ),
     threadIdByCommentId: new Map(
-      reviewThreads.map((comment) => [comment.commentId, comment.threadId]),
+      data.reviewThreads.map((comment) => [comment.commentId, comment.threadId]),
     ),
   };
 };

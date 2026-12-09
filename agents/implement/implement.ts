@@ -4,9 +4,10 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
   claudeAgent,
   fail,
+  ISSUE_CONTEXT_FILE,
   outputDir,
+  readContextFile,
   required,
-  safeSh,
   sh,
 } from "../shared/common";
 
@@ -16,7 +17,7 @@ const BRANCH = required("BRANCH");
 
 try {
   const issueContext =
-    safeSh(`gh issue view ${ISSUE_NUMBER} --comments`) ||
+    readContextFile(ISSUE_CONTEXT_FILE).trim() ||
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const result = await sandcastle.run({
