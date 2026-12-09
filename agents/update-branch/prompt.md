@@ -8,7 +8,7 @@ Read `CONTEXT.md` and any relevant ADRs under `docs/adr/` before resolving anyth
 
 <pr-view>
 
-{{PR_VIEW}}
+!`gh pr view {{PR_NUMBER}}`
 
 </pr-view>
 
