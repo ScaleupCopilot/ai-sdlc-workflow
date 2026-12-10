@@ -6,7 +6,8 @@
 # Env:
 #   GH_TOKEN, GH_REPO   as for gh
 #   STATUS_NUMBER       issue or PR number
-#   STATUS_LABEL        the trigger label, e.g. agent:implement
+#   STATUS_LABEL        the trigger label, e.g. agent:implement (heading fallback outside Actions)
+#   GITHUB_WORKFLOW     set by Actions; the workflow name is the comment heading
 #   STATUS_DETAILS      optional ccusage JSON file; only its totals are shown, in the footer
 #
 # State lives in $RUNNER_TEMP/agent-status (comment id, start time, message log). The agent step
@@ -58,7 +59,7 @@ fi
 
 body="$dir/body.md"
 {
-  printf '**🤖 `%s` — %s**\n\n' "$label" "$heading"
+  printf '**🤖 %s — %s**\n\n' "${GITHUB_WORKFLOW:-\`$label\`}" "$heading"
   [ -s "$dir/log.md" ] && cat "$dir/log.md" && echo
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
   printf '\n%s\n' "$marker"
