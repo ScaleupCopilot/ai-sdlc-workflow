@@ -7,7 +7,7 @@
 #   GH_TOKEN, GH_REPO   as for gh
 #   STATUS_NUMBER       issue or PR number
 #   STATUS_LABEL        the trigger label, e.g. agent:implement
-#   STATUS_DETAILS      optional file whose contents go in a collapsed "Usage" block
+#   STATUS_DETAILS      optional ccusage JSON file; only its totals are shown, in the footer
 #
 # State lives in $RUNNER_TEMP/agent-status (comment id, start time, message log). The agent step
 # can write there, so the stored comment id is only trusted after checking that it is this run's
@@ -61,11 +61,6 @@ body="$dir/body.md"
   printf '**🤖 `%s` — %s**\n\n' "$label" "$heading"
   [ -s "$dir/log.md" ] && cat "$dir/log.md" && echo
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
-  if [ -s "$dir/details.txt" ]; then
-    printf '\n<details><summary>Usage</summary>\n\n```json\n'
-    cat "$dir/details.txt"
-    printf '\n```\n</details>\n'
-  fi
   printf '\n%s\n' "$marker"
 } >"$body"
 

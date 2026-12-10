@@ -63,8 +63,8 @@ Each run keeps one status comment on its issue or PR, created when the run
 starts and edited in place: what it picked up, the branch, commits pushed, the
 PR it opened, and how it ended (✅ done, ❌ failed with the reason, ⛔ refused
 with why, or failed because the run was cancelled or timed out). The footer has
-the run time, token use and cost, and a link to the workflow run; the raw usage
-JSON is in a collapsed block. Content the agent
+the run time, token use and cost, and a link to the workflow run. The raw
+`ccusage` JSON is only a temp file the footer is read from; it isn't posted. Content the agent
 produces (exploration findings, review replies, the update-branch note) is still
 posted as its own comment. The feature-map run only comments when it commits a
 map update or fails.
