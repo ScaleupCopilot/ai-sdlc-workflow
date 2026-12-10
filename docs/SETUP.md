@@ -4,14 +4,16 @@ The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
 and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
 `agent:update-branch`, plus the feature-map run on every new PR. They act on
-GitHub as a GitHub App called **`sdlc-agent`**, so their comments, PRs, label
-changes, pushes and commits show up as `sdlc-agent[bot]`.
+GitHub as a GitHub App called **`sucp-sdlc-agent`**, so their comments, PRs,
+label changes, pushes and commits show up as `sucp-sdlc-agent[bot]`.
 
 ## One-time setup
 
 1. **Create the App.** Settings → Developer settings → GitHub Apps → New GitHub
-   App. Name it `sdlc-agent`. Turn off the webhook (uncheck *Active*). Give it
-   these repository permissions:
+   App under your personal account (an App owned by an organisation can't be
+   installed on `roughley` repos unless it allows *Any account*). Name it
+   `sucp-sdlc-agent`. Turn off the webhook (uncheck *Active*). Give it these
+   repository permissions:
    - Contents: Read & write
    - Issues: Read & write
    - Pull requests: Read & write
@@ -35,9 +37,10 @@ changes, pushes and commits show up as `sdlc-agent[bot]`.
    `GH_TOKEN` and `AGENT_PAT`; no workflow references them.
 
 You don't need to configure the bot's user ID. Each job looks it up at run time
-(`gh api '/users/sdlc-agent%5Bbot%5D' --jq .id`) and sets the commit email to
-`<id>+sdlc-agent[bot]@users.noreply.github.com`, which links commits to the
-bot's avatar. You can run the same command to check the App is set up.
+(`gh api '/users/sucp-sdlc-agent%5Bbot%5D' --jq .id`) and sets the commit email
+to `<id>+sucp-sdlc-agent[bot]@users.noreply.github.com`, which links commits to
+the bot's avatar. The name comes from the token, so renaming the App needs no
+workflow change. You can run the same command to check the App is set up.
 
 ## How the token is handled
 
@@ -53,6 +56,32 @@ bot's avatar. You can run the same command to check the App is set up.
 - Checkouts use `persist-credentials: false`, so the token is not left in
   `.git/config` where the agent could read it. Push and fetch steps pass it in
   explicitly.
+
+## Status comments
+
+Each run keeps one status comment on its issue or PR, created when the run
+starts and edited in place: what it picked up, the branch, commits pushed, the
+PR it opened, and how it ended (✅ done, ❌ failed with the reason, ⛔ refused
+with why). The footer has the run time, token use and cost, and a link to the
+workflow run; the raw usage JSON is in a collapsed block. Content the agent
+produces (exploration findings, review replies, the update-branch note) is still
+posted as its own comment. The feature-map run only comments when it commits a
+map update or fails.
+
+## Shared tools and retries
+
+`.github/agent-tools/` holds the scripts every job uses:
+
+- `gh-retry.sh` is installed as `gh` at the front of `PATH`, so every `gh` call
+  retries transient GitHub failures (5xx, timeouts, dropped connections) up to
+  four times with backoff, and returns other errors immediately. A `gh pr
+  create` that times out but actually succeeded is detected on the retry.
+- `agent-status.sh` writes the status comment. A failed status update only
+  logs a warning; it never fails the run.
+
+Each job copies these from the commit whose workflow file is running
+(`github.sha`), never from the PR branch, into `$RUNNER_TEMP`. So PRs opened
+before a change to the tools still get the current versions.
 
 ## Why a GitHub App
 
