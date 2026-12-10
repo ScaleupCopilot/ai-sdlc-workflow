@@ -24,17 +24,24 @@ label changes, pushes and commits show up as `sucp-sdlc-agent[bot]`.
 3. **Install the App** on `roughley/startup-sourcing` and on `roughley/sdlc-skills`
    (the private skills repo the feature-map job checks out). The public
    `mindmuxai/brain.md` checkout uses no token, so it needs no install.
-4. **Add repo secrets** under Settings → Secrets and variables → Actions on
-   `roughley/startup-sourcing`:
+4. **Add the repo variable and secrets** under Settings → Secrets and variables
+   → Actions on `roughley/startup-sourcing`:
+
+   | Variable | Value |
+   |---|---|
+   | `AGENT_APP_CLIENT_ID` | The App's **Client ID** from its settings page (not sensitive, so it is a variable, not a secret) |
 
    | Secret | Value |
    |---|---|
-   | `AGENT_APP_ID` | The App ID from the App's settings page |
    | `AGENT_APP_PRIVATE_KEY` | The full contents of the `.pem` file |
    | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code OAuth token the agent steps run with |
 
+   The workflows authenticate `actions/create-github-app-token` with the
+   **Client ID** (its recommended input) rather than the legacy App ID.
+
 5. **Remove the old secrets.** Once a run has worked under the App, delete
-   `GH_TOKEN` and `AGENT_PAT`; no workflow references them.
+   `GH_TOKEN`, `AGENT_PAT`, and the now-unused `AGENT_APP_ID` secret; no workflow
+   references them.
 
 You don't need to configure the bot's user ID. Each job looks it up at run time
 (`gh api '/users/sucp-sdlc-agent%5Bbot%5D' --jq .id`) and sets the commit email
