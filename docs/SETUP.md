@@ -62,8 +62,9 @@ workflow change. You can run the same command to check the App is set up.
 Each run keeps one status comment on its issue or PR, created when the run
 starts and edited in place: what it picked up, the branch, commits pushed, the
 PR it opened, and how it ended (✅ done, ❌ failed with the reason, ⛔ refused
-with why). The footer has the run time, token use and cost, and a link to the
-workflow run; the raw usage JSON is in a collapsed block. Content the agent
+with why, or failed because the run was cancelled or timed out). The footer has
+the run time, token use and cost, and a link to the workflow run; the raw usage
+JSON is in a collapsed block. Content the agent
 produces (exploration findings, review replies, the update-branch note) is still
 posted as its own comment. The feature-map run only comments when it commits a
 map update or fails.
@@ -73,15 +74,25 @@ map update or fails.
 `.github/agent-tools/` holds the scripts every job uses:
 
 - `gh-retry.sh` is installed as `gh` at the front of `PATH`, so every `gh` call
-  retries transient GitHub failures (5xx, timeouts, dropped connections) up to
-  four times with backoff, and returns other errors immediately. A `gh pr
-  create` that times out but actually succeeded is detected on the retry.
-- `agent-status.sh` writes the status comment. A failed status update only
-  logs a warning; it never fails the run.
+  retries transient GitHub failures (5xx, timeouts, dropped connections, and a
+  call that hangs past 120s) up to four times with backoff, and returns other
+  errors immediately.
+- A write whose response was lost may still have gone through. `gh pr create`
+  ("already exists" on the retry) and `gh issue|pr comment` (an identical bot
+  comment is already there) are checked before retrying. Other writes (review
+  POSTs, thread replies) can, rarely, post twice; that is preferred over
+  failing the run.
+- `agent-status.sh` writes the status comment. It finds its comment by a
+  hidden per-run marker and only edits a comment that carries it, so a lost
+  create response doesn't produce a second status comment. A failed status
+  update only logs a warning; it never fails the run.
+- `test-agent-tools.sh` tests both against stub `gh` binaries:
+  `bash .github/agent-tools/test-agent-tools.sh` (needs `jq` 1.6+).
 
 Each job copies these from the commit whose workflow file is running
-(`github.sha`), never from the PR branch, into `$RUNNER_TEMP`. So PRs opened
-before a change to the tools still get the current versions.
+(`github.sha`), never from the PR branch, into a root-owned `/opt/agent-tools`,
+so the agent step can't rewrite them before later steps run them with the
+token. PRs opened before a change to the tools still get the current versions.
 
 ## Why a GitHub App
 
