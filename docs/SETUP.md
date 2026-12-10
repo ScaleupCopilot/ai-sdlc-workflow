@@ -59,8 +59,9 @@ workflow change. You can run the same command to check the App is set up.
 
 ## Status comments
 
-Each run keeps one status comment on its issue or PR, created when the run
-starts and edited in place: what it picked up, the branch, commits pushed, the
+Each run keeps one status comment on its issue or PR, headed with the
+workflow's name (e.g. **Agent Bug Fix**), created when the run starts and
+edited in place: what it picked up, the branch, commits pushed, the
 PR it opened, and how it ended (✅ done, ❌ failed with the reason, ⛔ refused
 with why, or failed because the run was cancelled or timed out). The footer has
 the run time, token use and cost, and a link to the workflow run. The raw

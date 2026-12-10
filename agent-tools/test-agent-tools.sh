@@ -100,7 +100,7 @@ chmod +x "$work/bin/gh"
 
 status() { # status <mode> <state> [message]
   STUB_DIR="$work" STATUS_MODE="$1" PATH="$work/bin:$PATH" RUNNER_TEMP="$work/rt" GH_REPO=o/r \
-    STATUS_NUMBER=9 STATUS_LABEL=agent:implement GITHUB_RUN_ID=1 GITHUB_JOB=j GH_RETRY_SLEEP=true \
+    STATUS_NUMBER=9 STATUS_LABEL=agent:implement GITHUB_WORKFLOW="Agent Bug Fix" GITHUB_RUN_ID=1 GITHUB_JOB=j GH_RETRY_SLEEP=true \
     STATUS_DETAILS="${DETAILS:-}" bash "$here/agent-status.sh" "${@:2}" >"$work/status-out" 2>&1
 }
 
@@ -112,6 +112,7 @@ DETAILS="$work/usage.json" status ok done
 check "later update patches the same comment" "$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/555/' | wc -l | tr -d ' ')" "1"
 check "body has heading, bullet, usage and marker" \
   "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /1000 tokens · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
+check "heading uses the workflow name" "$(head -n1 "$work/last-body.md")" "**🤖 Agent Bug Fix — ✅ done**"
 check "raw usage JSON is not posted" "$(awk '/totalTokens|<details>/ {f=1} END {print f+0}' "$work/last-body.md")" "0"
 
 rm -f "$work/gh.log"
