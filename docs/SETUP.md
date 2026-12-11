@@ -3,9 +3,21 @@
 The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
 and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
-`agent:update-branch`, plus the feature-map run on every new PR. They act on
-GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their comments, PRs,
-label changes, pushes and commits show up as `ai-sdlc-workflow[bot]`.
+`agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR.
+They act on GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their
+comments, PRs, label changes, pushes and commits show up as
+`ai-sdlc-workflow[bot]`.
+
+`agent:verify` triggers the **Ticket Verification Agent**: a read-only run that
+walks each acceptance criterion of the PR's linked ticket (the `### Requirements`,
+`### Acceptance Examples`, `## Verification Contract`, `## Definition of Done`, or
+`### Success Criteria` headings in the issue and its `docs/plans/*.md`), judges
+the diff against each, and posts a pass/fail/uncertain ledger as a PR comment. It
+changes no code; a failing criterion adds `agent:blocked` so a human picks it up.
+Every implementing run ends in verification: the issue flows chain
+`agent:implement` → `agent:review` → `agent:verify` (review requests it once its
+fixes have pushed, so verify sees the final state), and the fix-PR-comments flow
+requests `agent:verify` directly.
 
 ## One-time setup
 
