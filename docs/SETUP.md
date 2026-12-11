@@ -4,15 +4,15 @@ The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
 and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
 `agent:update-branch`, plus the feature-map run on every new PR. They act on
-GitHub as a GitHub App called **`sucp-sdlc-agent`**, so their comments, PRs,
-label changes, pushes and commits show up as `sucp-sdlc-agent[bot]`.
+GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their comments, PRs,
+label changes, pushes and commits show up as `ai-sdlc-workflow[bot]`.
 
 ## One-time setup
 
 1. **Create the App.** Settings → Developer settings → GitHub Apps → New GitHub
    App under your personal account (an App owned by an organisation can't be
    installed on `roughley` repos unless it allows *Any account*). Name it
-   `sucp-sdlc-agent`. Turn off the webhook (uncheck *Active*). Give it these
+   `ai-sdlc-workflow`. Turn off the webhook (uncheck *Active*). Give it these
    repository permissions:
    - Contents: Read & write
    - Issues: Read & write
@@ -44,8 +44,8 @@ label changes, pushes and commits show up as `sucp-sdlc-agent[bot]`.
    references them.
 
 You don't need to configure the bot's user ID. Each job looks it up at run time
-(`gh api '/users/sucp-sdlc-agent%5Bbot%5D' --jq .id`) and sets the commit email
-to `<id>+sucp-sdlc-agent[bot]@users.noreply.github.com`, which links commits to
+(`gh api '/users/ai-sdlc-workflow%5Bbot%5D' --jq .id`) and sets the commit email
+to `<id>+ai-sdlc-workflow[bot]@users.noreply.github.com`, which links commits to
 the bot's avatar. The name comes from the token, so renaming the App needs no
 workflow change. You can run the same command to check the App is set up.
 
