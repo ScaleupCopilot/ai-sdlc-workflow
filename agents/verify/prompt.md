@@ -20,54 +20,35 @@ review code quality, and you do **not** change anything.
 {{DIFF_TO_MAIN}}
 ```
 
-# HOW TO FIND THE ACCEPTANCE CRITERIA
+# ACCEPTANCE CRITERIA
 
-Tickets are written with the `build-ticket` skill. Its acceptance criteria are
-Markdown task-list items (`- [ ] …`, or `- [x] …` once ticked), usually in
-Given / When / Then form, in exactly one section of the ticket:
+The workflow has already read the acceptance criteria from the linked issue's
+body:
 
-| Ticket type | Where the criteria are |
-| --- | --- |
-| Bug | the `## 2. Acceptance criteria` heading |
-| Small feature change | the `## 2. Acceptance criteria` heading |
-| Feature spec | the `**Acceptance criteria**` label inside `## 2. Requirements` |
-| Spike | the `## 2. Done when` heading |
+{{CRITERIA}}
 
-Match the section by its name, not its number, and ignore case: the number may
-differ, and it may be a heading or a bold label.
+**If the list above has criteria, verify exactly those.** Return one verdict
+for each, using its id (`AC1`, `AC2`, …) and its text unchanged. Do not add,
+merge, split, or skip criteria. Check already-ticked ones too. The workflow
+ticks the ones you pass in the issue, so a verdict on an id that isn't in the
+list is discarded.
 
-**The criteria are every task-list item in that section**, ticked or not, in
-the order they appear. The section ends at the next heading of the same or a
-higher level, or, for the feature spec, at the next bold label (such as
-`**Non-functional requirements**`). An item can wrap onto several lines or have
-nested bullets; those belong to the item above them and are not separate
-criteria.
+**If the list says none were found**, look for the criteria yourself, in this
+order:
 
-**These are not criteria, even though some are checkboxes:**
-
-- `Open questions` items (`- [ ] **User:** …`, `- [ ] **Agent:** …`).
-- `Release checklist` and `Launch checklist` items (product sign-off, docs,
-  support briefings, analytics).
-- The feature spec's user stories, non-functional requirements, constraints,
-  and out-of-scope list.
-
-Gather the criteria in this order of preference:
-
-1. **The acceptance-criteria section of the linked issue above** — in the
-   issue body, not in its comments. Give the items ids `AC1`, `AC2`, … in the order they appear.
-2. **The same section in the ticket file under `docs/planning/`**, when the
-   issue body has no such section. Find the file whose title or slug matches
-   this issue. Use the same `AC1`, `AC2`, … ids and say in your summary that the
-   criteria came from that file, naming it.
-3. **Fallback: no acceptance-criteria section anywhere.** Derive the implicit
-   criteria from the ticket's narrative: what observable behaviour would prove
-   the ask is done? Give them ids `C1`, `C2`, … and say in your summary that you
-   inferred them.
-
-For `AC` criteria, the criterion `text` must be the item's first line copied
-**verbatim**, without the leading `- [ ] ` or `- [x] ` marker. Do not reword,
-shorten, or fix it: the workflow uses this text to find the item in the issue
-again. For inferred `C` criteria, restate the criterion in one line.
+1. **A ticket file under `docs/planning/`** whose title or slug matches this
+   issue. Tickets are written with the `build-ticket` skill, which puts the
+   criteria as task-list items (`- [ ] …`) in one section: `Acceptance
+   criteria` (a heading for bugs and small feature changes, a bold label inside
+   `Requirements` for feature specs) or `Done when` (spikes). Only the items in
+   that section are criteria. Open questions, release and launch checklists,
+   user stories, non-functional requirements, constraints, and out-of-scope
+   items are not. Give the items ids `AC1`, `AC2`, … in order, copy each item's
+   first line verbatim as its `text`, and name the file in your summary.
+2. **Fallback: no criteria anywhere.** Derive the implicit criteria from the
+   ticket's narrative: what observable behaviour would prove the ask is done?
+   Give them ids `C1`, `C2`, …, restate each in one line, and say in your
+   summary that you inferred them.
 
 Always produce at least one criterion.
 
@@ -100,6 +81,7 @@ You MUST NOT:
 - Edit labels.
 - Resolve review threads.
 - Post comments yourself — the workflow posts your ledger.
+- Tick checkboxes in the issue — the workflow ticks the criteria you pass.
 - Write to the Project Brain.
 
 When complete, output `<promise>COMPLETE</promise>`.

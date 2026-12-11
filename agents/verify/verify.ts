@@ -10,8 +10,14 @@ import {
   fail,
   required,
   standardSchema,
+  writeJson,
   writeText,
 } from "../shared/common";
+import {
+  parseAcceptanceCriteria,
+  VERIFY_TICKS_FILE,
+  type AcceptanceCriterion,
+} from "../shared/acceptance-criteria";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
 
@@ -119,13 +125,56 @@ const renderLedger = (
   ].join("\n");
 };
 
+/** Lists the parsed criteria for the prompt, or explains that there are none. */
+const renderCriteriaList = (criteria: readonly AcceptanceCriterion[]): string =>
+  criteria.length === 0
+    ? "(The workflow found no acceptance-criteria section in the linked issue body.)"
+    : criteria
+        .map(
+          (criterion) =>
+            `- \`${criterion.id}\` (${criterion.checked ? "already ticked" : "unticked"}): ${criterion.text}`,
+        )
+        .join("\n");
+
+/**
+ * Lines the agent's verdicts up with the parsed criteria: parsed order and text, unknown ids
+ * dropped, missing ones reported as uncertain. With no parsed criteria the agent's own list stands.
+ */
+const alignWithParsed = (
+  output: VerifyOutput,
+  parsed: readonly AcceptanceCriterion[],
+): VerifyOutput => {
+  if (parsed.length === 0) return output;
+
+  const byId = new Map(output.criteria.map((criterion) => [criterion.id, criterion]));
+  const unknown = output.criteria.filter(
+    (criterion) => !parsed.some((p) => p.id === criterion.id),
+  );
+  if (unknown.length > 0) {
+    console.warn(
+      `Ignoring verdicts for criteria not in the issue: ${unknown.map((c) => c.id).join(", ")}.`,
+    );
+  }
+
+  return {
+    summary: output.summary,
+    criteria: parsed.map((p): Criterion => {
+      const verdict = byId.get(p.id);
+      return verdict
+        ? { ...verdict, text: p.text }
+        : { id: p.id, text: p.text, status: "uncertain", evidence: "Not assessed by the agent." };
+    }),
+  };
+};
+
 const PR_NUMBER = required("PR_NUMBER");
 const BRANCH = required("BRANCH");
 
 try {
   const context = loadPullRequestContext();
+  const parsedCriteria = parseAcceptanceCriteria(context.issueBody);
 
-  const result = await runWithExtraction({
+  const run = await runWithExtraction({
     name: `verify-pr-${PR_NUMBER}`,
     agent: claudeAgent(),
     sandbox: noSandbox(),
@@ -139,6 +188,7 @@ try {
       ISSUE_TITLE: context.issueTitle || "(no linked issue)",
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
+      CRITERIA: renderCriteriaList(parsedCriteria),
     },
     output: sandcastle.Output.object({
       tag: "output",
@@ -148,6 +198,18 @@ try {
       path.join(import.meta.dirname, "extraction.md"),
       "utf8",
     ),
+  });
+  const result = { output: alignWithParsed(run.output, parsedCriteria) };
+
+  // Only criteria parsed from the issue body can be ticked there; inferred ones cannot.
+  const passedIds = new Set(
+    result.output.criteria
+      .filter((criterion) => criterion.status === "pass")
+      .map((criterion) => criterion.id),
+  );
+  writeJson(VERIFY_TICKS_FILE, {
+    issueNumber: context.issueNumber,
+    keys: parsedCriteria.filter((c) => passedIds.has(c.id)).map((c) => c.key),
   });
 
   const hasFailure = result.output.criteria.some(

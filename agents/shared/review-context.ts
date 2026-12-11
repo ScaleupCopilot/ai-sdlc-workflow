@@ -18,6 +18,8 @@ export interface PullRequestContext {
   readonly prBody: string;
   readonly issueNumber: string;
   readonly issueTitle: string;
+  /** The linked issue's raw Markdown body ("" when there is none). */
+  readonly issueBody: string;
   readonly linkedIssue: string;
   readonly diff: string;
   readonly prCommentsJson: string;
@@ -32,6 +34,7 @@ export interface PullRequestData {
   readonly prBody: string;
   readonly issueNumber: string;
   readonly issueTitle: string;
+  readonly issueBody: string;
   readonly linkedIssue: string;
   readonly prCommentsJson: string;
   readonly reviewThreads: ReviewThreadComment[];
@@ -60,6 +63,9 @@ export const fetchPullRequestData = (prNumber: string): PullRequestData => {
   const issueNumber = issueMatch?.[1] ?? "";
   const issueTitle = issueNumber
     ? safeSh(`gh issue view ${issueNumber} --json title --jq .title`).trim()
+    : "";
+  const issueBody = issueNumber
+    ? safeSh(`gh issue view ${issueNumber} --json body --jq .body`)
     : "";
   const linkedIssue = issueNumber
     ? safeSh(`gh issue view ${issueNumber} --comments`)
@@ -177,6 +183,7 @@ query($owner:String!,$repo:String!,$number:Int!) {
     prBody: prView.body ?? "",
     issueNumber,
     issueTitle,
+    issueBody,
     linkedIssue,
     prCommentsJson: JSON.stringify(prComments, null, 2),
     reviewThreads,
@@ -202,6 +209,7 @@ export const loadPullRequestContext = (): PullRequestContext => {
     prBody: data.prBody,
     issueNumber: data.issueNumber,
     issueTitle: data.issueTitle,
+    issueBody: data.issueBody ?? "",
     linkedIssue: data.linkedIssue,
     diff,
     prCommentsJson: data.prCommentsJson,

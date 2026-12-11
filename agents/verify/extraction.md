@@ -7,7 +7,7 @@ Do not include text outside the `<output>` block.
 ```json
 <output>
 {
-  "summary": "1-2 paragraphs: the overall picture, and where the criteria came from (the issue's acceptance-criteria section, a docs/planning/ ticket file, or inferred because neither had one).",
+  "summary": "1-2 paragraphs: the overall picture, and where the criteria came from (the issue's criteria list, a docs/planning/ ticket file, or inferred because neither had one).",
   "criteria": [
     {
       "id": "AC1",
@@ -24,9 +24,9 @@ Do not include text outside the `<output>` block.
 Each entry needs a non-empty `id`, `text`, and `evidence`, and a `status` of
 exactly `pass`, `fail`, or `uncertain`.
 
-Ids: `AC1`, `AC2`, … for items from an acceptance-criteria (or `Done when`)
-section, numbered in the order they appear; `C1`, `C2`, … for inferred criteria.
+When the prompt listed the issue's criteria, return exactly one entry per listed
+criterion, with its listed id (`AC1`, `AC2`, …) and its text unchanged.
 
-For an `AC` criterion, `text` is the item's first line copied verbatim, without
-the leading `- [ ] ` or `- [x] ` marker. Do not reword it: the workflow matches
-this text against the issue. For a `C` criterion, `text` restates it in one line.
+Otherwise, use `AC1`, `AC2`, … for items from a `docs/planning/` ticket's
+acceptance-criteria (or `Done when`) section, with each item's first line copied
+verbatim as `text`, or `C1`, `C2`, … for inferred criteria restated in one line.
