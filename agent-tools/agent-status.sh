@@ -52,8 +52,18 @@ run_url="${GITHUB_SERVER_URL:-https://github.com}/${repo}/actions/runs/${GITHUB_
 
 usage=""
 if [ -s "$dir/details.txt" ]; then
-  # ccusage JSON: show "<tokens> tokens · $<cost>" when the totals are present.
-  usage=$(jq -r '.totals | select(.totalTokens) | "\(.totalTokens) tokens · $\(((.totalCost * 100 + 0.5) | floor) / 100)"' \
+  # ccusage JSON: show the token breakdown and cost, e.g.
+  # "in 140 · out 35.8k · cache write 310.4k · cache read 3.3M · $2.66". Falls back to the
+  # single total when the breakdown fields are missing.
+  usage=$(jq -r '
+    def h: if . >= 1000000 then "\((. / 100000 | round) / 10)M"
+           elif . >= 1000 then "\((. / 100 | round) / 10)k"
+           else tostring end;
+    .totals | select(.totalTokens)
+    | (if .inputTokens != null and .outputTokens != null
+       then "in \(.inputTokens | h) · out \(.outputTokens | h) · cache write \(.cacheCreationTokens // 0 | h) · cache read \(.cacheReadTokens // 0 | h)"
+       else "\(.totalTokens | h) tokens" end)
+      + " · $\(((.totalCost * 100 + 0.5) | floor) / 100)"' \
     "$dir/details.txt" 2>/dev/null || true)
 fi
 

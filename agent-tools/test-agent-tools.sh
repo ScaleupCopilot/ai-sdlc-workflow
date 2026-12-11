@@ -107,13 +107,17 @@ status() { # status <mode> <state> [message]
 rm -rf "$work/rt" "$work/gh.log"
 status ok running "Picked up."
 check "first update creates the comment" "$(awk '/--method POST/' "$work/gh.log" | wc -l | tr -d ' ')/$(cat "$work/rt/agent-status/comment-id")" "1/555"
-echo '{"totals":{"totalTokens":1000,"totalCost":1.234}}' >"$work/usage.json"
+echo '{"totals":{"inputTokens":140,"outputTokens":35815,"cacheCreationTokens":310408,"cacheReadTokens":3291845,"totalTokens":3638208,"totalCost":1.234}}' >"$work/usage.json"
 DETAILS="$work/usage.json" status ok done
 check "later update patches the same comment" "$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/555/' | wc -l | tr -d ' ')" "1"
 check "body has heading, bullet, usage and marker" \
-  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /1000 tokens · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
+  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /in 140 · out 35.8k · cache write 310.4k · cache read 3.3M · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
 check "heading uses the workflow name" "$(head -n1 "$work/last-body.md")" "**🤖 Agent Bug Fix — ✅ done**"
 check "raw usage JSON is not posted" "$(awk '/totalTokens|<details>/ {f=1} END {print f+0}' "$work/last-body.md")" "0"
+echo '{"totals":{"totalTokens":1500,"totalCost":0.5}}' >"$work/usage-total.json"
+DETAILS="$work/usage-total.json" status ok done
+check "usage without a breakdown falls back to the total" \
+  "$(awk '/1.5k tokens · \$0.5/ {f=1} END {print f+0}' "$work/last-body.md")" "1"
 
 rm -f "$work/gh.log"
 status badid running "Next."
