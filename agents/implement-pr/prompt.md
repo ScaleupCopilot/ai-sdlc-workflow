@@ -23,6 +23,22 @@ This is not a fresh review. Focus on the PR conversation and unresolved feedback
 {{PR_COMMENTS_JSON}}
 ```
 
+# TICKET VERIFICATION COMMENTS
+
+The Ticket Verification agent leaves two kinds of comment, recognisable by
+hidden markers in their bodies:
+
+- **Gap comments** (`<!-- agent-verify:criterion:… -->`). Act only on those
+  marked `<!-- agent-verify:state:open -->`: each names an acceptance criterion
+  of the linked issue that is not met and what is missing. Change the code so
+  the criterion is met. Ignore gap comments marked `state:met` ("✅ Now met") or
+  `state:orphaned` ("Criterion no longer in the issue"); they are closed.
+- **The ledger** (`<!-- agent-verify:ledger -->`). It is a report, not a to-do
+  list. Do not act on it; the open gap comments are the actionable items.
+
+Do not reply to gap comments. The verify agent re-checks them on its next run
+and updates them itself.
+
 # PROCESS
 
 For each actionable comment or unresolved thread:

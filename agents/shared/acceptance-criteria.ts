@@ -7,12 +7,6 @@
 // Only the items in that section count; open questions and release/launch checklists are
 // checkboxes too, but they are not criteria.
 
-/**
- * File in OUTPUT_DIR that verify.ts writes and tick-criteria.ts reads:
- * `{ issueNumber: string, keys: string[] }`, the keys of criteria that passed.
- */
-export const VERIFY_TICKS_FILE = "verify_ticks.json";
-
 /** One acceptance-criterion checkbox found in an issue body. */
 export interface AcceptanceCriterion {
   /** "AC1", "AC2", … in body order. Positional, so only valid for the body it was parsed from. */

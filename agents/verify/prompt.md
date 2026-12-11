@@ -23,15 +23,22 @@ review code quality, and you do **not** change anything.
 # ACCEPTANCE CRITERIA
 
 The workflow has already read the acceptance criteria from the linked issue's
-body:
+body and chosen the ones this run must check:
 
 {{CRITERIA}}
 
 **If the list above has criteria, verify exactly those.** Return one verdict
 for each, using its id (`AC1`, `AC2`, …) and its text unchanged. Do not add,
-merge, split, or skip criteria. Check already-ticked ones too. The workflow
-ticks the ones you pass in the issue, so a verdict on an id that isn't in the
-list is discarded.
+merge, split, or skip criteria. The others in the issue are already done and
+are not your concern. A verdict on an id that isn't in the list is discarded.
+
+Where a criterion says an earlier run found it not met, check specifically
+whether that gap has now been closed.
+
+What happens to your verdicts: the workflow ticks each `pass` in the issue,
+posts or updates a PR comment for each `fail` (so your `fail` evidence must say
+concretely what is missing and where, because the fix agent acts on it), and
+leaves `uncertain` ones unticked for a human.
 
 **If the list says none were found**, look for the criteria yourself, in this
 order:
