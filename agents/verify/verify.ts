@@ -165,11 +165,21 @@ try {
     .map((criterion) => criterion.id);
   writeText("failing_criteria.txt", failing.join(", "));
 
+  // Surfaced in the ✅ status line so a pass with unconfirmed criteria does not read as a
+  // clean bill of health without opening the ledger.
+  const uncertain = result.output.criteria
+    .filter((criterion) => criterion.status === "uncertain")
+    .map((criterion) => criterion.id);
+  writeText("uncertain_criteria.txt", uncertain.join(", "));
+
   console.log("Verification complete.");
   console.log(`Criteria: ${result.output.criteria.length}.`);
   console.log(`Verdict: ${hasFailure ? "fail" : "pass"}.`);
   if (failing.length > 0) {
     console.log(`Failing criteria: ${failing.join(", ")}.`);
+  }
+  if (uncertain.length > 0) {
+    console.log(`Uncertain criteria: ${uncertain.join(", ")}.`);
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
