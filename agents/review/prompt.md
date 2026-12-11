@@ -25,15 +25,18 @@ You are an expert code reviewer. Your job is not just to comment. Actively impro
 
 # REVIEW PROCESS
 
+The linked issue tells you what the change is for. Whether it meets the issue's
+acceptance criteria is checked separately by the Ticket Verification agent, so
+judge correctness and quality, not criterion-by-criterion completeness.
+
 1. Read the diff carefully.
-2. Verify the PR satisfies the linked issue.
-3. Stress-test edge cases and add tests where useful.
-4. Improve clarity, maintainability, and consistency while preserving behavior.
-5. Respond to unresolved human review threads when useful:
+2. Stress-test edge cases and add tests where useful.
+3. Improve clarity, maintainability, and consistency while preserving behavior.
+4. Respond to unresolved human review threads when useful:
    - Address: change code and reply
    - Decline: do not change code, reply with why
    - Defer: no reply, only for stale/context-only comments
-6. Add comments to the PR for items that need to be fixed.
+5. Add comments to the PR for items that need to be fixed.
 
 Read `CONTEXT.md`, relevant ADRs, and `.sandcastle/CODING_STANDARDS.md`.
 

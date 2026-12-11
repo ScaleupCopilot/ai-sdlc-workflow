@@ -1,6 +1,6 @@
 # TASK
 
-/ce-code-review Verify that PR #{{PR_NUMBER}} on branch `{{BRANCH}}` satisfies
+Verify that PR #{{PR_NUMBER}} on branch `{{BRANCH}}` satisfies
 every acceptance criterion of its linked ticket.
 
 PR title: {{PR_TITLE}}
@@ -20,24 +20,43 @@ review code quality, and you do **not** change anything.
 {{DIFF_TO_MAIN}}
 ```
 
-# HOW TO FIND THE ACCEPTANCE CRITERIA
+# ACCEPTANCE CRITERIA
 
-There is no field literally called "acceptance criteria" in this repo. Gather the
-criteria, in this order of preference:
+The workflow has already read the acceptance criteria from the linked issue's
+body and chosen the ones this run must check:
 
-1. **Structured headings in the linked issue above** and in the plan the
-   implementer wrote under `docs/plans/*.md` for this ticket (find the plan whose
-   name or contents match this issue). Look for:
-   - `### Requirements` (R1, R2, …)
-   - `### Acceptance Examples` (AE1, …)
-   - `## Verification Contract`
-   - `## Definition of Done`
-   - `### Success Criteria`
-   Keep the original ids (R1, AE2, …) so the ledger is traceable.
-2. **Fallback — no structured criteria.** Some tickets (a terse issue or a bug)
-   have none of the above. Then derive the implicit criteria from the ticket's
-   narrative: what observable behaviour would prove the ask is done? Give them
-   ids `C1`, `C2`, … and say in your summary that you inferred them.
+{{CRITERIA}}
+
+**If the list above has criteria, verify exactly those.** Return one verdict
+for each, using its id (`AC1`, `AC2`, …) and its text unchanged. Do not add,
+merge, split, or skip criteria. The others in the issue are already done and
+are not your concern. A verdict on an id that isn't in the list is discarded.
+
+Where a criterion says an earlier run found it not met, check specifically
+whether that gap has now been closed.
+
+What happens to your verdicts: the workflow ticks each `pass` in the issue,
+posts or updates a PR comment for each `fail`, and leaves `uncertain` ones
+unticked for a human. The next `agent:implement` run on this PR fixes the code
+from those comments alone, so a `fail` must say exactly what to do (see
+"WRITING A FAIL" below).
+
+**If the list says none were found**, look for the criteria yourself, in this
+order:
+
+1. **A ticket file under `docs/planning/`** whose title or slug matches this
+   issue. Tickets are written with the `build-ticket` skill, which puts the
+   criteria as task-list items (`- [ ] …`) in one section: `Acceptance
+   criteria` (a heading for bugs and small feature changes, a bold label inside
+   `Requirements` for feature specs) or `Done when` (spikes). Only the items in
+   that section are criteria. Open questions, release and launch checklists,
+   user stories, non-functional requirements, constraints, and out-of-scope
+   items are not. Give the items ids `AC1`, `AC2`, … in order, copy each item's
+   first line verbatim as its `text`, and name the file in your summary.
+2. **Fallback: no criteria anywhere.** Derive the implicit criteria from the
+   ticket's narrative: what observable behaviour would prove the ask is done?
+   Give them ids `C1`, `C2`, …, restate each in one line, and say in your
+   summary that you inferred them.
 
 Always produce at least one criterion.
 
@@ -61,6 +80,24 @@ Ground your assessment in the actual change:
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
 
+# WRITING A FAIL
+
+For every `fail`, give the fix agent what it needs to act without re-deriving
+your analysis:
+
+- **missing** — what the criterion requires that the code doesn't do, or does
+  wrongly. Name the observable behaviour.
+- **where** — the files and functions or components to change, with paths.
+- **change** — the concrete change that would meet the criterion. Specific
+  enough to implement, but don't write the code.
+- **confirm** — how to show it's fixed: the test to add or run (file and
+  case), or the behaviour to check.
+
+# PROGRESS
+
+As you finish each criterion, print one line so progress shows in the
+workflow log while you work, e.g. `AC3 → fail: export skips archived rows`.
+
 # CONSTRAINTS
 
 You MUST NOT:
@@ -70,6 +107,7 @@ You MUST NOT:
 - Edit labels.
 - Resolve review threads.
 - Post comments yourself — the workflow posts your ledger.
+- Tick checkboxes in the issue — the workflow ticks the criteria you pass.
 - Write to the Project Brain.
 
 When complete, output `<promise>COMPLETE</promise>`.

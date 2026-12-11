@@ -1,3 +1,6 @@
+// Runs the verify agent on the criteria prepare.ts chose. Has no GitHub token: it reads
+// verify_plan.json and pr_context.json, and writes verify_result.json and the ledger for
+// publish.ts to post.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
@@ -10,38 +13,27 @@ import {
   fail,
   required,
   standardSchema,
+  writeJson,
   writeText,
 } from "../shared/common";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
-
-/** The verdict the agent reached for one acceptance criterion. */
-type CriterionStatus = "pass" | "fail" | "uncertain";
-
-/** One enumerated acceptance criterion assessed against the PR diff. */
-interface Criterion {
-  /** Stable id from the ticket/plan (e.g. "R1", "AE2") or an inferred "C1". */
-  readonly id: string;
-  /** The criterion restated in one line. */
-  readonly text: string;
-  readonly status: CriterionStatus;
-  /** Why the agent reached this verdict: files, behaviour, or tests. */
-  readonly evidence: string;
-}
-
-interface VerifyOutput {
-  /** 1-2 paragraph overview; flags when criteria were inferred. */
-  readonly summary: string;
-  readonly criteria: readonly Criterion[];
-}
+import { LEDGER_MARKER, type GapFix } from "../shared/verify-comments";
+import {
+  LEDGER_FILE,
+  readPlan,
+  RESULT_FILE,
+  type CriterionStatus,
+  type CriterionVerdict,
+  type PlannedCriterion,
+  type VerifyPlan,
+  type VerifyResult,
+} from "./plan";
 
 const STATUS_VALUES: readonly CriterionStatus[] = ["pass", "fail", "uncertain"];
 
 const asStatus = (value: unknown): CriterionStatus => {
-  if (
-    typeof value === "string" &&
-    (STATUS_VALUES as readonly string[]).includes(value)
-  ) {
+  if (typeof value === "string" && (STATUS_VALUES as readonly string[]).includes(value)) {
     return value as CriterionStatus;
   }
   throw new Error(
@@ -49,27 +41,79 @@ const asStatus = (value: unknown): CriterionStatus => {
   );
 };
 
-const parseCriterion = (value: unknown): Criterion => {
-  const record = asRecord(value, "criterion");
+/** A failed criterion must say how to fix it: that becomes the PR comment the fix agent acts on. */
+const parseFix = (value: unknown, id: string): GapFix => {
+  const record = asRecord(value, `fix for failed criterion ${id}`);
   return {
-    id: asString(record.id, "criterion id"),
-    text: asString(record.text, "criterion text"),
-    status: asStatus(record.status),
-    evidence: asString(record.evidence, "criterion evidence"),
+    missing: asString(record.missing, `fix.missing for ${id}`),
+    where: asString(record.where, `fix.where for ${id}`),
+    change: asString(record.change, `fix.change for ${id}`),
+    confirm: asString(record.confirm, `fix.confirm for ${id}`),
   };
 };
 
-const verifyOutputSchema = standardSchema<VerifyOutput>((value) => {
+const parseVerdict = (value: unknown): CriterionVerdict => {
+  const record = asRecord(value, "criterion");
+  const id = asString(record.id, "criterion id");
+  const status = asStatus(record.status);
+  return {
+    id,
+    text: asString(record.text, "criterion text"),
+    status,
+    evidence: asString(record.evidence, "criterion evidence"),
+    ...(status === "fail" ? { fix: parseFix(record.fix, id) } : {}),
+  };
+};
+
+const verifyOutputSchema = standardSchema<VerifyResult>((value) => {
   const record = asRecord(value, "verify output");
-  const criteria = asArray(record.criteria, "criteria").map(parseCriterion);
+  const criteria = asArray(record.criteria, "criteria").map(parseVerdict);
   if (criteria.length === 0) {
     throw new Error("criteria must list at least one acceptance criterion");
   }
-  return {
-    summary: asString(record.summary, "summary"),
-    criteria,
-  };
+  return { summary: asString(record.summary, "summary"), criteria };
 });
+
+/** Lists the planned criteria for the prompt, or explains that there are none. */
+const renderCriteriaList = (plan: VerifyPlan): string => {
+  if (plan.mode !== "criteria") {
+    return "(The workflow found no acceptance-criteria section in the linked issue body.)";
+  }
+  const lines = plan.criteria.map((c) => {
+    const state = c.checked ? "ticked" : "unticked";
+    const gap = c.openGap ? `; an earlier run found it not met: ${c.openGap}` : "";
+    return `- \`${c.id}\` (${state}${gap}): ${c.text}`;
+  });
+  return [
+    `Verify these ${plan.criteria.length} of the issue's ${plan.totalCriteria} criteria (the rest are already done):`,
+    "",
+    ...lines,
+  ].join("\n");
+};
+
+/**
+ * Lines the agent's verdicts up with the planned criteria: planned order and text, unknown ids
+ * dropped, missing ones reported as uncertain. In fallback mode the agent's own list stands.
+ */
+const alignWithPlan = (output: VerifyResult, planned: readonly PlannedCriterion[]): VerifyResult => {
+  if (planned.length === 0) return output;
+
+  const byId = new Map(output.criteria.map((c) => [c.id, c]));
+  const unknown = output.criteria.filter((c) => !planned.some((p) => p.id === c.id));
+  if (unknown.length > 0) {
+    console.warn(`Ignoring verdicts for criteria not in the plan: ${unknown.map((c) => c.id).join(", ")}.`);
+  }
+
+  return {
+    summary: output.summary,
+    criteria: planned.map((p): CriterionVerdict => {
+      const verdict = byId.get(p.id);
+      return verdict
+        ? { ...verdict, text: p.text }
+        : { id: p.id, text: p.text, status: "uncertain", evidence: "Not assessed by the agent." };
+    }),
+  };
+};
 
 const STATUS_LABEL: Record<CriterionStatus, string> = {
   pass: "✅ Pass",
@@ -78,54 +122,60 @@ const STATUS_LABEL: Record<CriterionStatus, string> = {
 };
 
 /** Make a value safe to drop into a single markdown table cell. */
-const cell = (value: string): string =>
-  value.replace(/\|/g, "\\|").replace(/\r?\n+/g, " ").trim();
+const cell = (value: string): string => value.replace(/\|/g, "\\|").replace(/\r?\n+/g, " ").trim();
 
-/** Renders the pass/fail ledger the workflow posts as a PR comment. */
+/** The ledger: one PR comment, updated in place each run. A report, not a to-do list. */
 const renderLedger = (
-  output: VerifyOutput,
-  issueNumber: string,
+  result: VerifyResult,
+  plan: VerifyPlan,
   issueTitle: string,
+  shortSha: string,
 ): string => {
   const counts = { pass: 0, fail: 0, uncertain: 0 };
-  for (const criterion of output.criteria) {
-    counts[criterion.status] += 1;
-  }
+  for (const c of result.criteria) counts[c.status] += 1;
 
-  const ticket = issueNumber
-    ? `ticket #${issueNumber}${issueTitle ? ` — ${issueTitle}` : ""}`
-    : "the linked ticket";
-
-  const rows = output.criteria
-    .map(
-      (criterion) =>
-        `| ${cell(criterion.id)} | ${cell(criterion.text)} | ${STATUS_LABEL[criterion.status]} | ${cell(criterion.evidence)} |`,
-    )
+  const ticket = `#${plan.issueNumber}${issueTitle ? ` — ${issueTitle}` : ""}`;
+  const scope =
+    plan.mode === "criteria"
+      ? `Checked ${result.criteria.length} of ${plan.totalCriteria} acceptance criteria of ${ticket} at \`${shortSha}\` (the others were already ticked with no open gap).`
+      : `Checked the PR against the criteria of ${ticket} at \`${shortSha}\`.`;
+  const rows = result.criteria
+    .map((c) => `| ${cell(c.id)} | ${cell(c.text)} | ${STATUS_LABEL[c.status]} | ${cell(c.evidence)} |`)
     .join("\n");
 
   return [
+    LEDGER_MARKER,
     "## 🔎 Ticket Verification",
     "",
-    `Checked the PR against each acceptance criterion of ${ticket}.`,
+    scope,
     "",
-    output.summary.trim(),
+    result.summary.trim(),
     "",
     "| # | Criterion | Status | Evidence |",
     "| --- | --- | --- | --- |",
     rows,
     "",
-    `**Verdict:** ${counts.pass} passed · ${counts.fail} failed · ${counts.uncertain} uncertain.`,
+    `**This run:** ${counts.pass} passed · ${counts.fail} failed · ${counts.uncertain} uncertain.`,
+    plan.mode === "criteria"
+      ? "Passed criteria are ticked in the issue; each failed one has its own PR comment to act on. This ledger is a report only."
+      : "These criteria aren't checkboxes in the issue, so nothing is ticked; each failed one still has its own PR comment to act on. This ledger is a report only.",
     "",
   ].join("\n");
 };
 
 const PR_NUMBER = required("PR_NUMBER");
 const BRANCH = required("BRANCH");
+const BRANCH_HEAD_SHA = required("BRANCH_HEAD_SHA");
 
 try {
+  const plan = readPlan();
+  if (plan.mode === "none") {
+    console.log(plan.reason);
+    process.exit(0);
+  }
   const context = loadPullRequestContext();
 
-  const result = await runWithExtraction({
+  const run = await runWithExtraction({
     name: `verify-pr-${PR_NUMBER}`,
     agent: claudeAgent(),
     sandbox: noSandbox(),
@@ -139,48 +189,20 @@ try {
       ISSUE_TITLE: context.issueTitle || "(no linked issue)",
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
+      CRITERIA: renderCriteriaList(plan),
     },
-    output: sandcastle.Output.object({
-      tag: "output",
-      schema: verifyOutputSchema,
-    }),
-    extractionPrompt: fs.readFileSync(
-      path.join(import.meta.dirname, "extraction.md"),
-      "utf8",
-    ),
+    output: sandcastle.Output.object({ tag: "output", schema: verifyOutputSchema }),
+    extractionPrompt: fs.readFileSync(path.join(import.meta.dirname, "extraction.md"), "utf8"),
   });
 
-  const hasFailure = result.output.criteria.some(
-    (criterion) => criterion.status === "fail",
+  const result = alignWithPlan(run.output, plan.criteria);
+  writeJson(RESULT_FILE, result);
+  writeText(LEDGER_FILE, renderLedger(result, plan, context.issueTitle, BRANCH_HEAD_SHA.slice(0, 7)));
+
+  const count = (status: CriterionStatus) => result.criteria.filter((c) => c.status === status).length;
+  console.log(
+    `Verification complete: ${count("pass")} passed · ${count("fail")} failed · ${count("uncertain")} uncertain.`,
   );
-
-  writeText(
-    "comment.md",
-    renderLedger(result.output, context.issueNumber, context.issueTitle),
-  );
-  writeText("verdict.txt", hasFailure ? "fail" : "pass");
-
-  const failing = result.output.criteria
-    .filter((criterion) => criterion.status === "fail")
-    .map((criterion) => criterion.id);
-  writeText("failing_criteria.txt", failing.join(", "));
-
-  // Surfaced in the ✅ status line so a pass with unconfirmed criteria does not read as a
-  // clean bill of health without opening the ledger.
-  const uncertain = result.output.criteria
-    .filter((criterion) => criterion.status === "uncertain")
-    .map((criterion) => criterion.id);
-  writeText("uncertain_criteria.txt", uncertain.join(", "));
-
-  console.log("Verification complete.");
-  console.log(`Criteria: ${result.output.criteria.length}.`);
-  console.log(`Verdict: ${hasFailure ? "fail" : "pass"}.`);
-  if (failing.length > 0) {
-    console.log(`Failing criteria: ${failing.join(", ")}.`);
-  }
-  if (uncertain.length > 0) {
-    console.log(`Uncertain criteria: ${uncertain.join(", ")}.`);
-  }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }

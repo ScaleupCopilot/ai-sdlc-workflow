@@ -8,16 +8,51 @@ They act on GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their
 comments, PRs, label changes, pushes and commits show up as
 `ai-sdlc-workflow[bot]`.
 
-`agent:verify` triggers the **Ticket Verification Agent**: a read-only run that
-walks each acceptance criterion of the PR's linked ticket (the `### Requirements`,
-`### Acceptance Examples`, `## Verification Contract`, `## Definition of Done`, or
-`### Success Criteria` headings in the issue and its `docs/plans/*.md`), judges
-the diff against each, and posts a pass/fail/uncertain ledger as a PR comment. It
-changes no code; a failing criterion adds `agent:blocked` so a human picks it up.
+`agent:verify` triggers the **Ticket Verification Agent**. It checks the PR
+against the acceptance criteria of its linked issue (`Closes #N`): the
+checkboxes in the issue body's `Acceptance criteria` section (or `Done when` for
+spikes), as written by the `build-ticket` skill. It changes no code and never
+pushes. Workflow steps around the agent, which holds no token, do the writes:
+
+- **Incremental.** Each run checks only unticked criteria, plus ticked ones that
+  still have an open gap comment. When nothing needs checking it skips the agent
+  and reports "Nothing to verify". To force a full re-check, untick the boxes and
+  re-add `agent:verify`.
+- **Ticks met criteria** in the issue body. Only `[ ]` becomes `[x]`; no other
+  text changes, and it never unticks.
+- **A live criteria checklist in its status comment.** As soon as the plan
+  step picks the criteria, the status comment lists every one (⏳ checking, ☑️
+  done in an earlier run); when the agent finishes, each flips to ✅ met, ❌ not
+  met, or ❓ couldn't confirm. Per-criterion progress while the agent works is
+  in the workflow run log. (Updating the comment mid-run would need a token next
+  to the agent, which the token rule forbids.)
+- **One PR comment per unmet criterion**, saying what's missing, where, the
+  change needed, and how to confirm it, so the next `agent:implement` run can fix
+  it from the comment alone. It is updated in place on later runs, then marked
+  "✅ Now met" once it passes, or "Criterion no longer in the issue" if it was
+  reworded or removed. Open gap comments are what `agent-implement-pr` acts on
+  when a human adds `agent:implement`; verification never starts a fix run.
+- **A ledger comment**, updated in place: each run's verdicts and evidence. It
+  is a report, not a to-do list.
+- **`agent-verified`** (a hyphen, so it starts nothing) is added when every
+  criterion is ticked and no gap comment is open, and removed otherwise. The
+  workflow creates the label if it is missing.
+- If the PR's branch moves while the agent runs, its results are discarded and
+  nothing is written; the run for the newer push verifies it.
+- It runs in its own concurrency group, alongside review, and never touches
+  `agent:in-progress` or `agent:blocked`. Unmet criteria and run failures
+  show only in its status comment and gap comments.
+- An issue with no acceptance-criteria section has its criteria taken from its
+  `docs/planning/` ticket or inferred. Failures still get gap comments, but
+  nothing is ticked and `agent-verified` is never set. Because inferred criteria
+  aren't stable between runs, each run marks the previous run's inferred-gap
+  comments superseded and posts its own.
+
 Every implementing run ends in verification: the issue flows chain
 `agent:implement` → `agent:review` → `agent:verify` (review requests it once its
 fixes have pushed, so verify sees the final state), and the fix-PR-comments flow
-requests `agent:verify` directly.
+requests `agent:verify` directly. Review no longer judges whether the issue is
+satisfied; that is verification's job.
 
 ## One-time setup
 
