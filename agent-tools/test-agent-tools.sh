@@ -101,7 +101,7 @@ chmod +x "$work/bin/gh"
 status() { # status <mode> <state> [message]
   STUB_DIR="$work" STATUS_MODE="$1" PATH="$work/bin:$PATH" RUNNER_TEMP="$work/rt" GH_REPO=o/r \
     STATUS_NUMBER=9 STATUS_LABEL=agent:implement GITHUB_WORKFLOW="Agent Bug Fix" GITHUB_RUN_ID=1 GITHUB_JOB=j GH_RETRY_SLEEP=true \
-    STATUS_DETAILS="${DETAILS:-}" bash "$here/agent-status.sh" "${@:2}" >"$work/status-out" 2>&1
+    STATUS_DETAILS="${DETAILS:-}" STATUS_BLOCK="${BLOCK:-}" bash "$here/agent-status.sh" "${@:2}" >"$work/status-out" 2>&1
 }
 
 rm -rf "$work/rt" "$work/gh.log"
@@ -118,6 +118,16 @@ echo '{"totals":{"totalTokens":1500,"totalCost":0.5}}' >"$work/usage-total.json"
 DETAILS="$work/usage-total.json" status ok done
 check "usage without a breakdown falls back to the total" \
   "$(awk '/1.5k tokens · \$0.5/ {f=1} END {print f+0}' "$work/last-body.md")" "1"
+
+printf -- '- ⏳ AC1 One\n' >"$work/block.md"
+BLOCK="$work/block.md" status ok running "Planned."
+printf -- '- ✅ AC1 One\n' >"$work/block.md"
+BLOCK="$work/block.md" status ok done
+check "a status block sits above the bullets and is redrawn, not appended" \
+  "$(awk '/⏳ AC1/ {p++} /✅ AC1/ {d=NR} /^- Planned\./ {b=NR} END {print (p+0) (d < b)}' "$work/last-body.md")" "01"
+status ok done
+check "the block persists on later updates without STATUS_BLOCK" \
+  "$(awk '/✅ AC1/ {f=1} END {print f+0}' "$work/last-body.md")" "1"
 
 rm -f "$work/gh.log"
 status badid running "Next."

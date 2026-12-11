@@ -2,20 +2,48 @@
 //
 // Each gap comment carries hidden markers naming the criterion (a hash of its key) and its
 // state. Only comments authored by the agent App count, so a human can't forge a marker.
-//   open      the criterion is not met; agent-implement-pr should act on it
-//   met       a later run found it met; nothing to do
-//   orphaned  the criterion is no longer in the issue; nothing to do
+//   open        the criterion is not met; agent-implement-pr should act on it
+//   met         a later run found it met; nothing to do
+//   orphaned    the criterion is no longer in the issue; nothing to do
+//   superseded  (fallback gaps only) replaced by a later run's gaps; nothing to do
+//
+// Fallback gaps come from issues with no acceptance-criteria checkboxes: the agent inferred
+// the criteria, so they have no stable key across runs. They carry an extra fallback marker,
+// and each run supersedes every open fallback gap before posting its own.
 import { createHash } from "node:crypto";
 import type { AcceptanceCriterion } from "./acceptance-criteria";
 
-export type GapState = "open" | "met" | "orphaned";
+export type GapState = "open" | "met" | "orphaned" | "superseded";
 
 export interface GapComment {
   /** REST id of the PR (issue) comment. */
   readonly id: number;
   readonly hash: string;
   readonly state: GapState;
+  /** True for a gap on an inferred criterion (the issue had no criteria checkboxes). */
+  readonly fallback: boolean;
   readonly body: string;
+}
+
+/** What a fix needs, from the agent's verdict on a failed criterion. */
+export interface GapFix {
+  /** What is missing or wrong. */
+  readonly missing: string;
+  /** Files, functions, or components to change. */
+  readonly where: string;
+  /** The concrete change that would meet the criterion. */
+  readonly change: string;
+  /** How to confirm the fix: the test to add or run, or the behaviour to check. */
+  readonly confirm: string;
+}
+
+/** The criterion a gap comment is about. */
+export interface GapCriterion {
+  readonly id: string;
+  readonly text: string;
+  /** criterionHash of its key, or fallbackHash for an inferred criterion. */
+  readonly hash: string;
+  readonly fallback?: boolean;
 }
 
 /** A PR comment as listed by the REST API, reduced to what verify needs. */
@@ -29,15 +57,24 @@ export interface RawComment {
 export const LEDGER_MARKER = "<!-- agent-verify:ledger -->";
 
 const CRITERION_MARKER = /<!-- agent-verify:criterion:([0-9a-f]{12}) -->/;
-const STATE_MARKER = /<!-- agent-verify:state:(open|met|orphaned) -->/;
+const STATE_MARKER = /<!-- agent-verify:state:(open|met|orphaned|superseded) -->/;
+const FALLBACK_MARKER = "<!-- agent-verify:fallback -->";
 const CRITERION_LINE = /^> (.*)$/m;
 
 /** Stable 12-hex id for a criterion key, used in its gap comment's marker. */
 export const criterionHash = (key: string): string =>
   createHash("sha256").update(key).digest("hex").slice(0, 12);
 
-const markers = (hash: string, state: GapState): string =>
-  `<!-- agent-verify:criterion:${hash} -->\n<!-- agent-verify:state:${state} -->`;
+/** Hash for an inferred criterion; unique per run is enough, since fallback gaps are superseded. */
+export const fallbackHash = (id: string, text: string): string =>
+  criterionHash(`fallback:${id}:${text}`);
+
+const markers = (hash: string, state: GapState, fallback = false): string =>
+  [
+    `<!-- agent-verify:criterion:${hash} -->`,
+    `<!-- agent-verify:state:${state} -->`,
+    ...(fallback ? [FALLBACK_MARKER] : []),
+  ].join("\n");
 
 /** Quote a criterion as one blockquote line. */
 const quote = (text: string): string => `> ${text.replace(/\s*\n\s*/g, " ")}`;
@@ -52,7 +89,8 @@ export const findGapComments = (
     const hash = comment.body.match(CRITERION_MARKER)?.[1];
     if (!hash) return [];
     const state = (comment.body.match(STATE_MARKER)?.[1] ?? "open") as GapState;
-    return [{ id: comment.id, hash, state, body: comment.body }];
+    const fallback = comment.body.includes(FALLBACK_MARKER);
+    return [{ id: comment.id, hash, state, fallback, body: comment.body }];
   });
 
 /** The App-authored ledger comment, if one exists. */
@@ -62,9 +100,13 @@ export const findLedgerComment = (
 ): RawComment | undefined =>
   comments.find((c) => c.login === botLogin && c.body.includes(LEDGER_MARKER));
 
-/** Open gap comments by criterion hash (the newest wins if a hash somehow has two). */
+/** Open gap comments on issue checkboxes, by criterion hash (newest wins on a duplicate). */
 export const openGapsByHash = (gaps: readonly GapComment[]): Map<string, GapComment> =>
-  new Map(gaps.filter((g) => g.state === "open").map((g) => [g.hash, g]));
+  new Map(gaps.filter((g) => g.state === "open" && !g.fallback).map((g) => [g.hash, g]));
+
+/** Open gap comments on inferred criteria, which every run with results supersedes. */
+export const openFallbackGaps = (gaps: readonly GapComment[]): GapComment[] =>
+  gaps.filter((g) => g.state === "open" && g.fallback);
 
 /**
  * The criteria a run must verify: every unticked box, plus every ticked box that still has
@@ -83,18 +125,28 @@ export const isVerified = (
 ): boolean => criteria.length > 0 && criteria.every((c) => c.checked) && openGaps.size === 0;
 
 export const renderOpenGap = (
-  criterion: Pick<AcceptanceCriterion, "id" | "key" | "text">,
-  missing: string,
+  criterion: GapCriterion,
+  fix: GapFix,
   shortSha: string,
+  issueNumber: string,
 ): string =>
   [
-    markers(criterionHash(criterion.key), "open"),
+    markers(criterion.hash, "open", criterion.fallback),
     `### ❌ Acceptance criterion not met (${criterion.id})`,
     "",
     quote(criterion.text),
     "",
-    `**What's missing** (verified at \`${shortSha}\`): ${missing.trim()}`,
+    `**What's missing** (verified at \`${shortSha}\`): ${fix.missing.trim()}`,
     "",
+    `**Where:** ${fix.where.trim()}`,
+    "",
+    `**Change needed:** ${fix.change.trim()}`,
+    "",
+    `**How to confirm:** ${fix.confirm.trim()}`,
+    "",
+    criterion.fallback
+      ? `This criterion was inferred from #${issueNumber}, which has no acceptance-criteria checkboxes.`
+      : `From the acceptance criteria of #${issueNumber}.`,
     "Change the code so this criterion is met. The verify agent re-checks it on its next run.",
     "",
   ].join("\n");
@@ -122,4 +174,41 @@ export const renderOrphanedGap = (gap: GapComment): string =>
     "",
     "It was reworded or removed from the issue, so there is nothing to do here.",
     "",
+  ].join("\n");
+
+export const renderSupersededGap = (gap: GapComment): string =>
+  [
+    markers(gap.hash, "superseded", true),
+    "### Superseded by a later verification run",
+    "",
+    quote(criterionText(gap.body)),
+    "",
+    "A newer run re-checked this ticket; act on its open gap comments instead.",
+    "",
+  ].join("\n");
+
+export type ChecklistMark = "pending" | "pass" | "fail" | "uncertain" | "done";
+
+const MARKS: Record<ChecklistMark, string> = {
+  pending: "⏳",
+  pass: "✅",
+  fail: "❌",
+  uncertain: "❓",
+  done: "☑️",
+};
+
+/** Criteria checklist shown at the top of the verify run's status comment. */
+export const renderChecklist = (
+  heading: string,
+  rows: readonly { id: string; text: string; mark: ChecklistMark; note?: string }[],
+): string =>
+  [
+    heading,
+    "",
+    ...rows.map(
+      (r) =>
+        `- ${MARKS[r.mark]} **${r.id}** ${r.text.replace(/\s*\n\s*/g, " ")}${r.note ? ` — _${r.note}_` : ""}`,
+    ),
+    "",
+    "<sub>⏳ checking · ✅ met · ❌ not met (see its PR comment) · ❓ couldn't confirm · ☑️ done in an earlier run</sub>",
   ].join("\n");

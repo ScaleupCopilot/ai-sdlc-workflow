@@ -18,7 +18,7 @@ import {
 } from "../shared/common";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
-import { LEDGER_MARKER } from "../shared/verify-comments";
+import { LEDGER_MARKER, type GapFix } from "../shared/verify-comments";
 import {
   LEDGER_FILE,
   readPlan,
@@ -41,13 +41,27 @@ const asStatus = (value: unknown): CriterionStatus => {
   );
 };
 
+/** A failed criterion must say how to fix it: that becomes the PR comment the fix agent acts on. */
+const parseFix = (value: unknown, id: string): GapFix => {
+  const record = asRecord(value, `fix for failed criterion ${id}`);
+  return {
+    missing: asString(record.missing, `fix.missing for ${id}`),
+    where: asString(record.where, `fix.where for ${id}`),
+    change: asString(record.change, `fix.change for ${id}`),
+    confirm: asString(record.confirm, `fix.confirm for ${id}`),
+  };
+};
+
 const parseVerdict = (value: unknown): CriterionVerdict => {
   const record = asRecord(value, "criterion");
+  const id = asString(record.id, "criterion id");
+  const status = asStatus(record.status);
   return {
-    id: asString(record.id, "criterion id"),
+    id,
     text: asString(record.text, "criterion text"),
-    status: asStatus(record.status),
+    status,
     evidence: asString(record.evidence, "criterion evidence"),
+    ...(status === "fail" ? { fix: parseFix(record.fix, id) } : {}),
   };
 };
 
@@ -144,7 +158,7 @@ const renderLedger = (
     `**This run:** ${counts.pass} passed · ${counts.fail} failed · ${counts.uncertain} uncertain.`,
     plan.mode === "criteria"
       ? "Passed criteria are ticked in the issue; each failed one has its own PR comment to act on. This ledger is a report only."
-      : "These criteria aren't checkboxes in the issue, so nothing is ticked and no gap comments are posted.",
+      : "These criteria aren't checkboxes in the issue, so nothing is ticked; each failed one still has its own PR comment to act on. This ledger is a report only.",
     "",
   ].join("\n");
 };

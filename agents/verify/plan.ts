@@ -3,11 +3,14 @@
 //   verify.ts  (agent)  -> verify_result.json, comment.md
 //   publish.ts (token)  reads both, writes verify_status.txt
 import { readContextFile, writeJson } from "../shared/common";
+import type { GapFix } from "../shared/verify-comments";
 
 export const PLAN_FILE = "verify_plan.json";
 export const RESULT_FILE = "verify_result.json";
 export const LEDGER_FILE = "comment.md";
 export const STATUS_FILE = "verify_status.txt";
+/** Criteria checklist for the status comment (agent-status.sh STATUS_BLOCK). */
+export const CHECKLIST_FILE = "verify_checklist.md";
 
 /**
  * criteria  the issue has an acceptance-criteria section and some criteria need checking
@@ -34,6 +37,8 @@ export interface VerifyPlan {
   readonly totalCriteria: number;
   /** The criteria this run verifies (empty unless mode is "criteria"). */
   readonly criteria: readonly PlannedCriterion[];
+  /** Criteria already ticked with no open gap, which this run skips. */
+  readonly done: readonly { readonly id: string; readonly text: string }[];
 }
 
 export type CriterionStatus = "pass" | "fail" | "uncertain";
@@ -43,6 +48,8 @@ export interface CriterionVerdict {
   readonly text: string;
   readonly status: CriterionStatus;
   readonly evidence: string;
+  /** Required when status is "fail": what the fix agent needs. */
+  readonly fix?: GapFix;
 }
 
 export interface VerifyResult {

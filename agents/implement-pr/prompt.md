@@ -30,9 +30,11 @@ hidden markers in their bodies:
 
 - **Gap comments** (`<!-- agent-verify:criterion:… -->`). Act only on those
   marked `<!-- agent-verify:state:open -->`: each names an acceptance criterion
-  of the linked issue that is not met and what is missing. Change the code so
-  the criterion is met. Ignore gap comments marked `state:met` ("✅ Now met") or
-  `state:orphaned` ("Criterion no longer in the issue"); they are closed.
+  of the linked issue that is not met, with **What's missing**, **Where**,
+  **Change needed**, and **How to confirm**. Make that change so the criterion
+  is met, and add or run the test it names. Ignore gap comments marked
+  `state:met` ("✅ Now met"), `state:orphaned` ("Criterion no longer in the
+  issue"), or `state:superseded`; they are closed.
 - **The ledger** (`<!-- agent-verify:ledger -->`). It is a report, not a to-do
   list. Do not act on it; the open gap comments are the actionable items.
 

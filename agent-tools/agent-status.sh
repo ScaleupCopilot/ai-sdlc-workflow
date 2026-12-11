@@ -9,6 +9,8 @@
 #   STATUS_LABEL        the trigger label, e.g. agent:implement (heading fallback outside Actions)
 #   GITHUB_WORKFLOW     set by Actions; the workflow name is the comment heading
 #   STATUS_DETAILS      optional ccusage JSON file; only its totals are shown, in the footer
+#   STATUS_BLOCK        optional markdown file shown under the heading, above the bullets. It
+#                       replaces the previous block, so a step can redraw e.g. a checklist.
 #
 # State lives in $RUNNER_TEMP/agent-status (comment id, start time, message log). The agent step
 # can write there, so the stored comment id is only trusted after checking that it is this run's
@@ -34,6 +36,9 @@ marker="<!-- agent-status:${GITHUB_RUN_ID:-local}:${GITHUB_JOB:-job} -->"
 
 [ -s "$dir/start" ] || date -u +%s >"$dir/start"
 [ -n "$message" ] && printf -- '- %s\n' "$message" >>"$dir/log.md"
+if [ -n "${STATUS_BLOCK:-}" ] && [ -s "$STATUS_BLOCK" ]; then
+  cp "$STATUS_BLOCK" "$dir/block.md"
+fi
 if [ -n "${STATUS_DETAILS:-}" ] && [ -s "$STATUS_DETAILS" ]; then
   cp "$STATUS_DETAILS" "$dir/details.txt"
 fi
@@ -70,6 +75,7 @@ fi
 body="$dir/body.md"
 {
   printf '**🤖 %s — %s**\n\n' "${GITHUB_WORKFLOW:-\`$label\`}" "$heading"
+  [ -s "$dir/block.md" ] && cat "$dir/block.md" && printf '\n\n'
   [ -s "$dir/log.md" ] && cat "$dir/log.md" && echo
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
   printf '\n%s\n' "$marker"

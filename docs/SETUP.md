@@ -20,10 +20,18 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   re-add `agent:verify`.
 - **Ticks met criteria** in the issue body. Only `[ ]` becomes `[x]`; no other
   text changes, and it never unticks.
-- **One PR comment per unmet criterion**, updated in place on later runs, then
-  marked "✅ Now met" once it passes, or "Criterion no longer in the issue" if it
-  was reworded or removed. Open gap comments are what `agent-implement-pr` acts
-  on when a human adds `agent:implement`; verification never starts a fix run.
+- **A live criteria checklist in its status comment.** As soon as the plan
+  step picks the criteria, the status comment lists every one (⏳ checking, ☑️
+  done in an earlier run); when the agent finishes, each flips to ✅ met, ❌ not
+  met, or ❓ couldn't confirm. Per-criterion progress while the agent works is
+  in the workflow run log. (Updating the comment mid-run would need a token next
+  to the agent, which the token rule forbids.)
+- **One PR comment per unmet criterion**, saying what's missing, where, the
+  change needed, and how to confirm it, so the next `agent:implement` run can fix
+  it from the comment alone. It is updated in place on later runs, then marked
+  "✅ Now met" once it passes, or "Criterion no longer in the issue" if it was
+  reworded or removed. Open gap comments are what `agent-implement-pr` acts on
+  when a human adds `agent:implement`; verification never starts a fix run.
 - **A ledger comment**, updated in place: each run's verdicts and evidence. It
   is a report, not a to-do list.
 - **`agent-verified`** (a hyphen, so it starts nothing) is added when every
@@ -34,9 +42,11 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
 - It runs in its own concurrency group, alongside review, and never touches
   `agent:in-progress` or `agent:blocked`. Unmet criteria and run failures
   show only in its status comment and gap comments.
-- An issue with no acceptance-criteria section gets a ledger only (criteria
-  taken from its `docs/planning/` ticket or inferred), with no ticks, gap
-  comments, or `agent-verified`.
+- An issue with no acceptance-criteria section has its criteria taken from its
+  `docs/planning/` ticket or inferred. Failures still get gap comments, but
+  nothing is ticked and `agent-verified` is never set. Because inferred criteria
+  aren't stable between runs, each run marks the previous run's inferred-gap
+  comments superseded and posts its own.
 
 Every implementing run ends in verification: the issue flows chain
 `agent:implement` → `agent:review` → `agent:verify` (review requests it once its

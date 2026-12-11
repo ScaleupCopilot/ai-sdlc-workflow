@@ -36,9 +36,10 @@ Where a criterion says an earlier run found it not met, check specifically
 whether that gap has now been closed.
 
 What happens to your verdicts: the workflow ticks each `pass` in the issue,
-posts or updates a PR comment for each `fail` (so your `fail` evidence must say
-concretely what is missing and where, because the fix agent acts on it), and
-leaves `uncertain` ones unticked for a human.
+posts or updates a PR comment for each `fail`, and leaves `uncertain` ones
+unticked for a human. The next `agent:implement` run on this PR fixes the code
+from those comments alone, so a `fail` must say exactly what to do (see
+"WRITING A FAIL" below).
 
 **If the list says none were found**, look for the criteria yourself, in this
 order:
@@ -78,6 +79,24 @@ Ground your assessment in the actual change:
 - Read the files the diff touches. You MAY run focused, read-only tests to
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
+
+# WRITING A FAIL
+
+For every `fail`, give the fix agent what it needs to act without re-deriving
+your analysis:
+
+- **missing** — what the criterion requires that the code doesn't do, or does
+  wrongly. Name the observable behaviour.
+- **where** — the files and functions or components to change, with paths.
+- **change** — the concrete change that would meet the criterion. Specific
+  enough to implement, but don't write the code.
+- **confirm** — how to show it's fixed: the test to add or run (file and
+  case), or the behaviour to check.
+
+# PROGRESS
+
+As you finish each criterion, print one line so progress shows in the
+workflow log while you work, e.g. `AC3 → fail: export skips archived rows`.
 
 # CONSTRAINTS
 

@@ -3,17 +3,18 @@
 // `run_agent=true|false` to GITHUB_OUTPUT so the agent step is skipped when nothing needs it.
 // Usage: npx tsx .sandcastle/agents-workflow/verify/prepare.ts
 import * as fs from "node:fs";
-import { fail, readContextFile, required } from "../shared/common";
+import { fail, readContextFile, required, writeText } from "../shared/common";
 import { parseAcceptanceCriteria } from "../shared/acceptance-criteria";
 import { PR_CONTEXT_FILE, type PullRequestData } from "../shared/review-context";
 import {
   criterionHash,
   findGapComments,
   openGapsByHash,
+  renderChecklist,
   selectCriteria,
 } from "../shared/verify-comments";
 import { botLogin, listPrComments } from "./github";
-import { writePlan, type VerifyPlan } from "./plan";
+import { CHECKLIST_FILE, writePlan, type VerifyPlan } from "./plan";
 
 /** One-line excerpt of what an open gap comment said was missing. */
 const missingFrom = (body: string): string =>
@@ -37,6 +38,7 @@ try {
       reason: "Nothing to verify: the PR body links no issue (`Closes #N`).",
       totalCriteria: 0,
       criteria: [],
+      done: [],
     };
   } else {
     const all = parseAcceptanceCriteria(context.issueBody ?? "");
@@ -47,6 +49,7 @@ try {
         reason: "",
         totalCriteria: 0,
         criteria: [],
+        done: [],
       };
     } else {
       const openGaps = openGapsByHash(
@@ -71,11 +74,29 @@ try {
             ...(gap ? { openGap: missingFrom(gap.body) } : {}),
           };
         }),
+        done: all
+          .filter((c) => !selected.includes(c))
+          .map((c) => ({ id: c.id, text: c.text })),
       };
     }
   }
 
   writePlan(plan);
+
+  // The status comment lists the criteria as soon as they are chosen; publish.ts fills in
+  // the verdicts when the agent finishes.
+  if (plan.criteria.length + plan.done.length > 0) {
+    const rows = [
+      ...plan.criteria.map((c) => ({ id: c.id, text: c.text, mark: "pending" as const })),
+      ...plan.done.map((c) => ({ id: c.id, text: c.text, mark: "done" as const })),
+    ].sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
+    writeText(CHECKLIST_FILE, renderChecklist(`**Acceptance criteria of #${plan.issueNumber}**`, rows));
+  } else if (plan.mode === "fallback") {
+    writeText(
+      CHECKLIST_FILE,
+      `**Acceptance criteria of #${plan.issueNumber}**\n\n⏳ The issue has no acceptance-criteria checkboxes; the agent is working them out from the ticket.`,
+    );
+  }
   const runAgent = plan.mode !== "none";
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `run_agent=${runAgent}\n`);
