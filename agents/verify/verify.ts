@@ -20,9 +20,9 @@ type CriterionStatus = "pass" | "fail" | "uncertain";
 
 /** One enumerated acceptance criterion assessed against the PR diff. */
 interface Criterion {
-  /** Stable id from the ticket/plan (e.g. "R1", "AE2") or an inferred "C1". */
+  /** "AC1", "AC2", … for acceptance-criteria items, in order; "C1", … when inferred. */
   readonly id: string;
-  /** The criterion restated in one line. */
+  /** For AC ids, the checkbox item's first line verbatim (used to find it in the issue). */
   readonly text: string;
   readonly status: CriterionStatus;
   /** Why the agent reached this verdict: files, behaviour, or tests. */

@@ -1,6 +1,6 @@
 # TASK
 
-/ce-code-review Verify that PR #{{PR_NUMBER}} on branch `{{BRANCH}}` satisfies
+Verify that PR #{{PR_NUMBER}} on branch `{{BRANCH}}` satisfies
 every acceptance criterion of its linked ticket.
 
 PR title: {{PR_TITLE}}
@@ -22,22 +22,52 @@ review code quality, and you do **not** change anything.
 
 # HOW TO FIND THE ACCEPTANCE CRITERIA
 
-There is no field literally called "acceptance criteria" in this repo. Gather the
-criteria, in this order of preference:
+Tickets are written with the `build-ticket` skill. Its acceptance criteria are
+Markdown task-list items (`- [ ] …`, or `- [x] …` once ticked), usually in
+Given / When / Then form, in exactly one section of the ticket:
 
-1. **Structured headings in the linked issue above** and in the plan the
-   implementer wrote under `docs/plans/*.md` for this ticket (find the plan whose
-   name or contents match this issue). Look for:
-   - `### Requirements` (R1, R2, …)
-   - `### Acceptance Examples` (AE1, …)
-   - `## Verification Contract`
-   - `## Definition of Done`
-   - `### Success Criteria`
-   Keep the original ids (R1, AE2, …) so the ledger is traceable.
-2. **Fallback — no structured criteria.** Some tickets (a terse issue or a bug)
-   have none of the above. Then derive the implicit criteria from the ticket's
-   narrative: what observable behaviour would prove the ask is done? Give them
-   ids `C1`, `C2`, … and say in your summary that you inferred them.
+| Ticket type | Where the criteria are |
+| --- | --- |
+| Bug | the `## 2. Acceptance criteria` heading |
+| Small feature change | the `## 2. Acceptance criteria` heading |
+| Feature spec | the `**Acceptance criteria**` label inside `## 2. Requirements` |
+| Spike | the `## 2. Done when` heading |
+
+Match the section by its name, not its number, and ignore case: the number may
+differ, and it may be a heading or a bold label.
+
+**The criteria are every task-list item in that section**, ticked or not, in
+the order they appear. The section ends at the next heading of the same or a
+higher level, or, for the feature spec, at the next bold label (such as
+`**Non-functional requirements**`). An item can wrap onto several lines or have
+nested bullets; those belong to the item above them and are not separate
+criteria.
+
+**These are not criteria, even though some are checkboxes:**
+
+- `Open questions` items (`- [ ] **User:** …`, `- [ ] **Agent:** …`).
+- `Release checklist` and `Launch checklist` items (product sign-off, docs,
+  support briefings, analytics).
+- The feature spec's user stories, non-functional requirements, constraints,
+  and out-of-scope list.
+
+Gather the criteria in this order of preference:
+
+1. **The acceptance-criteria section of the linked issue above** — in the
+   issue body, not in its comments. Give the items ids `AC1`, `AC2`, … in the order they appear.
+2. **The same section in the ticket file under `docs/planning/`**, when the
+   issue body has no such section. Find the file whose title or slug matches
+   this issue. Use the same `AC1`, `AC2`, … ids and say in your summary that the
+   criteria came from that file, naming it.
+3. **Fallback: no acceptance-criteria section anywhere.** Derive the implicit
+   criteria from the ticket's narrative: what observable behaviour would prove
+   the ask is done? Give them ids `C1`, `C2`, … and say in your summary that you
+   inferred them.
+
+For `AC` criteria, the criterion `text` must be the item's first line copied
+**verbatim**, without the leading `- [ ] ` or `- [x] ` marker. Do not reword,
+shorten, or fix it: the workflow uses this text to find the item in the issue
+again. For inferred `C` criteria, restate the criterion in one line.
 
 Always produce at least one criterion.
 
