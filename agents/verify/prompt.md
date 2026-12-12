@@ -103,6 +103,9 @@ your analysis:
   enough to implement, but don't write the code.
 - **confirm** — how to show it's fixed: the test to add or run (file and
   case), or the behaviour to check.
+- **file** — one repo-relative path from the diff that the fix most concerns.
+  The gap is posted as a review thread on that file, so it must be a file the
+  PR changes.
 
 # PROGRESS
 
@@ -117,7 +120,7 @@ You MUST NOT:
 - Create or edit PRs, or mark the PR ready/draft.
 - Edit labels.
 - Resolve review threads.
-- Post comments yourself — the workflow posts your ledger.
+- Post comments yourself — the workflow posts your report on the issue.
 - Tick checkboxes in the issue — the workflow ticks the criteria you pass.
 - Write to the Project Brain.
 

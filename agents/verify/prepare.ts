@@ -13,7 +13,7 @@ import {
   renderChecklist,
   selectCriteria,
 } from "../shared/verify-comments";
-import { botLogin, listPrComments } from "./github";
+import { botLogin, listGapSources } from "./github";
 import { CHECKLIST_FILE, writePlan, type VerifyPlan } from "./plan";
 
 /** One-line excerpt of what an open gap comment said was missing. */
@@ -53,7 +53,7 @@ try {
       };
     } else {
       const openGaps = openGapsByHash(
-        findGapComments(listPrComments(PR_NUMBER), botLogin(APP_SLUG)),
+        findGapComments(listGapSources(PR_NUMBER), botLogin(APP_SLUG)),
       );
       const selected = selectCriteria(all, openGaps);
       plan = {

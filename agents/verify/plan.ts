@@ -1,13 +1,12 @@
 // Files the verify steps hand to each other through OUTPUT_DIR.
 //   prepare.ts (token)  -> verify_plan.json
-//   verify.ts  (agent)  -> verify_result.json, comment.md
+//   verify.ts  (agent)  -> verify_result.json
 //   publish.ts (token)  reads both, writes verify_status.txt
 import { readContextFile, writeJson } from "../shared/common";
 import type { GapFix } from "../shared/verify-comments";
 
 export const PLAN_FILE = "verify_plan.json";
 export const RESULT_FILE = "verify_result.json";
-export const LEDGER_FILE = "comment.md";
 export const STATUS_FILE = "verify_status.txt";
 /** Criteria checklist for the status comment (agent-status.sh STATUS_BLOCK). */
 export const CHECKLIST_FILE = "verify_checklist.md";

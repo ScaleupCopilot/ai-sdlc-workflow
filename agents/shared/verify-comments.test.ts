@@ -8,7 +8,11 @@ import {
   findGapComments,
   findLedgerComment,
   isVerified,
-  LEDGER_MARKER,
+  ledgerMarker,
+  mergeLedgerRows,
+  parseLedgerRows,
+  pickGapFile,
+  renderLedger,
   openFallbackGaps,
   openGapsByHash,
   renderChecklist,
@@ -48,7 +52,7 @@ describe("findGapComments", () => {
     const comments = [
       gap(1, one),
       { id: 2, login: BOT, body: "unrelated" },
-      { id: 3, login: BOT, body: LEDGER_MARKER },
+      { id: 3, login: BOT, body: ledgerMarker("7") },
     ];
     const gaps = findGapComments(comments, BOT);
     assert.deepEqual(
@@ -132,12 +136,14 @@ describe("renderChecklist", () => {
 });
 
 describe("findLedgerComment", () => {
-  it("finds only the App's ledger", () => {
+  it("finds only the App's ledger for this PR", () => {
     const comments = [
-      { id: 1, login: "someone", body: LEDGER_MARKER },
-      { id: 2, login: BOT, body: `${LEDGER_MARKER}\nledger` },
+      { id: 1, login: "someone", body: ledgerMarker("7") },
+      { id: 2, login: BOT, body: `${ledgerMarker("8")}\nother PR` },
+      { id: 3, login: BOT, body: `${ledgerMarker("7")}\nledger` },
     ];
-    assert.equal(findLedgerComment(comments, BOT)?.id, 2);
+    assert.equal(findLedgerComment(comments, BOT, "7")?.id, 3);
+    assert.equal(findLedgerComment(comments, BOT, "9"), undefined);
   });
 });
 
@@ -171,5 +177,96 @@ describe("isVerified", () => {
     assert.equal(isVerified([one, two], new Map()), false);
     assert.equal(isVerified(ticked, openGapsByHash(findGapComments([gap(1, one)], BOT))), false);
     assert.equal(isVerified([], new Map()), false);
+  });
+});
+
+describe("ledger rows", () => {
+  const crit = (id: string, text: string, checked = false) => ({ id, text, key: `${text}#0`, checked });
+
+  it("keeps every criterion and replaces only the rows checked this run", () => {
+    const first = mergeLedgerRows(
+      [crit("AC1", "one"), crit("AC2", "two"), crit("AC3", "three")],
+      new Map([
+        ["one#0", { status: "pass" as const, evidence: "Done in a.ts." }],
+        ["two#0", { status: "fail" as const, evidence: "Missing in b.ts." }],
+        ["three#0", { status: "uncertain" as const, evidence: "Needs a decision." }],
+      ]),
+      [],
+      "aaaaaaa",
+    );
+    const body = renderLedger({ prNumber: "7", intro: ["intro"], rows: first, footer: [] });
+    const saved = parseLedgerRows(body);
+    assert.equal(saved.length, 3);
+
+    // Second run: AC1 is ticked and skipped; only AC2 is re-checked.
+    const second = mergeLedgerRows(
+      [crit("AC1", "one", true), crit("AC2", "two"), crit("AC3", "three")],
+      new Map([["two#0", { status: "pass" as const, evidence: "Fixed in b.ts." }]]),
+      saved,
+      "bbbbbbb",
+    );
+    assert.deepEqual(
+      second.map((r) => [r.id, r.status, r.sha]),
+      [
+        ["AC1", "pass", "aaaaaaa"],
+        ["AC2", "pass", "bbbbbbb"],
+        ["AC3", "uncertain", "aaaaaaa"],
+      ],
+    );
+    const table = renderLedger({ prNumber: "7", intro: [], rows: second, footer: [] });
+    assert.equal(table.split("\n").filter((l) => /^\| AC\d/.test(l)).length, 3);
+    assert.match(table, /\*\*Overall:\*\* 2 passed · 0 failed · 1 uncertain\./);
+  });
+
+  it("gives a reworded criterion a fresh row and drops the old one", () => {
+    const saved = [{ key: "old#0", id: "AC1", text: "old", status: "fail" as const, evidence: "x", sha: "aaaaaaa" }];
+    const rows = mergeLedgerRows([crit("AC1", "new")], new Map(), saved, "bbbbbbb");
+    assert.deepEqual(rows.map((r) => [r.text, r.status]), [["new", "pending"]]);
+  });
+
+  it("fills criteria with no earlier row from their checkbox", () => {
+    const rows = mergeLedgerRows([crit("AC1", "one", true), crit("AC2", "two")], new Map(), [], "bbbbbbb");
+    assert.deepEqual(rows.map((r) => r.status), ["pass", "pending"]);
+  });
+
+  it("reads no rows from a comment without them or with a broken marker", () => {
+    assert.deepEqual(parseLedgerRows("## old ledger"), []);
+    assert.deepEqual(parseLedgerRows("<!-- agent-verify:rows:!!! -->"), []);
+  });
+
+  it("keeps the saved rows safe when evidence contains a comment terminator", () => {
+    const rows = [{ key: "k", id: "AC1", text: "t", status: "pass" as const, evidence: "a --> b | c", sha: "a" }];
+    const body = renderLedger({ prNumber: "7", intro: [], rows, footer: [] });
+    assert.equal(parseLedgerRows(body)[0].evidence, "a --> b | c");
+  });
+});
+
+describe("gap threads", () => {
+  it("keeps the thread id and resolved state of a gap in a review thread", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    const [gap] = findGapComments([{ id: 9, login: BOT, body, threadId: "T_1", resolved: true }], BOT);
+    assert.equal(gap.threadId, "T_1");
+    assert.equal(gap.resolved, true);
+    assert.equal(gap.state, "open");
+  });
+
+  it("treats a top-level gap comment as legacy (no thread)", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    const [gap] = findGapComments([{ id: 9, login: BOT, body }], BOT);
+    assert.equal(gap.threadId, undefined);
+  });
+
+  it("tells the fix agent to resolve the thread", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    assert.match(body, /resolve this thread/);
+  });
+
+  it("attaches to the agent's file when the diff has it, else the first changed file", () => {
+    const changed = ["web/src/a.tsx", "web/src/b.tsx"];
+    assert.equal(pickGapFile("web/src/b.tsx", changed), "web/src/b.tsx");
+    assert.equal(pickGapFile("./web/src/b.tsx", changed), "web/src/b.tsx");
+    assert.equal(pickGapFile("api/missing.py", changed), "web/src/a.tsx");
+    assert.equal(pickGapFile(undefined, changed), "web/src/a.tsx");
+    assert.equal(pickGapFile("web/src/a.tsx", []), undefined);
   });
 });

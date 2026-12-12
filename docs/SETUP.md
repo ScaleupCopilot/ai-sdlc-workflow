@@ -29,14 +29,23 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   met, or ❓ couldn't confirm. Per-criterion progress while the agent works is
   in the workflow run log. (Updating the comment mid-run would need a token next
   to the agent, which the token rule forbids.)
-- **One PR comment per unmet criterion**, saying what's missing, where, the
-  change needed, and how to confirm it, so the next `agent:implement` run can fix
-  it from the comment alone. It is updated in place on later runs, then marked
-  "✅ Now met" once it passes, or "Criterion no longer in the issue" if it was
-  reworded or removed. Open gap comments are what `agent-implement-pr` acts on
-  when a human adds `agent:implement`; verification never starts a fix run.
-- **A ledger comment**, updated in place: each run's verdicts and evidence. It
-  is a report, not a to-do list.
+- **One review thread per unmet criterion**, attached to the PR file the fix
+  most concerns. It says what's missing, where, the change needed, and how to
+  confirm it, so the next `agent:implement` run can fix it from the thread
+  alone. That run treats it like any other unresolved review feedback: it fixes
+  the code, replies, and resolves the thread. On later runs verify updates it
+  in place: when the criterion passes it marks it "✅ Now met" and resolves it;
+  if a resolved thread's criterion still fails, it reopens it; if the criterion
+  was reworded or removed, it marks it "Criterion no longer in the issue" and
+  resolves it. Verification never starts a fix run. (Older runs posted gaps as
+  top-level PR comments; the next run marks those superseded and opens a
+  thread instead.)
+- **A Ticket Verification comment on the linked issue**, updated in place.
+  Its table always lists every criterion in the issue; a run changes only the
+  rows it checked, and each row shows the commit it was checked at. A reworded
+  criterion gets a fresh row. There is one comment per PR, so two PRs for the
+  same ticket each keep their own. It is a report, not a to-do list; the status
+  comment and gap comments stay on the PR.
 - **`agent-verified`** (a hyphen, so it starts nothing) is added to the PR and
   its linked issue when every criterion is ticked and no gap comment is open,
   and removed from both otherwise. The

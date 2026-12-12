@@ -28,18 +28,24 @@ This is not a fresh review. Focus on the PR conversation and unresolved feedback
 The Ticket Verification agent leaves two kinds of comment, recognisable by
 hidden markers in their bodies:
 
-- **Gap comments** (`<!-- agent-verify:criterion:… -->`). Act only on those
+- **Gap threads** (`<!-- agent-verify:criterion:… -->`). These are review
+  threads, so unresolved ones appear in `review_threads` above. Act on those
   marked `<!-- agent-verify:state:open -->`: each names an acceptance criterion
   of the linked issue that is not met, with **What's missing**, **Where**,
   **Change needed**, and **How to confirm**. Make that change so the criterion
-  is met, and add or run the test it names. Ignore gap comments marked
-  `state:met` ("✅ Now met"), `state:orphaned` ("Criterion no longer in the
-  issue"), or `state:superseded`; they are closed.
-- **The ledger** (`<!-- agent-verify:ledger -->`). It is a report, not a to-do
+  is met, and add or run the test it names. Then give the thread a
+  `threadReplies` entry saying what changed, with `"resolved": true` when your
+  commit fully meets the criterion, so the workflow resolves it. Ignore gap
+  comments marked `state:met` ("✅ Now met"), `state:orphaned` ("Criterion no
+  longer in the issue"), or `state:superseded`; they are closed. Older PRs may
+  have gap comments as top-level PR comments instead: act on an open one the
+  same way, but they can't be resolved, so don't reply to them.
+- **The ledger** (`<!-- agent-verify:ledger… -->`). Newer runs post it on the
+  linked issue, but older PRs may still carry one. It is a report, not a to-do
   list. Do not act on it; the open gap comments are the actionable items.
 
-Do not reply to gap comments. The verify agent re-checks them on its next run
-and updates them itself.
+The verify agent re-checks each criterion on its next run: it marks the thread
+"Now met", or reopens it if the criterion still isn't met.
 
 # PROCESS
 

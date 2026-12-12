@@ -1,16 +1,18 @@
 // Writes the verify run's results to GitHub, after the agent step. Runs with GH_TOKEN.
 //   1. Ticks the passed criteria in the linked issue (only `[ ]` -> `[x]`; never unticks).
-//   2. Upserts one PR comment per failed criterion, with what the fix agent needs; marks a
-//      gap "Now met" once it passes. For inferred criteria (no checkboxes in the issue), each
+//   2. Upserts one file-level review thread per failed criterion, with what the fix agent
+//      needs (reopening it if agent-implement-pr resolved it but the criterion still fails);
+//      marks a gap "Now met" and resolves its thread once it passes. For inferred criteria (no checkboxes in the issue), each
 //      run supersedes the previous run's gaps and posts its own.
 //   3. Marks gap comments whose criterion left the issue as orphaned.
-//   4. Upserts the ledger comment.
+//   4. Upserts this PR's ledger comment on the linked issue: every current criterion keeps a
+//      row, and only the rows this run checked change.
 //   5. Adds agent-verified to the PR and its issue when every box is ticked and no gap is
 //      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
 // Writes nothing when the PR head moved during the run: the verdicts describe an older diff.
 // Usage: npx tsx .sandcastle/agents-workflow/verify/publish.ts
-import { fail, readContextFile, required, writeText } from "../shared/common";
+import { fail, required, writeText } from "../shared/common";
 import { parseAcceptanceCriteria, tickAcceptanceCriteria } from "../shared/acceptance-criteria";
 import {
   criterionHash,
@@ -18,28 +20,38 @@ import {
   findGapComments,
   findLedgerComment,
   isVerified,
+  mergeLedgerRows,
   openFallbackGaps,
   openGapsByHash,
+  parseLedgerRows,
+  pickGapFile,
   renderChecklist,
+  renderLedger,
   renderMetGap,
   renderOpenGap,
   renderOrphanedGap,
   renderSupersededGap,
   type ChecklistMark,
+  type FreshVerdict,
+  type GapFix,
+  type LedgerRow,
 } from "../shared/verify-comments";
 import {
   botLogin,
-  createPrComment,
+  changedFiles,
+  createIssueComment,
+  createReviewThread,
   editComment,
   editIssueBody,
   issueBody,
-  listPrComments,
+  listComments,
+  listGapSources,
   prHeadSha,
   setVerifiedLabel,
+  updateGap,
 } from "./github";
 import {
   CHECKLIST_FILE,
-  LEDGER_FILE,
   readPlan,
   readResult,
   STATUS_FILE,
@@ -108,30 +120,41 @@ try {
   const current = parseAcceptanceCriteria(body);
   const currentHashes = new Set(current.map((c) => criterionHash(c.key)));
 
-  const comments = listPrComments(PR_NUMBER);
-  const gaps = findGapComments(comments, bot);
+  const gaps = findGapComments(listGapSources(PR_NUMBER), bot);
   const openGaps = openGapsByHash(gaps);
   let posted = 0;
   let created = 0;
   let closed = 0;
+  let unposted = 0;
+
+  // New gaps are file-level review threads, so they need a file from the diff to attach to.
+  let files: string[] | undefined;
+  const postGap = (body: string, fix: GapFix): boolean => {
+    files ??= changedFiles(PR_NUMBER);
+    const file = pickGapFile(fix.file, files);
+    if (!file) {
+      unposted += 1;
+      return false;
+    }
+    createReviewThread(PR_NUMBER, BRANCH_HEAD_SHA, file, body);
+    return true;
+  };
 
   // 2a. Inferred criteria: a run with results replaces the previous run's fallback gaps, and
   // once the issue has checkboxes they are obsolete.
   if (result || current.length > 0) {
-    for (const gap of openFallbackGaps(gaps)) editComment(gap.id, renderSupersededGap(gap));
+    for (const gap of openFallbackGaps(gaps)) updateGap(gap, renderSupersededGap(gap), false);
   }
   if (plan.mode === "fallback") {
     for (const verdict of verdicts.filter((v) => v.status === "fail")) {
-      createPrComment(
-        PR_NUMBER,
-        renderOpenGap(
-          { id: verdict.id, text: verdict.text, hash: fallbackHash(verdict.id, verdict.text), fallback: true },
-          fixOf(verdict),
-          shortSha,
-          plan.issueNumber,
-        ),
+      const fix = fixOf(verdict);
+      const gapBody = renderOpenGap(
+        { id: verdict.id, text: verdict.text, hash: fallbackHash(verdict.id, verdict.text), fallback: true },
+        fix,
+        shortSha,
+        plan.issueNumber,
       );
-      posted += 1;
+      if (postGap(gapBody, fix)) posted += 1;
     }
   }
 
@@ -143,42 +166,83 @@ try {
     const hash = criterionHash(planned.key);
     const existing = openGaps.get(hash);
     if (verdict.status === "fail" && currentHashes.has(hash)) {
-      const gapBody = renderOpenGap(
-        { id: planned.id, text: planned.text, hash },
-        fixOf(verdict),
-        shortSha,
-        plan.issueNumber,
-      );
-      if (existing) {
-        editComment(existing.id, gapBody);
+      const fix = fixOf(verdict);
+      const gapBody = renderOpenGap({ id: planned.id, text: planned.text, hash }, fix, shortSha, plan.issueNumber);
+      if (existing?.threadId) {
+        // Reopens the thread if agent-implement-pr resolved it but the criterion still fails.
+        updateGap(existing, gapBody, true);
+        posted += 1;
       } else {
-        createPrComment(PR_NUMBER, gapBody);
-        created += 1;
+        // A legacy top-level gap comment can't be resolved, so a review thread replaces it.
+        if (existing) {
+          updateGap(existing, renderSupersededGap(existing), false);
+          openGaps.delete(hash);
+        }
+        if (postGap(gapBody, fix)) {
+          created += 1;
+          posted += 1;
+        }
       }
-      posted += 1;
     } else if (verdict.status === "pass" && existing) {
-      editComment(existing.id, renderMetGap(existing, shortSha));
+      updateGap(existing, renderMetGap(existing, shortSha), false);
       openGaps.delete(hash);
       closed += 1;
     }
   }
-  if (posted > 0) status.push(`Posted or updated ${posted} PR comment(s) for unmet criteria.`);
+  if (posted > 0) status.push(`Posted or updated ${posted} review thread(s) for unmet criteria.`);
+  if (unposted > 0) status.push(`Couldn't post ${unposted} gap(s): the PR changes no files to attach a review thread to.`);
   if (closed > 0) status.push(`${closed} earlier gap(s) now met.`);
 
   // 3. Orphaned gaps: their criterion is no longer in the issue body.
   for (const [hash, gap] of [...openGaps]) {
     if (!currentHashes.has(hash)) {
-      editComment(gap.id, renderOrphanedGap(gap));
+      updateGap(gap, renderOrphanedGap(gap), false);
       openGaps.delete(hash);
     }
   }
 
-  // 4. Ledger: one comment, updated in place.
-  const ledger = readContextFile(LEDGER_FILE);
-  if (result && ledger) {
-    const existingLedger = findLedgerComment(comments, bot);
+  // 4. Ledger: one comment per PR on the linked issue, updated in place. It lists every current
+  // criterion; rows this run didn't check keep the result saved in the earlier comment.
+  if (result) {
+    const existingLedger = findLedgerComment(listComments(plan.issueNumber), bot, PR_NUMBER);
+    let rows: LedgerRow[];
+    let intro: string;
+    if (plan.mode === "fallback") {
+      // Inferred criteria have no stable key between runs, so each run's rows replace the last.
+      rows = verdicts.map((v) => ({
+        key: `inferred:${v.id}`,
+        id: v.id,
+        text: v.text,
+        status: v.status,
+        evidence: v.evidence,
+        sha: shortSha,
+      }));
+      intro = `Checked PR #${PR_NUMBER} at \`${shortSha}\` against criteria inferred from this ticket (it has no acceptance-criteria checkboxes).`;
+    } else {
+      const fresh = new Map<string, FreshVerdict>();
+      for (const v of verdicts) {
+        const planned = plan.criteria.find((p) => p.id === v.id);
+        if (planned) fresh.set(planned.key, { status: v.status, evidence: v.evidence });
+      }
+      const previous = existingLedger ? parseLedgerRows(existingLedger.body) : [];
+      rows = mergeLedgerRows(current, fresh, previous, shortSha);
+      intro = `Checked ${fresh.size} of ${current.length} acceptance criteria against PR #${PR_NUMBER} at \`${shortSha}\`${
+        fresh.size < current.length ? "; the other rows keep their earlier result" : ""
+      }.`;
+    }
+    const ledger = renderLedger({
+      prNumber: PR_NUMBER,
+      intro: [intro],
+      rows,
+      footer: [
+        plan.mode === "fallback"
+          ? `These criteria aren't checkboxes in this issue, so nothing is ticked; each failed one has its own comment on PR #${PR_NUMBER} to act on.`
+          : `Passed criteria are ticked above; each failed one has its own comment on PR #${PR_NUMBER} to act on.`,
+      ],
+    });
     if (existingLedger) editComment(existingLedger.id, ledger);
-    else createPrComment(PR_NUMBER, ledger);
+    else createIssueComment(plan.issueNumber, ledger);
+    status.push(`Updated the verification report on #${plan.issueNumber}.`);
   }
 
   // 5. agent-verified, recomputed from the issue's current state. openGaps was read before
