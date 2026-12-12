@@ -75,8 +75,10 @@ satisfied; that is verification's job.
      `.github/workflows/`, e.g. when update-branch merges in workflow changes)
    - Metadata: Read
 2. **Generate a private key** on the App's page and download the `.pem` file.
-3. **Install the App** on `roughley/startup-sourcing` and on `roughley/sdlc-skills`
-   (the private skills repo the feature-map job checks out). The public
+3. **Install the App** on `roughley/startup-sourcing`, and on the ScaleupCopilot
+   org with access to `ScaleupCopilot/sdlc-skills` (the private skills repo the
+   feature-map job checks out). The App must allow installs on *Any account* for
+   the org install. The public
    `mindmuxai/brain.md` checkout uses no token, so it needs no install.
 4. **Add the repo variable and secrets** under Settings → Secrets and variables
    → Actions on `roughley/startup-sourcing`:
@@ -107,8 +109,9 @@ workflow change. You can run the same command to check the App is set up.
 
 - Each job's first step mints a short-lived installation token with
   `actions/create-github-app-token`. The token expires after about an hour and
-  only covers the repos the job asks for: this repo, plus `sdlc-skills` for the
-  feature-map job. A second token is minted right after the agent step for the
+  only covers the repos the job asks for, which is this repo. The feature-map
+  job also mints a separate read-only token for `ScaleupCopilot/sdlc-skills`
+  (one token can't span two owners), used only to check it out. A second token is minted right after the agent step for the
   push and comment steps, because an agent run can take close to an hour.
 - The token is passed only to the steps that call `gh` or push and fetch. The
   "Run … agent" steps never have a GitHub token in their environment. Any
