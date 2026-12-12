@@ -4,7 +4,7 @@
 //      gap "Now met" once it passes. For inferred criteria (no checkboxes in the issue), each
 //      run supersedes the previous run's gaps and posts its own.
 //   3. Marks gap comments whose criterion left the issue as orphaned.
-//   4. Upserts the ledger comment.
+//   4. Upserts this PR's ledger comment on the linked issue.
 //   5. Adds agent-verified to the PR and its issue when every box is ticked and no gap is
 //      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
@@ -33,7 +33,8 @@ import {
   editComment,
   editIssueBody,
   issueBody,
-  listPrComments,
+  createIssueComment,
+  listComments,
   prHeadSha,
   setVerifiedLabel,
 } from "./github";
@@ -108,7 +109,7 @@ try {
   const current = parseAcceptanceCriteria(body);
   const currentHashes = new Set(current.map((c) => criterionHash(c.key)));
 
-  const comments = listPrComments(PR_NUMBER);
+  const comments = listComments(PR_NUMBER);
   const gaps = findGapComments(comments, bot);
   const openGaps = openGapsByHash(gaps);
   let posted = 0;
@@ -173,12 +174,13 @@ try {
     }
   }
 
-  // 4. Ledger: one comment, updated in place.
+  // 4. Ledger: one comment per PR on the linked issue, updated in place.
   const ledger = readContextFile(LEDGER_FILE);
   if (result && ledger) {
-    const existingLedger = findLedgerComment(comments, bot);
+    const existingLedger = findLedgerComment(listComments(plan.issueNumber), bot, PR_NUMBER);
     if (existingLedger) editComment(existingLedger.id, ledger);
-    else createPrComment(PR_NUMBER, ledger);
+    else createIssueComment(plan.issueNumber, ledger);
+    status.push(`Posted the verification report on #${plan.issueNumber}.`);
   }
 
   // 5. agent-verified, recomputed from the issue's current state. openGaps was read before

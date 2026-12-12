@@ -10,12 +10,12 @@ export const VERIFIED_LABEL = "agent-verified";
 /** The App's bot login, e.g. "ai-sdlc-workflow[bot]", from the token step's app-slug output. */
 export const botLogin = (appSlug: string): string => `${appSlug}[bot]`;
 
-/** Every top-level comment on the PR (PR comments are issue comments in the REST API). */
-export const listPrComments = (prNumber: string): RawComment[] =>
+/** Every top-level comment on a PR or issue (PR comments are issue comments in the REST API). */
+export const listComments = (number: string): RawComment[] =>
   gh([
     "api",
     "--paginate",
-    `repos/{owner}/{repo}/issues/${prNumber}/comments`,
+    `repos/{owner}/{repo}/issues/${number}/comments`,
     "--jq",
     ".[] | {id, login: .user.login, body} | tojson",
   ])
@@ -41,6 +41,10 @@ export const editIssueBody = (issueNumber: string, body: string): void => {
 
 export const createPrComment = (prNumber: string, body: string): void => {
   gh(["pr", "comment", prNumber, "--body-file", bodyFile("new_comment.md", body)]);
+};
+
+export const createIssueComment = (issueNumber: string, body: string): void => {
+  gh(["issue", "comment", issueNumber, "--body-file", bodyFile("new_issue_comment.md", body)]);
 };
 
 export const editComment = (commentId: number, body: string): void => {

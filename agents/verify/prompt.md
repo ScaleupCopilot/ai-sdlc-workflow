@@ -117,7 +117,7 @@ You MUST NOT:
 - Create or edit PRs, or mark the PR ready/draft.
 - Edit labels.
 - Resolve review threads.
-- Post comments yourself — the workflow posts your ledger.
+- Post comments yourself — the workflow posts your report on the issue.
 - Tick checkboxes in the issue — the workflow ticks the criteria you pass.
 - Write to the Project Brain.
 

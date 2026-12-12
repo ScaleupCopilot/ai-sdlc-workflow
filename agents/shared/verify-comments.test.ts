@@ -8,7 +8,7 @@ import {
   findGapComments,
   findLedgerComment,
   isVerified,
-  LEDGER_MARKER,
+  ledgerMarker,
   openFallbackGaps,
   openGapsByHash,
   renderChecklist,
@@ -48,7 +48,7 @@ describe("findGapComments", () => {
     const comments = [
       gap(1, one),
       { id: 2, login: BOT, body: "unrelated" },
-      { id: 3, login: BOT, body: LEDGER_MARKER },
+      { id: 3, login: BOT, body: ledgerMarker("7") },
     ];
     const gaps = findGapComments(comments, BOT);
     assert.deepEqual(
@@ -132,12 +132,14 @@ describe("renderChecklist", () => {
 });
 
 describe("findLedgerComment", () => {
-  it("finds only the App's ledger", () => {
+  it("finds only the App's ledger for this PR", () => {
     const comments = [
-      { id: 1, login: "someone", body: LEDGER_MARKER },
-      { id: 2, login: BOT, body: `${LEDGER_MARKER}\nledger` },
+      { id: 1, login: "someone", body: ledgerMarker("7") },
+      { id: 2, login: BOT, body: `${ledgerMarker("8")}\nother PR` },
+      { id: 3, login: BOT, body: `${ledgerMarker("7")}\nledger` },
     ];
-    assert.equal(findLedgerComment(comments, BOT)?.id, 2);
+    assert.equal(findLedgerComment(comments, BOT, "7")?.id, 3);
+    assert.equal(findLedgerComment(comments, BOT, "9"), undefined);
   });
 });
 

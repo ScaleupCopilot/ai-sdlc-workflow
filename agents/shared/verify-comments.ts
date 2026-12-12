@@ -1,4 +1,5 @@
-// The verify agent's PR comments: one per acceptance-criterion gap, plus one ledger.
+// The verify agent's comments: one per acceptance-criterion gap on the PR, plus a ledger on the
+// linked issue (one per PR).
 //
 // Each gap comment carries hidden markers naming the criterion (a hash of its key) and its
 // state. Only comments authored by the agent App count, so a human can't forge a marker.
@@ -53,8 +54,11 @@ export interface RawComment {
   readonly body: string;
 }
 
-/** Hidden marker on the single ledger comment, which is updated in place each run. */
-export const LEDGER_MARKER = "<!-- agent-verify:ledger -->";
+/**
+ * Hidden marker on a PR's ledger comment. The ledger lives on the linked issue, one per PR so
+ * two PRs for the same ticket don't overwrite each other, and is updated in place each run.
+ */
+export const ledgerMarker = (prNumber: string): string => `<!-- agent-verify:ledger:pr-${prNumber} -->`;
 
 const CRITERION_MARKER = /<!-- agent-verify:criterion:([0-9a-f]{12}) -->/;
 const STATE_MARKER = /<!-- agent-verify:state:(open|met|orphaned|superseded) -->/;
@@ -93,12 +97,13 @@ export const findGapComments = (
     return [{ id: comment.id, hash, state, fallback, body: comment.body }];
   });
 
-/** The App-authored ledger comment, if one exists. */
+/** The App-authored ledger comment for this PR among the issue's comments, if one exists. */
 export const findLedgerComment = (
   comments: readonly RawComment[],
   botLogin: string,
+  prNumber: string,
 ): RawComment | undefined =>
-  comments.find((c) => c.login === botLogin && c.body.includes(LEDGER_MARKER));
+  comments.find((c) => c.login === botLogin && c.body.includes(ledgerMarker(prNumber)));
 
 /** Open gap comments on issue checkboxes, by criterion hash (newest wins on a duplicate). */
 export const openGapsByHash = (gaps: readonly GapComment[]): Map<string, GapComment> =>

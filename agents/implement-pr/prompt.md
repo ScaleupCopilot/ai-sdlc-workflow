@@ -35,7 +35,8 @@ hidden markers in their bodies:
   is met, and add or run the test it names. Ignore gap comments marked
   `state:met` ("✅ Now met"), `state:orphaned` ("Criterion no longer in the
   issue"), or `state:superseded`; they are closed.
-- **The ledger** (`<!-- agent-verify:ledger -->`). It is a report, not a to-do
+- **The ledger** (`<!-- agent-verify:ledger… -->`). Newer runs post it on the
+  linked issue, but older PRs may still carry one. It is a report, not a to-do
   list. Do not act on it; the open gap comments are the actionable items.
 
 Do not reply to gap comments. The verify agent re-checks them on its next run
