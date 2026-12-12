@@ -146,7 +146,9 @@ const renderLedger = (
   const ticket = `#${plan.issueNumber}${issueTitle ? ` — ${issueTitle}` : ""}`;
   const scope =
     plan.mode === "criteria"
-      ? `Checked ${result.criteria.length} of ${plan.totalCriteria} acceptance criteria of ${ticket} at \`${shortSha}\` (the others were already ticked with no open gap).`
+      ? `Checked ${result.criteria.length} of ${plan.totalCriteria} acceptance criteria of ${ticket} at \`${shortSha}\`${
+          result.criteria.length < plan.totalCriteria ? " (the others were already ticked with no open gap)" : ""
+        }.`
       : `Checked the PR against the criteria of ${ticket} at \`${shortSha}\`.`;
   const rows = result.criteria
     .map((c) => `| ${cell(c.id)} | ${cell(c.text)} | ${STATUS_LABEL[c.status]} | ${cell(c.evidence)} |`)
@@ -157,8 +159,6 @@ const renderLedger = (
     "## 🔎 Ticket Verification",
     "",
     scope,
-    "",
-    result.summary.trim(),
     "",
     "| # | Criterion | Status | Evidence |",
     "| --- | --- | --- | --- |",
@@ -208,6 +208,8 @@ try {
   writeJson(RESULT_FILE, result);
   writeText(LEDGER_FILE, renderLedger(result, plan, context.issueTitle, BRANCH_HEAD_SHA.slice(0, 7)));
 
+  // The summary describes how the run went; it goes to the run log, not the PR.
+  console.log(result.summary.trim());
   const count = (status: CriterionStatus) => result.criteria.filter((c) => c.status === status).length;
   console.log(
     `Verification complete: ${count("pass")} passed · ${count("fail")} failed · ${count("uncertain")} uncertain.`,
