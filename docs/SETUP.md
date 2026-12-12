@@ -8,7 +8,10 @@ They act on GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their
 comments, PRs, label changes, pushes and commits show up as
 `ai-sdlc-workflow[bot]`.
 
-`agent:verify` triggers the **Ticket Verification Agent**. It checks the PR
+The **Ticket Verification Agent** runs when `agent:verify` is added to a PR,
+when a PR is opened ready for review (not as a draft), or when a draft PR is
+marked ready for review (the last two only for branches in this repo, not
+forks). It checks the PR
 against the acceptance criteria of its linked issue (`Closes #N`): the
 checkboxes in the issue body's `Acceptance criteria` section (or `Done when` for
 spikes), as written by the `build-ticket` skill. It changes no code and never
@@ -48,9 +51,12 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   aren't stable between runs, each run marks the previous run's inferred-gap
   comments superseded and posts its own.
 
-Every implementing run ends in verification: the issue flows chain
-`agent:implement` → `agent:review` → `agent:verify` (review requests it once its
-fixes have pushed, so verify sees the final state), and the fix-PR-comments flow
+Agent PRs open as drafts, so verification doesn't run on them straight away.
+In the issue flows (`agent:implement` → `agent:review`), review marks the PR
+ready once its fixes have pushed. That `ready_for_review` event starts
+verification, so it sees the final state. Review does not add `agent:verify`
+itself: a PR that is already ready for review when review runs isn't
+re-verified unless someone adds the label. The fix-PR-comments flow still
 requests `agent:verify` directly. Review no longer judges whether the issue is
 satisfied; that is verification's job.
 
