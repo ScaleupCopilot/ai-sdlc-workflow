@@ -5,7 +5,8 @@
 //      run supersedes the previous run's gaps and posts its own.
 //   3. Marks gap comments whose criterion left the issue as orphaned.
 //   4. Upserts the ledger comment.
-//   5. Adds agent-verified when every box is ticked and no gap is open, else removes it.
+//   5. Adds agent-verified to the PR and its issue when every box is ticked and no gap is
+//      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
 // Writes nothing when the PR head moved during the run: the verdicts describe an older diff.
 // Usage: npx tsx .sandcastle/agents-workflow/verify/publish.ts
@@ -82,7 +83,7 @@ try {
   }
 
   if (!plan.issueNumber) {
-    setVerifiedLabel(PR_NUMBER, false);
+    setVerifiedLabel(PR_NUMBER, null, false);
     status.push(plan.reason);
     finish();
     process.exit(0);
@@ -184,7 +185,7 @@ try {
   // this run's new gap comments were posted, so add those.
   const openCount = openGaps.size + created;
   const verified = isVerified(current, openGaps) && created === 0;
-  setVerifiedLabel(PR_NUMBER, verified);
+  setVerifiedLabel(PR_NUMBER, plan.issueNumber, verified);
 
   // 6. Checklist with this run's verdicts.
   const byId = new Map(verdicts.map((v) => [v.id, v]));

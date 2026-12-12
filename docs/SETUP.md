@@ -37,8 +37,9 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   when a human adds `agent:implement`; verification never starts a fix run.
 - **A ledger comment**, updated in place: each run's verdicts and evidence. It
   is a report, not a to-do list.
-- **`agent-verified`** (a hyphen, so it starts nothing) is added when every
-  criterion is ticked and no gap comment is open, and removed otherwise. The
+- **`agent-verified`** (a hyphen, so it starts nothing) is added to the PR and
+  its linked issue when every criterion is ticked and no gap comment is open,
+  and removed from both otherwise. The
   workflow creates the label if it is missing.
 - If the PR's branch moves while the agent runs, its results are discarded and
   nothing is written; the run for the newer push verifies it.
