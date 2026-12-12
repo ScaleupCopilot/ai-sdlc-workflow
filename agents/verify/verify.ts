@@ -47,6 +47,8 @@ const parseFix = (value: unknown, id: string): GapFix => {
     where: asString(record.where, `fix.where for ${id}`),
     change: asString(record.change, `fix.change for ${id}`),
     confirm: asString(record.confirm, `fix.confirm for ${id}`),
+    // Optional: publish.ts falls back to the first changed file when it's missing or not in the diff.
+    ...(typeof record.file === "string" && record.file.trim() ? { file: record.file.trim() } : {}),
   };
 };
 

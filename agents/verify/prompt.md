@@ -103,6 +103,9 @@ your analysis:
   enough to implement, but don't write the code.
 - **confirm** — how to show it's fixed: the test to add or run (file and
   case), or the behaviour to check.
+- **file** — one repo-relative path from the diff that the fix most concerns.
+  The gap is posted as a review thread on that file, so it must be a file the
+  PR changes.
 
 # PROGRESS
 

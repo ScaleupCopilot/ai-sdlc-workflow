@@ -36,6 +36,8 @@ judge correctness and quality, not criterion-by-criterion completeness.
    - Address: change code and reply
    - Decline: do not change code, reply with why
    - Defer: no reply, only for stale/context-only comments
+   - Leave Ticket Verification gap threads (`<!-- agent-verify:criterion:… -->`)
+     alone: they are for the fix agent, and the verify agent manages them.
 5. Add comments to the PR for items that need to be fixed.
 
 Read `CONTEXT.md`, relevant ADRs, and `.sandcastle/CODING_STANDARDS.md`.

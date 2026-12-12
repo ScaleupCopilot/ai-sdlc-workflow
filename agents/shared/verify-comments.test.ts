@@ -11,6 +11,7 @@ import {
   ledgerMarker,
   mergeLedgerRows,
   parseLedgerRows,
+  pickGapFile,
   renderLedger,
   openFallbackGaps,
   openGapsByHash,
@@ -237,5 +238,35 @@ describe("ledger rows", () => {
     const rows = [{ key: "k", id: "AC1", text: "t", status: "pass" as const, evidence: "a --> b | c", sha: "a" }];
     const body = renderLedger({ prNumber: "7", intro: [], rows, footer: [] });
     assert.equal(parseLedgerRows(body)[0].evidence, "a --> b | c");
+  });
+});
+
+describe("gap threads", () => {
+  it("keeps the thread id and resolved state of a gap in a review thread", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    const [gap] = findGapComments([{ id: 9, login: BOT, body, threadId: "T_1", resolved: true }], BOT);
+    assert.equal(gap.threadId, "T_1");
+    assert.equal(gap.resolved, true);
+    assert.equal(gap.state, "open");
+  });
+
+  it("treats a top-level gap comment as legacy (no thread)", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    const [gap] = findGapComments([{ id: 9, login: BOT, body }], BOT);
+    assert.equal(gap.threadId, undefined);
+  });
+
+  it("tells the fix agent to resolve the thread", () => {
+    const body = renderOpenGap({ id: "AC1", text: "one", hash: criterionHash("one#0") }, FIX, "abc1234", "5");
+    assert.match(body, /resolve this thread/);
+  });
+
+  it("attaches to the agent's file when the diff has it, else the first changed file", () => {
+    const changed = ["web/src/a.tsx", "web/src/b.tsx"];
+    assert.equal(pickGapFile("web/src/b.tsx", changed), "web/src/b.tsx");
+    assert.equal(pickGapFile("./web/src/b.tsx", changed), "web/src/b.tsx");
+    assert.equal(pickGapFile("api/missing.py", changed), "web/src/a.tsx");
+    assert.equal(pickGapFile(undefined, changed), "web/src/a.tsx");
+    assert.equal(pickGapFile("web/src/a.tsx", []), undefined);
   });
 });

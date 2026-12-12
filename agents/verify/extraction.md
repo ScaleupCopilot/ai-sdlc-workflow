@@ -26,7 +26,8 @@ Do not include text outside the `<output>` block.
         "missing": "Exported CSV leaves out archived rows.",
         "where": "api/export.py export_cohort (the WHERE clause on archived_at).",
         "change": "Drop the archived_at IS NULL filter for cohort exports; keep it for the live list.",
-        "confirm": "Add test_export_includes_archived_rows in tests/test_export.py: archive one row, export, assert it is in the CSV."
+        "confirm": "Add test_export_includes_archived_rows in tests/test_export.py: archive one row, export, assert it is in the CSV.",
+        "file": "api/export.py"
       }
     }
   ]
@@ -50,7 +51,8 @@ no restating the criterion, no explaining why you chose the status, no filler
 ("However", "Note that", "This is…"). `fix` carries the detail for a `fail`.
 
 Every `fail` entry also needs a `fix` object with non-empty `missing`, `where`,
-`change`, and `confirm`. It becomes the PR comment the next `agent:implement`
+`change`, and `confirm`, plus `file`: one repo-relative path the PR's diff
+changes, which the gap's review thread attaches to. It becomes the PR comment the next `agent:implement`
 run fixes the code from, so make it specific. Omit `fix` for `pass` and
 `uncertain`.
 

@@ -1,6 +1,11 @@
 // The verify agent's comments: one per acceptance-criterion gap on the PR, plus a ledger on the
 // linked issue (one per PR).
 //
+// Gap comments are file-level review threads, so agent-implement-pr picks them up with the rest
+// of the unresolved review feedback, fixes them, and resolves the thread. The verify agent
+// resolves a thread when its criterion passes and reopens it if the criterion still fails.
+// Older runs posted gaps as top-level PR comments; those are read so they can be superseded.
+//
 // Each gap comment carries hidden markers naming the criterion (a hash of its key) and its
 // state. Only comments authored by the agent App count, so a human can't forge a marker.
 //   open        the criterion is not met; agent-implement-pr should act on it
@@ -17,8 +22,12 @@ import type { AcceptanceCriterion } from "./acceptance-criteria";
 export type GapState = "open" | "met" | "orphaned" | "superseded";
 
 export interface GapComment {
-  /** REST id of the PR (issue) comment. */
+  /** REST id of the review comment that starts the thread (or of a legacy top-level comment). */
   readonly id: number;
+  /** GraphQL id of its review thread; absent for a legacy top-level comment. */
+  readonly threadId?: string;
+  /** Whether the review thread is resolved (agent-implement-pr resolves the ones it fixed). */
+  readonly resolved?: boolean;
   readonly hash: string;
   readonly state: GapState;
   /** True for a gap on an inferred criterion (the issue had no criteria checkboxes). */
@@ -36,6 +45,8 @@ export interface GapFix {
   readonly change: string;
   /** How to confirm the fix: the test to add or run, or the behaviour to check. */
   readonly confirm: string;
+  /** Repo-relative path, from the diff, the gap's review thread attaches to. */
+  readonly file?: string;
 }
 
 /** The criterion a gap comment is about. */
@@ -47,11 +58,13 @@ export interface GapCriterion {
   readonly fallback?: boolean;
 }
 
-/** A PR comment as listed by the REST API, reduced to what verify needs. */
+/** A comment reduced to what verify needs. Review-thread comments also carry their thread. */
 export interface RawComment {
   readonly id: number;
   readonly login: string;
   readonly body: string;
+  readonly threadId?: string;
+  readonly resolved?: boolean;
 }
 
 /**
@@ -94,7 +107,16 @@ export const findGapComments = (
     if (!hash) return [];
     const state = (comment.body.match(STATE_MARKER)?.[1] ?? "open") as GapState;
     const fallback = comment.body.includes(FALLBACK_MARKER);
-    return [{ id: comment.id, hash, state, fallback, body: comment.body }];
+    return [
+      {
+        id: comment.id,
+        ...(comment.threadId ? { threadId: comment.threadId, resolved: comment.resolved ?? false } : {}),
+        hash,
+        state,
+        fallback,
+        body: comment.body,
+      },
+    ];
   });
 
 /** The App-authored ledger comment for this PR among the issue's comments, if one exists. */
@@ -104,6 +126,12 @@ export const findLedgerComment = (
   prNumber: string,
 ): RawComment | undefined =>
   comments.find((c) => c.login === botLogin && c.body.includes(ledgerMarker(prNumber)));
+
+/** The file a gap thread attaches to: the agent's choice if the diff has it, else the first. */
+export const pickGapFile = (wanted: string | undefined, changed: readonly string[]): string | undefined => {
+  const clean = wanted?.trim().replace(/^\.\//, "").replace(/^[ab]\//, "");
+  return clean && changed.includes(clean) ? clean : changed[0];
+};
 
 /** Open gap comments on issue checkboxes, by criterion hash (newest wins on a duplicate). */
 export const openGapsByHash = (gaps: readonly GapComment[]): Map<string, GapComment> =>
@@ -152,7 +180,7 @@ export const renderOpenGap = (
     criterion.fallback
       ? `This criterion was inferred from #${issueNumber}, which has no acceptance-criteria checkboxes.`
       : `From the acceptance criteria of #${issueNumber}.`,
-    "Change the code so this criterion is met. The verify agent re-checks it on its next run.",
+    "Change the code so this criterion is met, reply with what changed, and resolve this thread. The verify agent re-checks it on its next run and reopens the thread if it still isn't met.",
     "",
   ].join("\n");
 
@@ -183,12 +211,12 @@ export const renderOrphanedGap = (gap: GapComment): string =>
 
 export const renderSupersededGap = (gap: GapComment): string =>
   [
-    markers(gap.hash, "superseded", true),
+    markers(gap.hash, "superseded", gap.fallback),
     "### Superseded by a later verification run",
     "",
     quote(criterionText(gap.body)),
     "",
-    "A newer run re-checked this ticket; act on its open gap comments instead.",
+    "A newer run re-checked this ticket; act on its open gap threads instead.",
     "",
   ].join("\n");
 
