@@ -7,18 +7,20 @@ Do not include text outside the `<output>` block.
 ```json
 <output>
 {
-  "summary": "1-2 paragraphs: the overall picture, and where the criteria came from (the issue's criteria list, a docs/planning/ ticket file, or inferred because neither had one).",
+  "summary": "1-2 sentences for the run log: where the criteria came from (the issue's criteria list, a docs/planning/ ticket file, or inferred because neither had one).",
   "criteria": [
     {
       "id": "AC1",
       "text": "Given a cohort with no leads, when the user opens it, then an empty state is shown.",
       "status": "pass",
-      "evidence": "Why this verdict: the files/functions that satisfy it, a test that exercises it, or what is missing."
+      "brief": "EmptyState renders when the cohort has no leads; covered by a component test.",
+      "evidence": "EmptyState renders in CohortView when leads is empty; CohortView.test.tsx covers it."
     },
     {
       "id": "AC2",
       "text": "Given a cohort with archived rows, when exported, then the CSV includes them.",
       "status": "fail",
+      "brief": "Export filters out archived rows, so the CSV misses them.",
       "evidence": "export_cohort filters archived rows out; no test covers export of archived rows.",
       "fix": {
         "missing": "Exported CSV leaves out archived rows.",
@@ -33,8 +35,19 @@ Do not include text outside the `<output>` block.
 ```
 
 `summary` and `criteria` are required. `criteria` must list at least one entry.
-Each entry needs a non-empty `id`, `text`, and `evidence`, and a `status` of
-exactly `pass`, `fail`, or `uncertain`.
+Each entry needs a non-empty `id`, `text`, `brief`, and `evidence`, and a
+`status` of exactly `pass`, `fail`, or `uncertain`.
+
+`brief` is the one-line overview shown in the status comment's checklist: one or
+two short sentences, under 150 characters, plain text with no markdown or line
+breaks. Say the gist of the verdict (what was found, or what is missing), not the
+reasoning.
+
+`evidence` goes in the ledger table: one or two short sentences, under 250
+characters. State what delivers the criterion, what is missing, or (for
+`uncertain`) the open question, naming the file, function, or test. No preamble,
+no restating the criterion, no explaining why you chose the status, no filler
+("However", "Note that", "This is…"). `fix` carries the detail for a `fail`.
 
 Every `fail` entry also needs a `fix` object with non-empty `missing`, `where`,
 `change`, and `confirm`. It becomes the PR comment the next `agent:implement`

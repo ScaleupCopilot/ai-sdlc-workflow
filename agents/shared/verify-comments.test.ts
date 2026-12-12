@@ -12,6 +12,8 @@ import {
   openFallbackGaps,
   openGapsByHash,
   renderChecklist,
+  oneLine,
+  CHECKLIST_OVERVIEW_MAX,
   renderMetGap,
   renderOpenGap,
   renderOrphanedGap,
@@ -109,13 +111,23 @@ describe("fallback gaps", () => {
 });
 
 describe("renderChecklist", () => {
-  it("lists every criterion with its mark", () => {
+  it("lists every criterion with its mark and overview", () => {
     const text = renderChecklist("**Criteria**", [
-      { id: "AC1", text: "One", mark: "pending" },
-      { id: "AC2", text: "Two", mark: "fail", note: "see PR comment" },
+      { id: "AC1", overview: "One", mark: "pending" },
+      { id: "AC2", overview: "Export drops archived rows.", mark: "fail" },
     ]);
-    assert.match(text, /- ⏳ \*\*AC1\*\* One/);
-    assert.match(text, /- ❌ \*\*AC2\*\* Two — _see PR comment_/);
+    assert.match(text, /^- ⏳ \*\*AC1\*\* One$/m);
+    assert.match(text, /^- ❌ \*\*AC2\*\* Export drops archived rows\.$/m);
+  });
+
+  it("keeps each criterion on one short line", () => {
+    const long = `The diff does _not_ pre-select\n\na campaign. ${"word ".repeat(80)}`;
+    const text = renderChecklist("**Criteria**", [{ id: "AC1", overview: long, mark: "uncertain" }]);
+    const line = text.split("\n").find((l) => l.includes("AC1")) ?? "";
+    assert.ok(!line.includes("_"));
+    assert.ok(line.endsWith("…"));
+    assert.ok(oneLine(long).length <= CHECKLIST_OVERVIEW_MAX);
+    assert.equal(text.split("\n").filter((l) => l.startsWith("- ")).length, 1);
   });
 });
 

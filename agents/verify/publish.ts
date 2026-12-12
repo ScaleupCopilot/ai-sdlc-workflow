@@ -5,7 +5,8 @@
 //      run supersedes the previous run's gaps and posts its own.
 //   3. Marks gap comments whose criterion left the issue as orphaned.
 //   4. Upserts the ledger comment.
-//   5. Adds agent-verified when every box is ticked and no gap is open, else removes it.
+//   5. Adds agent-verified to the PR and its issue when every box is ticked and no gap is
+//      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
 // Writes nothing when the PR head moved during the run: the verdicts describe an older diff.
 // Usage: npx tsx .sandcastle/agents-workflow/verify/publish.ts
@@ -82,7 +83,7 @@ try {
   }
 
   if (!plan.issueNumber) {
-    setVerifiedLabel(PR_NUMBER, false);
+    setVerifiedLabel(PR_NUMBER, null, false);
     status.push(plan.reason);
     finish();
     process.exit(0);
@@ -184,18 +185,16 @@ try {
   // this run's new gap comments were posted, so add those.
   const openCount = openGaps.size + created;
   const verified = isVerified(current, openGaps) && created === 0;
-  setVerifiedLabel(PR_NUMBER, verified);
+  setVerifiedLabel(PR_NUMBER, plan.issueNumber, verified);
 
   // 6. Checklist with this run's verdicts.
   const byId = new Map(verdicts.map((v) => [v.id, v]));
-  const noteFor = (v: CriterionVerdict): string | undefined =>
-    v.status === "fail" ? "see its PR comment" : v.status === "uncertain" ? v.evidence : undefined;
   if (plan.mode === "fallback") {
     writeText(
       CHECKLIST_FILE,
       renderChecklist(
         `**Criteria inferred from #${plan.issueNumber}** (it has no acceptance-criteria checkboxes)`,
-        verdicts.map((v) => ({ id: v.id, text: v.text, mark: v.status as ChecklistMark, note: noteFor(v) })),
+        verdicts.map((v) => ({ id: v.id, mark: v.status as ChecklistMark, overview: v.brief })),
       ),
     );
   } else if (plan.criteria.length + plan.done.length > 0) {
@@ -204,12 +203,11 @@ try {
         const v = byId.get(p.id);
         return {
           id: p.id,
-          text: p.text,
           mark: (v?.status ?? "uncertain") as ChecklistMark,
-          note: v ? noteFor(v) : "not assessed",
+          overview: v ? v.brief : "Not assessed by the agent.",
         };
       }),
-      ...plan.done.map((d) => ({ id: d.id, text: d.text, mark: "done" as const })),
+      ...plan.done.map((d) => ({ id: d.id, overview: d.text, mark: "done" as const })),
     ].sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
     writeText(CHECKLIST_FILE, renderChecklist(`**Acceptance criteria of #${plan.issueNumber}**`, rows));
   }

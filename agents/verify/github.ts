@@ -54,8 +54,17 @@ export const editComment = (commentId: number, body: string): void => {
   ]);
 };
 
-/** Adds or removes the agent-verified label, creating it first if the repo lacks it. */
-export const setVerifiedLabel = (prNumber: string, verified: boolean): void => {
+/**
+ * Adds or removes the agent-verified label on the PR and, when one is linked, its issue, so
+ * the ticket shows the same state as the PR. Creates the label first if the repo lacks it.
+ */
+export const setVerifiedLabel = (
+  prNumber: string,
+  issueNumber: string | null | undefined,
+  verified: boolean,
+): void => {
+  const targets: ["pr" | "issue", string][] = [["pr", prNumber]];
+  if (issueNumber) targets.push(["issue", issueNumber]);
   if (verified) {
     try {
       // Fails when the label exists, which is fine: an existing label is never overwritten.
@@ -71,12 +80,14 @@ export const setVerifiedLabel = (prNumber: string, verified: boolean): void => {
     } catch {
       // Already exists.
     }
-    gh(["pr", "edit", prNumber, "--add-label", VERIFIED_LABEL]);
+    for (const [kind, number] of targets) gh([kind, "edit", number, "--add-label", VERIFIED_LABEL]);
   } else {
-    try {
-      gh(["pr", "edit", prNumber, "--remove-label", VERIFIED_LABEL]);
-    } catch {
-      // Not on the PR, or the label doesn't exist yet.
+    for (const [kind, number] of targets) {
+      try {
+        gh([kind, "edit", number, "--remove-label", VERIFIED_LABEL]);
+      } catch {
+        // Not on it, or the label doesn't exist yet.
+      }
     }
   }
 };

@@ -64,8 +64,8 @@ Always produce at least one criterion.
 
 For each criterion, decide one status:
 
-- **pass** — the diff clearly delivers it. Cite the evidence: the files/functions
-  that implement it, or a test that exercises it.
+- **pass** — the diff clearly delivers it. Cite the files/functions that
+  implement it, or a test that exercises it.
 - **fail** — the diff clearly does not deliver it, or contradicts it. Say what is
   missing or wrong.
 - **uncertain** — you cannot tell from the diff alone (e.g. it depends on runtime
@@ -79,6 +79,17 @@ Ground your assessment in the actual change:
 - Read the files the diff touches. You MAY run focused, read-only tests to
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
+
+Give every criterion a **brief** as well as its evidence: one or two short
+sentences (under 150 characters, plain text) that sum up the verdict for a
+one-line checklist.
+
+Keep the **evidence** short and direct: one or two sentences, under 250
+characters, saying what passed, what is missing, or what is unresolved, with
+the file, function, or test. Skip preamble, restating the criterion, and
+explaining how you reached the status. For example: "CohortConnectionCard
+starts with no campaign selected, so no cohorts show on load. Conflicts with
+owner answer 4; needs a decision."
 
 # WRITING A FAIL
 

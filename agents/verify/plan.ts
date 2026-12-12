@@ -48,6 +48,8 @@ export interface CriterionVerdict {
   readonly text: string;
   readonly status: CriterionStatus;
   readonly evidence: string;
+  /** One or two short sentences for the status-comment checklist; evidence has the detail. */
+  readonly brief: string;
   /** Required when status is "fail": what the fix agent needs. */
   readonly fix?: GapFix;
 }

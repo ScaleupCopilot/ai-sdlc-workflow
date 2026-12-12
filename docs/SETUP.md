@@ -8,7 +8,10 @@ They act on GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their
 comments, PRs, label changes, pushes and commits show up as
 `ai-sdlc-workflow[bot]`.
 
-`agent:verify` triggers the **Ticket Verification Agent**. It checks the PR
+The **Ticket Verification Agent** runs when `agent:verify` is added to a PR,
+when a PR is opened ready for review (not as a draft), or when a draft PR is
+marked ready for review (the last two only for branches in this repo, not
+forks). It checks the PR
 against the acceptance criteria of its linked issue (`Closes #N`): the
 checkboxes in the issue body's `Acceptance criteria` section (or `Done when` for
 spikes), as written by the `build-ticket` skill. It changes no code and never
@@ -34,8 +37,9 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   when a human adds `agent:implement`; verification never starts a fix run.
 - **A ledger comment**, updated in place: each run's verdicts and evidence. It
   is a report, not a to-do list.
-- **`agent-verified`** (a hyphen, so it starts nothing) is added when every
-  criterion is ticked and no gap comment is open, and removed otherwise. The
+- **`agent-verified`** (a hyphen, so it starts nothing) is added to the PR and
+  its linked issue when every criterion is ticked and no gap comment is open,
+  and removed from both otherwise. The
   workflow creates the label if it is missing.
 - If the PR's branch moves while the agent runs, its results are discarded and
   nothing is written; the run for the newer push verifies it.
@@ -48,9 +52,12 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   aren't stable between runs, each run marks the previous run's inferred-gap
   comments superseded and posts its own.
 
-Every implementing run ends in verification: the issue flows chain
-`agent:implement` → `agent:review` → `agent:verify` (review requests it once its
-fixes have pushed, so verify sees the final state), and the fix-PR-comments flow
+Agent PRs open as drafts, so verification doesn't run on them straight away.
+In the issue flows (`agent:implement` → `agent:review`), review marks the PR
+ready once its fixes have pushed. That `ready_for_review` event starts
+verification, so it sees the final state. Review does not add `agent:verify`
+itself: a PR that is already ready for review when review runs isn't
+re-verified unless someone adds the label. The fix-PR-comments flow still
 requests `agent:verify` directly. Review no longer judges whether the issue is
 satisfied; that is verification's job.
 
@@ -68,8 +75,10 @@ satisfied; that is verification's job.
      `.github/workflows/`, e.g. when update-branch merges in workflow changes)
    - Metadata: Read
 2. **Generate a private key** on the App's page and download the `.pem` file.
-3. **Install the App** on `roughley/startup-sourcing` and on `roughley/sdlc-skills`
-   (the private skills repo the feature-map job checks out). The public
+3. **Install the App** on `roughley/startup-sourcing`, and on the ScaleupCopilot
+   org with access to `ScaleupCopilot/sdlc-skills` (the private skills repo the
+   feature-map job checks out). The App must allow installs on *Any account* for
+   the org install. The public
    `mindmuxai/brain.md` checkout uses no token, so it needs no install.
 4. **Add the repo variable and secrets** under Settings → Secrets and variables
    → Actions on `roughley/startup-sourcing`:
@@ -100,8 +109,9 @@ workflow change. You can run the same command to check the App is set up.
 
 - Each job's first step mints a short-lived installation token with
   `actions/create-github-app-token`. The token expires after about an hour and
-  only covers the repos the job asks for: this repo, plus `sdlc-skills` for the
-  feature-map job. A second token is minted right after the agent step for the
+  only covers the repos the job asks for, which is this repo. The feature-map
+  job also mints a separate read-only token for `ScaleupCopilot/sdlc-skills`
+  (one token can't span two owners), used only to check it out. A second token is minted right after the agent step for the
   push and comment steps, because an agent run can take close to an hour.
 - The token is passed only to the steps that call `gh` or push and fetch. The
   "Run … agent" steps never have a GitHub token in their environment. Any
