@@ -197,18 +197,30 @@ const MARKS: Record<ChecklistMark, string> = {
   done: "☑️",
 };
 
-/** Criteria checklist shown at the top of the verify run's status comment. */
+/** Longest overview shown per checklist line, so each criterion stays on one line. */
+export const CHECKLIST_OVERVIEW_MAX = 160;
+
+/** Collapses whitespace, drops emphasis markers, and clips at a word boundary. */
+export const oneLine = (value: string, max = CHECKLIST_OVERVIEW_MAX): string => {
+  const flat = value.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.—-]+$/, "")}…`;
+};
+
+/**
+ * The criteria checklist in the status comment: one line per criterion, its mark, its id,
+ * and a short overview. The ledger comment carries the full evidence.
+ */
 export const renderChecklist = (
   heading: string,
-  rows: readonly { id: string; text: string; mark: ChecklistMark; note?: string }[],
+  rows: readonly { id: string; mark: ChecklistMark; overview: string }[],
 ): string =>
   [
     heading,
     "",
-    ...rows.map(
-      (r) =>
-        `- ${MARKS[r.mark]} **${r.id}** ${r.text.replace(/\s*\n\s*/g, " ")}${r.note ? ` — _${r.note}_` : ""}`,
-    ),
+    ...rows.map((r) => `- ${MARKS[r.mark]} **${r.id}** ${oneLine(r.overview)}`),
     "",
     "<sub>⏳ checking · ✅ met · ❌ not met (see its PR comment) · ❓ couldn't confirm · ☑️ done in an earlier run</sub>",
   ].join("\n");

@@ -189,14 +189,12 @@ try {
 
   // 6. Checklist with this run's verdicts.
   const byId = new Map(verdicts.map((v) => [v.id, v]));
-  const noteFor = (v: CriterionVerdict): string | undefined =>
-    v.status === "fail" ? "see its PR comment" : v.status === "uncertain" ? v.evidence : undefined;
   if (plan.mode === "fallback") {
     writeText(
       CHECKLIST_FILE,
       renderChecklist(
         `**Criteria inferred from #${plan.issueNumber}** (it has no acceptance-criteria checkboxes)`,
-        verdicts.map((v) => ({ id: v.id, text: v.text, mark: v.status as ChecklistMark, note: noteFor(v) })),
+        verdicts.map((v) => ({ id: v.id, mark: v.status as ChecklistMark, overview: v.brief })),
       ),
     );
   } else if (plan.criteria.length + plan.done.length > 0) {
@@ -205,12 +203,11 @@ try {
         const v = byId.get(p.id);
         return {
           id: p.id,
-          text: p.text,
           mark: (v?.status ?? "uncertain") as ChecklistMark,
-          note: v ? noteFor(v) : "not assessed",
+          overview: v ? v.brief : "Not assessed by the agent.",
         };
       }),
-      ...plan.done.map((d) => ({ id: d.id, text: d.text, mark: "done" as const })),
+      ...plan.done.map((d) => ({ id: d.id, overview: d.text, mark: "done" as const })),
     ].sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
     writeText(CHECKLIST_FILE, renderChecklist(`**Acceptance criteria of #${plan.issueNumber}**`, rows));
   }

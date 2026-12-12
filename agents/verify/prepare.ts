@@ -87,8 +87,8 @@ try {
   // the verdicts when the agent finishes.
   if (plan.criteria.length + plan.done.length > 0) {
     const rows = [
-      ...plan.criteria.map((c) => ({ id: c.id, text: c.text, mark: "pending" as const })),
-      ...plan.done.map((c) => ({ id: c.id, text: c.text, mark: "done" as const })),
+      ...plan.criteria.map((c) => ({ id: c.id, overview: c.text, mark: "pending" as const })),
+      ...plan.done.map((c) => ({ id: c.id, overview: c.text, mark: "done" as const })),
     ].sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
     writeText(CHECKLIST_FILE, renderChecklist(`**Acceptance criteria of #${plan.issueNumber}**`, rows));
   } else if (plan.mode === "fallback") {

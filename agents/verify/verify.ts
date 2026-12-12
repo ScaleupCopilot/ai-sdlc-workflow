@@ -56,11 +56,14 @@ const parseVerdict = (value: unknown): CriterionVerdict => {
   const record = asRecord(value, "criterion");
   const id = asString(record.id, "criterion id");
   const status = asStatus(record.status);
+  const evidence = asString(record.evidence, "criterion evidence");
   return {
     id,
     text: asString(record.text, "criterion text"),
     status,
-    evidence: asString(record.evidence, "criterion evidence"),
+    evidence,
+    // Optional so a missing brief doesn't fail a long run; the checklist clips the evidence.
+    brief: typeof record.brief === "string" && record.brief.trim() ? record.brief.trim() : evidence,
     ...(status === "fail" ? { fix: parseFix(record.fix, id) } : {}),
   };
 };
@@ -110,7 +113,13 @@ const alignWithPlan = (output: VerifyResult, planned: readonly PlannedCriterion[
       const verdict = byId.get(p.id);
       return verdict
         ? { ...verdict, text: p.text }
-        : { id: p.id, text: p.text, status: "uncertain", evidence: "Not assessed by the agent." };
+        : {
+            id: p.id,
+            text: p.text,
+            status: "uncertain",
+            evidence: "Not assessed by the agent.",
+            brief: "Not assessed by the agent.",
+          };
     }),
   };
 };

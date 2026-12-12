@@ -80,6 +80,10 @@ Ground your assessment in the actual change:
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
 
+Give every criterion a **brief** as well as its evidence: one or two short
+sentences (under 150 characters, plain text) that sum up the verdict for a
+one-line checklist. The evidence holds the full reasoning.
+
 # WRITING A FAIL
 
 For every `fail`, give the fix agent what it needs to act without re-deriving
