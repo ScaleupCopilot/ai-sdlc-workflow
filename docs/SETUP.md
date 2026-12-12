@@ -35,8 +35,10 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   "✅ Now met" once it passes, or "Criterion no longer in the issue" if it was
   reworded or removed. Open gap comments are what `agent-implement-pr` acts on
   when a human adds `agent:implement`; verification never starts a fix run.
-- **A Ticket Verification comment on the linked issue**, updated in place:
-  each run's verdicts and evidence. There is one per PR, so two PRs for the
+- **A Ticket Verification comment on the linked issue**, updated in place.
+  Its table always lists every criterion in the issue; a run changes only the
+  rows it checked, and each row shows the commit it was checked at. A reworded
+  criterion gets a fresh row. There is one comment per PR, so two PRs for the
   same ticket each keep their own. It is a report, not a to-do list; the status
   comment and gap comments stay on the PR.
 - **`agent-verified`** (a hyphen, so it starts nothing) is added to the PR and

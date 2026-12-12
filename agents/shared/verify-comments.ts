@@ -229,3 +229,119 @@ export const renderChecklist = (
     "",
     "<sub>⏳ checking · ✅ met · ❌ not met (see its PR comment) · ❓ couldn't confirm · ☑️ done in an earlier run</sub>",
   ].join("\n");
+
+// ---------------------------------------------------------------------------------------------
+// The ledger: the Ticket Verification report, one comment per PR on the linked issue.
+//
+// It always lists every current criterion of the issue. A run only re-checks some criteria, so
+// the comment carries its rows in a hidden marker; the next run reads them back and replaces
+// only the rows it checked. A criterion that is reworded gets a new key, so it gets a fresh row
+// and its old row drops out with the old text.
+
+export type LedgerStatus = "pass" | "fail" | "uncertain" | "pending";
+
+export interface LedgerRow {
+  /** The criterion's key (normalised text + occurrence), stable across runs. */
+  readonly key: string;
+  readonly id: string;
+  readonly text: string;
+  readonly status: LedgerStatus;
+  readonly evidence: string;
+  /** Short SHA the verdict was given at, or "" when no run has checked it. */
+  readonly sha: string;
+}
+
+/** A verdict from this run, keyed by criterion key. */
+export interface FreshVerdict {
+  readonly status: Exclude<LedgerStatus, "pending">;
+  readonly evidence: string;
+}
+
+const ROWS_MARKER = /<!-- agent-verify:rows:([A-Za-z0-9+/=]*) -->/;
+
+const LEDGER_STATUS: Record<LedgerStatus, string> = {
+  pass: "✅ Pass",
+  fail: "❌ Fail",
+  uncertain: "❓ Uncertain",
+  pending: "⏳ Not checked yet",
+};
+
+/** The rows saved in an earlier ledger comment; [] when there are none or they can't be read. */
+export const parseLedgerRows = (body: string): LedgerRow[] => {
+  const encoded = body.match(ROWS_MARKER)?.[1];
+  if (!encoded) return [];
+  try {
+    const rows = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as unknown;
+    return Array.isArray(rows)
+      ? rows.filter(
+          (r): r is LedgerRow =>
+            typeof r === "object" && r !== null && typeof (r as LedgerRow).key === "string",
+        )
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * One row per current criterion, in issue order: this run's verdict where it gave one, else the
+ * earlier row for the same key, else a placeholder (ticked before the report tracked it, or not
+ * checked yet). Ids and text always come from the current issue body.
+ */
+export const mergeLedgerRows = (
+  current: readonly { id: string; text: string; key: string; checked: boolean }[],
+  fresh: ReadonlyMap<string, FreshVerdict>,
+  previous: readonly LedgerRow[],
+  sha: string,
+): LedgerRow[] => {
+  const earlier = new Map(previous.map((r) => [r.key, r]));
+  return current.map((c): LedgerRow => {
+    const verdict = fresh.get(c.key);
+    if (verdict) return { key: c.key, id: c.id, text: c.text, ...verdict, sha };
+    const before = earlier.get(c.key);
+    if (before) return { ...before, id: c.id, text: c.text };
+    return c.checked
+      ? { key: c.key, id: c.id, text: c.text, status: "pass", evidence: "Ticked before this report tracked it.", sha: "" }
+      : { key: c.key, id: c.id, text: c.text, status: "pending", evidence: "", sha: "" };
+  });
+};
+
+/** Make a value safe to drop into a single markdown table cell. */
+const cell = (value: string): string => value.replace(/\|/g, "\\|").replace(/\s*\r?\n\s*/g, " ").trim();
+
+export const renderLedger = (input: {
+  prNumber: string;
+  /** Lines shown above the table. */
+  intro: readonly string[];
+  rows: readonly LedgerRow[];
+  /** Lines shown below the table. */
+  footer: readonly string[];
+}): string => {
+  const counts: Record<LedgerStatus, number> = { pass: 0, fail: 0, uncertain: 0, pending: 0 };
+  for (const r of input.rows) counts[r.status] += 1;
+  const totals = [
+    `${counts.pass} passed`,
+    `${counts.fail} failed`,
+    `${counts.uncertain} uncertain`,
+    ...(counts.pending > 0 ? [`${counts.pending} not checked yet`] : []),
+  ].join(" · ");
+  const saved = Buffer.from(JSON.stringify(input.rows), "utf8").toString("base64");
+  return [
+    ledgerMarker(input.prNumber),
+    `<!-- agent-verify:rows:${saved} -->`,
+    `## 🔎 Ticket Verification — PR #${input.prNumber}`,
+    "",
+    ...input.intro,
+    "",
+    "| # | Criterion | Status | Evidence | Checked at |",
+    "| --- | --- | --- | --- | --- |",
+    ...input.rows.map(
+      (r) =>
+        `| ${cell(r.id)} | ${cell(r.text)} | ${LEDGER_STATUS[r.status]} | ${cell(r.evidence) || "—"} | ${r.sha ? `\`${r.sha}\`` : "—"} |`,
+    ),
+    "",
+    `**Overall:** ${totals}.`,
+    ...input.footer,
+    "",
+  ].join("\n");
+};

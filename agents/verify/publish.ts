@@ -4,19 +4,25 @@
 //      gap "Now met" once it passes. For inferred criteria (no checkboxes in the issue), each
 //      run supersedes the previous run's gaps and posts its own.
 //   3. Marks gap comments whose criterion left the issue as orphaned.
-//   4. Upserts this PR's ledger comment on the linked issue.
+//   4. Upserts this PR's ledger comment on the linked issue: every current criterion keeps a
+//      row, and only the rows this run checked change.
 //   5. Adds agent-verified to the PR and its issue when every box is ticked and no gap is
 //      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
 // Writes nothing when the PR head moved during the run: the verdicts describe an older diff.
 // Usage: npx tsx .sandcastle/agents-workflow/verify/publish.ts
-import { fail, readContextFile, required, writeText } from "../shared/common";
+import { fail, required, writeText } from "../shared/common";
 import { parseAcceptanceCriteria, tickAcceptanceCriteria } from "../shared/acceptance-criteria";
 import {
   criterionHash,
   fallbackHash,
   findGapComments,
   findLedgerComment,
+  mergeLedgerRows,
+  parseLedgerRows,
+  renderLedger,
+  type FreshVerdict,
+  type LedgerRow,
   isVerified,
   openFallbackGaps,
   openGapsByHash,
@@ -40,7 +46,6 @@ import {
 } from "./github";
 import {
   CHECKLIST_FILE,
-  LEDGER_FILE,
   readPlan,
   readResult,
   STATUS_FILE,
@@ -174,13 +179,48 @@ try {
     }
   }
 
-  // 4. Ledger: one comment per PR on the linked issue, updated in place.
-  const ledger = readContextFile(LEDGER_FILE);
-  if (result && ledger) {
+  // 4. Ledger: one comment per PR on the linked issue, updated in place. It lists every current
+  // criterion; rows this run didn't check keep the result saved in the earlier comment.
+  if (result) {
     const existingLedger = findLedgerComment(listComments(plan.issueNumber), bot, PR_NUMBER);
+    let rows: LedgerRow[];
+    let intro: string;
+    if (plan.mode === "fallback") {
+      // Inferred criteria have no stable key between runs, so each run's rows replace the last.
+      rows = verdicts.map((v) => ({
+        key: `inferred:${v.id}`,
+        id: v.id,
+        text: v.text,
+        status: v.status,
+        evidence: v.evidence,
+        sha: shortSha,
+      }));
+      intro = `Checked PR #${PR_NUMBER} at \`${shortSha}\` against criteria inferred from this ticket (it has no acceptance-criteria checkboxes).`;
+    } else {
+      const fresh = new Map<string, FreshVerdict>();
+      for (const v of verdicts) {
+        const planned = plan.criteria.find((p) => p.id === v.id);
+        if (planned) fresh.set(planned.key, { status: v.status, evidence: v.evidence });
+      }
+      const previous = existingLedger ? parseLedgerRows(existingLedger.body) : [];
+      rows = mergeLedgerRows(current, fresh, previous, shortSha);
+      intro = `Checked ${fresh.size} of ${current.length} acceptance criteria against PR #${PR_NUMBER} at \`${shortSha}\`${
+        fresh.size < current.length ? "; the other rows keep their earlier result" : ""
+      }.`;
+    }
+    const ledger = renderLedger({
+      prNumber: PR_NUMBER,
+      intro: [intro],
+      rows,
+      footer: [
+        plan.mode === "fallback"
+          ? `These criteria aren't checkboxes in this issue, so nothing is ticked; each failed one has its own comment on PR #${PR_NUMBER} to act on.`
+          : `Passed criteria are ticked above; each failed one has its own comment on PR #${PR_NUMBER} to act on.`,
+      ],
+    });
     if (existingLedger) editComment(existingLedger.id, ledger);
     else createIssueComment(plan.issueNumber, ledger);
-    status.push(`Posted the verification report on #${plan.issueNumber}.`);
+    status.push(`Updated the verification report on #${plan.issueNumber}.`);
   }
 
   // 5. agent-verified, recomputed from the issue's current state. openGaps was read before

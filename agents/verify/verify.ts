@@ -1,6 +1,6 @@
 // Runs the verify agent on the criteria prepare.ts chose. Has no GitHub token: it reads
-// verify_plan.json and pr_context.json, and writes verify_result.json and the issue ledger for
-// publish.ts to post.
+// verify_plan.json and pr_context.json, and writes verify_result.json for publish.ts, which
+// posts the gap comments and the ledger.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
@@ -14,13 +14,11 @@ import {
   required,
   standardSchema,
   writeJson,
-  writeText,
 } from "../shared/common";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
-import { ledgerMarker, type GapFix } from "../shared/verify-comments";
+import type { GapFix } from "../shared/verify-comments";
 import {
-  LEDGER_FILE,
   readPlan,
   RESULT_FILE,
   type CriterionStatus,
@@ -124,56 +122,8 @@ const alignWithPlan = (output: VerifyResult, planned: readonly PlannedCriterion[
   };
 };
 
-const STATUS_LABEL: Record<CriterionStatus, string> = {
-  pass: "✅ Pass",
-  fail: "❌ Fail",
-  uncertain: "❓ Uncertain",
-};
-
-/** Make a value safe to drop into a single markdown table cell. */
-const cell = (value: string): string => value.replace(/\|/g, "\\|").replace(/\r?\n+/g, " ").trim();
-
-/** The ledger: one comment per PR on the linked issue, updated in place each run. A report only. */
-const renderLedger = (
-  result: VerifyResult,
-  plan: VerifyPlan,
-  prNumber: string,
-  shortSha: string,
-): string => {
-  const counts = { pass: 0, fail: 0, uncertain: 0 };
-  for (const c of result.criteria) counts[c.status] += 1;
-
-  const scope =
-    plan.mode === "criteria"
-      ? `Checked ${result.criteria.length} of ${plan.totalCriteria} acceptance criteria against PR #${prNumber} at \`${shortSha}\`${
-          result.criteria.length < plan.totalCriteria ? " (the others were already ticked with no open gap)" : ""
-        }.`
-      : `Checked PR #${prNumber} at \`${shortSha}\` against criteria taken from this ticket.`;
-  const rows = result.criteria
-    .map((c) => `| ${cell(c.id)} | ${cell(c.text)} | ${STATUS_LABEL[c.status]} | ${cell(c.evidence)} |`)
-    .join("\n");
-
-  return [
-    ledgerMarker(prNumber),
-    `## 🔎 Ticket Verification — PR #${prNumber}`,
-    "",
-    scope,
-    "",
-    "| # | Criterion | Status | Evidence |",
-    "| --- | --- | --- | --- |",
-    rows,
-    "",
-    `**This run:** ${counts.pass} passed · ${counts.fail} failed · ${counts.uncertain} uncertain.`,
-    plan.mode === "criteria"
-      ? `Passed criteria are ticked above; each failed one has its own comment on PR #${prNumber} to act on. This report is updated on each verify run.`
-      : `These criteria aren't checkboxes in this issue, so nothing is ticked; each failed one has its own comment on PR #${prNumber} to act on. This report is updated on each verify run.`,
-    "",
-  ].join("\n");
-};
-
 const PR_NUMBER = required("PR_NUMBER");
 const BRANCH = required("BRANCH");
-const BRANCH_HEAD_SHA = required("BRANCH_HEAD_SHA");
 
 try {
   const plan = readPlan();
@@ -205,7 +155,6 @@ try {
 
   const result = alignWithPlan(run.output, plan.criteria);
   writeJson(RESULT_FILE, result);
-  writeText(LEDGER_FILE, renderLedger(result, plan, PR_NUMBER, BRANCH_HEAD_SHA.slice(0, 7)));
 
   // The summary describes how the run went; it goes to the run log, not the PR.
   console.log(result.summary.trim());
