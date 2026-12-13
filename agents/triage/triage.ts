@@ -160,6 +160,9 @@ try {
   console.log(
     `Triage complete for #${ISSUE_NUMBER}: reformatted=${result.reformatted}, labels=[${result.labels.join(", ")}], duplicateOf=${result.duplicateOf ?? "none"}.`,
   );
+  // Exit explicitly: a claude process sandcastle force-completed (e.g. one still waiting on a
+  // backgrounded shell command) can keep the event loop alive long after the result is written.
+  process.exit(0);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }
