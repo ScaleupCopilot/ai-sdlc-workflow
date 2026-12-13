@@ -1,11 +1,14 @@
 // Finds the Open questions of a build-ticket issue body and ticks them in place.
 //
-// build-ticket writes open questions as task-list items in one section -- "## 3. Open questions"
-// (numbering and case vary) -- each optionally tagged for who should answer it:
+// build-ticket writes open questions as task-list items in one section -- a heading
+// "## 3. Open questions" (numbering and case vary) or a bold "**Open questions**" label --
+// each optionally tagged for who should answer it:
 //   - [ ] **User:** Is excluding archived rows ever intended?
 //   - [ ] **Agent:** Where to add the test — default: tests/test_export.py
 //   - [ ] Should the export button show a spinner while running?
-// The explore agent answers the ones the docs settle (all tags, per the owner) in its comment,
+// A checkbox carrying a User:/Agent: tag counts as an open question wherever it sits, even
+// outside that section. The explore agent answers the ones the docs settle (all tags, per the
+// owner) in its comment,
 // and a publish step ticks the matching boxes here. The sibling of acceptance-criteria.ts:
 // acceptance criteria are checkboxes too, but they are not open questions.
 
@@ -26,6 +29,7 @@ export interface OpenQuestion {
 
 const SECTION_NAME = /^(?:\d+\.\s*)?open questions\b/i;
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const BOLD_LABEL = /^\*\*([^*]+)\*\*/;
 const FENCE = /^ {0,3}(```|~~~)/;
 // A top-level item (at most 1 space of indent). From 2 spaces it is nested under the one above.
 const CHECKBOX = /^( ?[-*+]\s+\[)([ xX])(\]\s+)(.*?)\s*$/;
@@ -59,7 +63,7 @@ const locate = (body: string): Located[] => {
 
   let inFence = false;
   let fenceMarker = "";
-  // Heading level of the open section, or null outside one.
+  // Heading level of the open section (0 for a bold-label section), or null outside one.
   let sectionLevel: number | null = null;
 
   lines.forEach((rawLine, index) => {
@@ -82,18 +86,30 @@ const locate = (body: string): Located[] => {
       const level = heading[1].length;
       if (SECTION_NAME.test(heading[2])) {
         sectionLevel = level;
-      } else if (sectionLevel !== null && level <= sectionLevel) {
+      } else if (sectionLevel !== null && (sectionLevel === 0 || level <= sectionLevel)) {
         sectionLevel = null;
       }
       return;
     }
 
-    if (sectionLevel === null) return;
+    const label = line.match(BOLD_LABEL);
+    if (label) {
+      if (SECTION_NAME.test(label[1].trim())) {
+        sectionLevel = 0;
+      } else if (sectionLevel !== null) {
+        // Another label (e.g. "**Design**", "**Notes**") ends a bold-label section.
+        sectionLevel = null;
+      }
+      return;
+    }
 
     const item = line.match(CHECKBOX);
     if (!item || item[4].length === 0) return;
 
     const text = item[4];
+    // Inside an Open-questions section every checkbox is a question; elsewhere, only a checkbox
+    // carrying a User:/Agent: tag is one (tagged questions can be placed anywhere in the body).
+    if (sectionLevel === null && tagOf(text) === null) return;
     const normalised = normalise(stripTag(text));
     const occurrence = occurrences.get(normalised) ?? 0;
     occurrences.set(normalised, occurrence + 1);

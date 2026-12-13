@@ -69,6 +69,21 @@ describe("parseOpenQuestions", () => {
     assert.deepEqual(texts(body), ["in"]);
   });
 
+  it("reads a bold-label Open questions section", () => {
+    const body =
+      "**Open questions**\n\n- [ ] **User:** one?\n- [ ] untagged two?\n\n**Design**\n\n- [ ] not a question\n";
+    assert.deepEqual(texts(body), ["**User:** one?", "untagged two?"]);
+  });
+
+  it("finds a tagged checkbox placed outside any Open questions section", () => {
+    const body =
+      "## Notes\n\nSome prose.\n\n- [ ] **Agent:** Which module owns this?\n- [ ] untagged, so ignored here\n";
+    assert.deepEqual(
+      parseOpenQuestions(body).map((q) => [q.text, q.tag]),
+      [["**Agent:** Which module owns this?", "agent"]],
+    );
+  });
+
   it("ignores checkboxes inside fenced code blocks", () => {
     const body = "## Open questions\n\n```md\n- [ ] not real\n```\n- [ ] real one\n";
     assert.deepEqual(texts(body), ["real one"]);
