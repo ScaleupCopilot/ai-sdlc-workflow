@@ -34,6 +34,19 @@ describe("normalizeLabels", () => {
     );
   });
 
+  it("drops names GitHub would reject (comma, newline, over 50 chars)", () => {
+    assert.deepEqual(
+      normalizeLabels([
+        "bug",
+        "needs-design, review",
+        "has\nnewline",
+        "a".repeat(51),
+        "docs",
+      ]),
+      ["bug", "docs"],
+    );
+  });
+
   it("caps the number of labels", () => {
     const many = ["a", "b", "c", "d", "e", "f", "g", "h"];
     assert.equal(normalizeLabels(many).length, 5);

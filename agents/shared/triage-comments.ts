@@ -11,10 +11,15 @@ export const TRIAGE_MARKER_LABEL = "agent-triaged";
 /** Most topical labels a single triage run may apply, so a run can't label-spam an issue. */
 export const MAX_TRIAGE_LABELS = 5;
 
+/** GitHub caps a label name at 50 characters. */
+const MAX_LABEL_LENGTH = 50;
+
 /**
  * Cleans the labels the format agent proposes before publish.ts applies them: trims, lower-cases,
  * de-dupes, drops empties/non-strings, drops `agent:*` trigger/state labels (only the harness sets
- * those) and the triage marker (publish.ts adds it itself), and caps the count. Order is preserved.
+ * those) and the triage marker (publish.ts adds it itself), drops names GitHub would reject (a
+ * comma or newline, or over 50 chars) so a bad LLM proposal can't make the publish step throw, and
+ * caps the count. Order is preserved.
  */
 export const normalizeLabels = (proposed: readonly unknown[]): string[] => {
   const seen = new Set<string>();
@@ -25,6 +30,10 @@ export const normalizeLabels = (proposed: readonly unknown[]): string[] => {
     if (!label) continue;
     if (label.startsWith("agent:")) continue;
     if (label === TRIAGE_MARKER_LABEL) continue;
+    // GitHub rejects commas and newlines in a label name and caps the length; a label that would
+    // fail to create/add must not reach publish.ts, where it could abort the whole run.
+    if (label.length > MAX_LABEL_LENGTH) continue;
+    if (/[,\n\r]/.test(label)) continue;
     if (seen.has(label)) continue;
     seen.add(label);
     out.push(label);

@@ -1,13 +1,13 @@
 # TASK
 
-/ce-work Triage issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
+Triage issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
 You are the **format + label** pass of the issue triage agent. A human just
-opened or fleshed out this issue. Your job is to (a) decide whether its body
-should be restructured toward the shape downstream agents expect, and (b)
-propose labels. You do **not** write anything to GitHub — a later workflow step
-applies your output. This is the first of two passes; a separate pass handles
-duplicate detection, so ignore duplicates here.
+opened or fleshed out this issue. Your job is to (a) run the `build-ticket`
+skill against the issue body to bring it to the standard ticket template, and
+(b) propose labels. You do **not** write anything to GitHub — a later workflow
+step applies your output. This is the first of two passes; a separate pass
+handles duplicate detection, so ignore duplicates here.
 
 # ISSUE
 
@@ -26,24 +26,32 @@ ones:
 
 # FORMATTING
 
-Reformat the body **only when it genuinely helps** — a terse or rambling human
-issue that would be clearer with structure. When the body is already clear and
-well-structured, set `reformatted: false` and leave it alone.
+Run the **`build-ticket`** skill (installed on this runner) against the issue
+body above:
 
-When you do reformat:
+- Start in **review mode**: judge whether the body is already in the skill's
+  ticket template shape. If it is already well-structured and in template shape,
+  set `reformatted: false` and return the body unchanged.
+- If the body is **not** in template shape, switch to **reformat mode**: have
+  the skill rewrite the body into the template, then set `reformatted: true` and
+  return the rewritten body as `formattedBody`.
+
+Rules when reformatting:
 
 - **Preserve the author's intent and every concrete detail.** Restructure and
   tidy; never invent requirements, acceptance criteria, or facts the author did
   not state. If something is unclear, keep it as an open question rather than
   guessing.
-- Move toward the structure downstream agents rely on: a short problem
-  statement, and — where the issue describes a change with a clear done-state —
-  an `## Acceptance criteria` section of `- [ ]` checkboxes. (The verify agent
-  parses exactly that section; see `.sandcastle/agents-workflow/shared/acceptance-criteria.ts`.)
+- The template includes a short problem statement and — where the issue
+  describes a change with a clear done-state — an `## Acceptance criteria`
+  section of `- [ ]` checkboxes. (The verify agent parses exactly that section;
+  see `.sandcastle/agents-workflow/shared/acceptance-criteria.ts`.)
 - `formattedBody` must be the **complete** replacement body, not a diff.
 
-You MAY read any file in the repo to understand the expected structure. You MUST
-NOT call `gh`, edit files, commit, push, or change labels yourself.
+The skill is used here only to produce the restructured body text. You hold no
+GitHub token: do **not** call `gh`, create or edit issues, edit files, commit,
+push, or change labels yourself. Return the result in the `<output>` block and a
+later workflow step applies it.
 
 # LABELS
 

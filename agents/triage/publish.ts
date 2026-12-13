@@ -41,14 +41,26 @@ try {
   const issue = readIssue();
   const result = readResult();
 
-  // 1. Marker first, so the reformat edit's `edited` event already carries agent-triaged.
+  // 1. Marker first, so the reformat edit's `edited` event already carries agent-triaged. This
+  // one is allowed to be fatal: without it the fire-once guard can't work, and a failure here
+  // means the marker was never applied, so a retry is safe.
   addLabel(TRIAGE_MARKER_LABEL);
 
-  // 2. Topical labels (already normalised: no agent:* or the marker).
-  for (const label of result.labels) addLabel(label);
-  if (result.labels.length > 0) {
-    status.push(`Labelled: ${result.labels.join(", ")}.`);
+  // 2. Topical labels (already normalised: no agent:* or the marker). Best-effort per label: a
+  // single un-addable label (e.g. one GitHub rejects) must not abort the run, or the marker would
+  // already be set — blocking retry — while the duplicate comment below never gets posted.
+  const applied: string[] = [];
+  const failed: string[] = [];
+  for (const label of result.labels) {
+    try {
+      addLabel(label);
+      applied.push(label);
+    } catch {
+      failed.push(label);
+    }
   }
+  if (applied.length > 0) status.push(`Labelled: ${applied.join(", ")}.`);
+  if (failed.length > 0) status.push(`Could not apply: ${failed.join(", ")}.`);
 
   // 3. Reformat, guarded against clobbering a concurrent human edit.
   if (result.reformatted && result.formattedBody) {

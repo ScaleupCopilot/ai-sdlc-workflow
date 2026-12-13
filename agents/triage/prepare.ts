@@ -19,7 +19,10 @@ const setOutput = (key: string, value: string): void => {
   if (file) fs.appendFileSync(file, `${key}=${value}\n`);
 };
 
-/** How many recent issues the dedupe agent weighs against; a budget-vs-recall trade-off. */
+// How many recent issues the dedupe agent weighs against; a budget-vs-recall trade-off. `gh issue
+// list` returns newest-first, so in a repo with more than this many issues a true duplicate older
+// than the most recent CANDIDATE_LIMIT is out of scope and dedupe silently misses it. This fails
+// safe — a miss, not a false positive, which the dedupe prompt deliberately prioritises.
 const CANDIDATE_LIMIT = 50;
 /** Body excerpt length per candidate, so the dedupe prompt stays within token budget. */
 const CANDIDATE_BODY_CHARS = 600;

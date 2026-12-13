@@ -19,13 +19,17 @@ no content — the human's first real edit fires `edited` and triage runs then).
 Like the other agents it holds no token; a prepare step fetches the issue, the
 duplicate candidates (`gh issue list --state all`) and the existing labels into
 `$RUNNER_TEMP`, the agent step reads those, and a publish step does every write.
-It makes **two agent calls**: one reformats the body toward the structure
-downstream agents expect (only when that helps, never inventing requirements)
-and proposes labels; a second, handed the candidate issues, decides whether the
+It makes **two agent calls**: one runs the `build-ticket` skill against the body
+(checked out from the private `ScaleupCopilot/sdlc-skills` repo and installed on
+the runner, as feature-map does with `build-feature-map`) to bring it to the
+same ticket template downstream agents expect — review mode when it is already
+in shape, reformat mode when it is not, never inventing requirements — and
+proposes labels; a second, handed the candidate issues, decides whether the
 issue duplicates an existing one. The publish step then, in order: adds the
 `agent-triaged` marker label (a hyphen, so it starts no workflow — same
 convention as `agent-verified` — created on demand); applies the proposed
-topical labels, each created on demand; replaces the body with the reformatted
+topical labels, each created on demand (best-effort, so one un-addable label
+can't abort the run); replaces the body with the reformatted
 version **only if the body is unchanged since the prepare step read it** (so a
 concurrent human edit is never clobbered); and posts one possible-duplicate
 comment linking the match. It never closes an issue — deduping is comment-only
