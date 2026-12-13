@@ -22,4 +22,8 @@ Do not include text outside the `<output>` block.
 
 Use empty arrays when there are no replies or comments.
 
-Set `"resolved": true` only when a commit in this run fully addressed the thread's feedback. Use `false` when you declined, asked a question, or only partially addressed it. Every thread you fixed must have a `threadReplies` entry saying what changed, so the workflow can resolve it.
+Every unresolved thread you acted on or decided about must have a `threadReplies` entry, so none is left open without an answer:
+
+- Fixed: say what changed, `"resolved": true`.
+- Decided not to change (declined, out of scope, accepted risk, already handled, no change needed): say why, `"resolved": true`.
+- Asked the reviewer a question, or only partially addressed it: say what is left, `"resolved": false`.
