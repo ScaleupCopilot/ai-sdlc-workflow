@@ -26,8 +26,12 @@ ones:
 
 # FORMATTING
 
-Run the **`build-ticket`** skill (installed on this runner) against the issue
-body above:
+Run the **`build-ticket`** skill against the issue body above. It is installed
+at `~/.claude/skills/build-ticket/` — invoke it with the Skill tool, or read
+`~/.claude/skills/build-ticket/SKILL.md` directly. Do **not** search the
+filesystem for it (no `find /` or similar): a long-running command is moved to
+the background and keeps the run alive after you finish. If the skill cannot be
+loaded, judge the body against the template described below and carry on.
 
 - Start in **review mode**: judge whether the body is already in the skill's
   ticket template shape. If it is already well-structured and in template shape,
