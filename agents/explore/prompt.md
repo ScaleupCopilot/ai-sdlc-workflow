@@ -28,6 +28,22 @@ Explore the repo to build an accurate picture. You are encouraged -- but not req
 
 Include only the topics you have something useful to say about. Omit the rest -- do not pad.
 
+# OPEN QUESTIONS
+
+If the issue has an **Open questions** section (checkbox items, some tagged
+`**User:**` or `**Agent:**`, some untagged), answer every question -- of any tag
+-- that the repo's **docs unambiguously settle**. Write each answer into your
+comment above, and list it in `answeredQuestions` so the workflow can tick the
+matching checkbox in the issue body.
+
+The bar is high: tick a question only when the docs leave no genuine doubt.
+Over-ticking is the dangerous failure, so **leave untouched** any question that
+is a real product or design decision you cannot derive from the docs
+(especially `User:` questions), or that the docs do not clearly settle. A person
+answers those. Only docs are available at this point in the flow -- there is no
+implementation yet -- so do not claim code settles a question. When nothing is
+clearly settled, return an empty `answeredQuestions`.
+
 You MAY:
 
 - Read any file.
