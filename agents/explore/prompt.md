@@ -44,6 +44,13 @@ answers those. Only docs are available at this point in the flow -- there is no
 implementation yet -- so do not claim code settles a question. When nothing is
 clearly settled, return an empty `answeredQuestions`.
 
+In your comment, add a **Questions for you** section that lists every open
+question you could **not** settle -- including the `Agent:` ones you could not
+derive from the docs -- and for each say what information is missing to answer
+it (the product decision, the doc, or the detail you'd need). Leave those
+questions out of `answeredQuestions` so their checkboxes stay unticked for a
+person. Omit the section only when there are no unsettled questions.
+
 You MAY:
 
 - Read any file.

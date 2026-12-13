@@ -7,7 +7,7 @@ Do not include text outside the `<output>` block.
 ```json
 <output>
 {
-  "comment": "The full markdown comment to post on the issue. Cover the topics you explored (difficulty, relevant files, claims, open questions, possible approach), including only those you have something useful to say about. Write your answers to the open questions you could settle into this comment.",
+  "comment": "The full markdown comment to post on the issue. Cover the topics you explored (difficulty, relevant files, claims, open questions, possible approach), including only those you have something useful to say about. Write your answers to the open questions you could settle into this comment. Add a 'Questions for you' section listing every open question you could NOT settle (Agent: ones included), each with what information is missing to answer it; omit the section only when there are none.",
   "answeredQuestions": [
     {
       "question": "The checkbox text of an open question you settled, copied verbatim from the issue's Open questions section.",
