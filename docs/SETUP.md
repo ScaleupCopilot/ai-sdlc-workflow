@@ -3,10 +3,34 @@
 The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
 and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
-`agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR.
-They act on GitHub as a GitHub App called **`ai-sdlc-workflow`**, so their
-comments, PRs, label changes, pushes and commits show up as
-`ai-sdlc-workflow[bot]`.
+`agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR
+and the triage run on every new human-authored issue. They act on GitHub as a
+GitHub App called **`ai-sdlc-workflow`**, so their comments, PRs, label changes,
+pushes and commits show up as `ai-sdlc-workflow[bot]`.
+
+The **Issue Triage Agent** runs automatically when a human opens or edits an
+issue (`issues: [opened, edited]`). A read-only `gate` job on the built-in token
+(mirroring feature-map's gate) decides whether to run: it skips bot-authored
+issues (the `build-ticket` skill already formats and labels them), issues that
+already carry the `agent-triaged` marker (so it fires once, and the bot ticking
+verify checkboxes or triage's own reformat edit never re-triggers it), closed
+issues, and issues whose body is still near-empty (an `opened` event often has
+no content — the human's first real edit fires `edited` and triage runs then).
+Like the other agents it holds no token; a prepare step fetches the issue, the
+duplicate candidates (`gh issue list --state all`) and the existing labels into
+`$RUNNER_TEMP`, the agent step reads those, and a publish step does every write.
+It makes **two agent calls**: one reformats the body toward the structure
+downstream agents expect (only when that helps, never inventing requirements)
+and proposes labels; a second, handed the candidate issues, decides whether the
+issue duplicates an existing one. The publish step then, in order: adds the
+`agent-triaged` marker label (a hyphen, so it starts no workflow — same
+convention as `agent-verified` — created on demand); applies the proposed
+topical labels, each created on demand; replaces the body with the reformatted
+version **only if the body is unchanged since the prepare step read it** (so a
+concurrent human edit is never clobbered); and posts one possible-duplicate
+comment linking the match. It never closes an issue — deduping is comment-only
+and a human decides. Its own failures add `agent:blocked` and show in its status
+comment. It runs in its own concurrency group, `agent-triage-issue-N`.
 
 The **Ticket Verification Agent** runs when `agent:verify` is added to a PR,
 when a PR is opened ready for review (not as a draft), or when a draft PR is
