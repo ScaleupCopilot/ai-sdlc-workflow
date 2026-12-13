@@ -51,10 +51,16 @@ The verify agent re-checks each criterion on its next run: it marks the thread
 
 For each actionable comment or unresolved thread:
 
-- Change code when the reviewer is right.
-- Reply when a reply adds useful context.
-- Decline clearly when the requested change is wrong or out of scope.
+- Change code when the reviewer is right, then reply saying what changed; the
+  thread is resolved.
+- When you decide not to change anything (the change is wrong, out of scope,
+  an accepted risk, or already handled), reply saying why; the thread is
+  resolved too, so it doesn't stay open with nothing left to do.
+- Leave a thread open only when you ask the reviewer a question or address it
+  partly; reply saying what is left.
 - Ignore stale/context-only comments.
+
+Every unresolved review thread you act on or decide about gets a reply.
 
 Run focused tests where relevant.
 
@@ -62,7 +68,7 @@ If you change code, commit with a conventional commit message.
 
 Do not push.
 Do not edit labels.
-Do not resolve review threads yourself; the workflow resolves threads you report as fixed.
+Do not resolve review threads yourself; the workflow resolves threads you report as fixed or declined.
 Do not create GitHub comments yourself.
 Fix any merge conflicts on the PR.
 
