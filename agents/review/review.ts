@@ -10,6 +10,7 @@ import {
   writeJson,
   writeText,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { loadPullRequestContext } from "../shared/review-context";
 import {
   filterInlineComments,
@@ -23,6 +24,7 @@ const BRANCH = required("BRANCH");
 
 try {
   const context = loadPullRequestContext();
+  const config = loadAgentsConfig();
 
   const result = await runWithExtraction({
     name: `review-pr-${PR_NUMBER}`,
@@ -39,6 +41,8 @@ try {
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
       PR_COMMENTS_JSON: context.prCommentsJson,
+      BASE_BRANCH: config.baseBranch,
+      PROJECT_DOCS: projectDocs(config),
     },
     output: sandcastle.Output.object({
       tag: "output",

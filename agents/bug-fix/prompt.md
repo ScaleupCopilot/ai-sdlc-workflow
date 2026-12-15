@@ -2,7 +2,7 @@
 
 /ce-debug Explore the repo to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
-You are on branch `{{BRANCH}}`, already created from `main`.
+You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # ISSUE
 
@@ -12,9 +12,7 @@ You are on branch `{{BRANCH}}`, already created from `main`.
 
 Read the project's domain and architecture docs before changing code:
 
-- `CONTEXT.md`
-- `docs/adr/` if relevant
-- `.sandcastle/CODING_STANDARDS.md`
+{{PROJECT_DOCS}}
 
 # EXECUTION
 

@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ai-hero/sandcastle": "^0.12.0"
+    "@ai-hero/sandcastle": "^0.12.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@standard-schema/spec": "^1.0.0",

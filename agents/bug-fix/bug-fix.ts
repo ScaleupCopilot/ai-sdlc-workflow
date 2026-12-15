@@ -2,14 +2,16 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  baseRef,
   claudeAgent,
   fail,
+  git,
   ISSUE_CONTEXT_FILE,
   outputDir,
   readContextFile,
   required,
-  sh,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -20,6 +22,7 @@ try {
     readContextFile(ISSUE_CONTEXT_FILE).trim() ||
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
+  const config = loadAgentsConfig();
   const result = await sandcastle.run({
     name: `fix-bug-#${ISSUE_NUMBER}`,
     agent: claudeAgent(),
@@ -30,12 +33,14 @@ try {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       BRANCH,
+      BASE_BRANCH: config.baseBranch,
+      PROJECT_DOCS: projectDocs(config),
       ISSUE_CONTEXT: issueContext,
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },
   });
 
-  const commitsAhead = Number(sh("git rev-list --count main..HEAD").trim());
+  const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
   if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {
     fail("Agent finished but no commits were made on the branch.");
   }

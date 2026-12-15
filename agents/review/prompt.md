@@ -11,7 +11,7 @@ You are an expert code reviewer. Your job is not just to comment. Actively impro
 
 {{LINKED_ISSUE}}
 
-# DIFF TO MAIN
+# DIFF TO {{BASE_BRANCH}}
 
 ```diff
 {{DIFF_TO_MAIN}}
@@ -40,7 +40,9 @@ judge correctness and quality, not criterion-by-criterion completeness.
      alone: they are for the fix agent, and the verify agent manages them.
 5. Add comments to the PR for items that need to be fixed.
 
-Read `CONTEXT.md`, relevant ADRs, and `.sandcastle/CODING_STANDARDS.md`.
+Read the project's docs where they exist:
+
+{{PROJECT_DOCS}}
 
 Run focused tests where relevant.
 

@@ -15,6 +15,7 @@ import {
   standardSchema,
   writeJson,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
 import type { GapFix } from "../shared/verify-comments";
@@ -134,6 +135,7 @@ try {
     process.exit(0);
   }
   const context = loadPullRequestContext();
+  const config = loadAgentsConfig();
 
   const run = await runWithExtraction({
     name: `verify-pr-${PR_NUMBER}`,
@@ -150,6 +152,8 @@ try {
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
       CRITERIA: renderCriteriaList(plan),
+      BASE_BRANCH: config.baseBranch,
+      PROJECT_DOCS: projectDocs(config),
     },
     output: sandcastle.Output.object({ tag: "output", schema: verifyOutputSchema }),
     extractionPrompt: fs.readFileSync(path.join(import.meta.dirname, "extraction.md"), "utf8"),

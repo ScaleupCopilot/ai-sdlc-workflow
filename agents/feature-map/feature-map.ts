@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import { claudeAgent, fail, required, sh, writeText } from "../shared/common";
+import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import {
   fenceViolations,
   FEATURE_MAP_PREFIX,
@@ -15,6 +16,7 @@ const BRANCH = required("BRANCH");
 try {
   const preRunHead = sh("git rev-parse HEAD").trim();
 
+  const config = loadAgentsConfig();
   await sandcastle.run({
     name: `feature-map-pr-${PR_NUMBER}`,
     agent: claudeAgent(),
@@ -25,6 +27,8 @@ try {
       PR_NUMBER,
       BRANCH,
       FEATURE_MAP_PREFIX,
+      BASE_BRANCH: config.baseBranch,
+      BRAIN_NOTE: brainNote(config),
     },
   });
 

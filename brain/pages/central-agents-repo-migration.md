@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [migration, roadmap]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-15T10:33:37"
+updated: "2026-12-15T14:42:11"
 ---
 
 <!-- compiled_truth -->
@@ -51,3 +51,9 @@ Hard-coded `main` (e.g. `git rev-list --count main..HEAD` in implement), the mod
   summary: "Repo stays private (user decision, 2026-12-15). Tagged v1.0.1 on main. Actions access is 'none', and private workflows can't be shared across owners, so roughley/startup-sourcing can't call them yet."
   source: "user, issue #1"
   affects: [central-agents-repo-migration]
+
+- time: 2026-12-15T14:42:11
+  kind: decision
+  summary: "#5 (consumer .agents config) implemented ahead of #4 by user decision: agent code, resolver and docs land now; the workflow wiring waits for #4. See consumer-agents-config."
+  source: "user, 2026-12-15; issue #5"
+  affects: [central-agents-repo-migration, consumer-agents-config]

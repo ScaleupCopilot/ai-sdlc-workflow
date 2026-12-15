@@ -15,6 +15,7 @@ import {
   writeJson,
   writeText,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { runWithExtraction } from "../shared/run-with-extraction";
 
 /** One open question the agent settled from the docs; publish.ts ticks the matching checkbox. */
@@ -63,6 +64,7 @@ try {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       ISSUE_CONTEXT: issueContext,
+      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
     },
     output: sandcastle.Output.object({
       tag: "output",

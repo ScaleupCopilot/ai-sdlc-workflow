@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { execFileSync, execSync } from "node:child_process";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import * as sandcastle from "@ai-hero/sandcastle";
+import { loadAgentsConfig } from "./agents-config";
 
 export const outputDir = (): string => process.env.OUTPUT_DIR ?? "/tmp";
 
@@ -32,6 +33,19 @@ export const safeSh = (cmd: string): string => {
     return "";
   }
 };
+
+/** Runs git with an argument array, so refs and branch names never pass through a shell. */
+export const git = (args: string[]): string =>
+  execFileSync("git", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+/**
+ * The ref agents compare against: the consumer's default branch on origin. The remote-tracking
+ * ref exists after a full checkout, while a local branch of that name may not.
+ */
+export const baseRef = (): string => `origin/${loadAgentsConfig().baseBranch}`;
 
 export const gh = (args: string[]): string =>
   execFileSync("gh", args, {
@@ -70,8 +84,9 @@ export const writeText = (filename: string, value: string): void => {
   fs.writeFileSync(path.join(outputDir(), filename), value);
 };
 
+/** Claude Code on the model the consumer's `.agents/config.yaml` sets, else DEFAULT_MODEL. */
 export const claudeAgent = () =>
-  sandcastle.claudeCode("claude-opus-4-8", {
+  sandcastle.claudeCode(loadAgentsConfig().model, {
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
     },

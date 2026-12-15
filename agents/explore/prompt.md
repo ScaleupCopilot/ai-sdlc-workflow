@@ -12,9 +12,7 @@ This is a read-only first pass. You are not implementing the change. Your job is
 
 Read the project's domain and architecture docs to ground your assessment:
 
-- `CONTEXT.md`
-- `docs/adr/` if relevant
-- `.sandcastle/CODING_STANDARDS.md`
+{{PROJECT_DOCS}}
 
 # EXPLORATION
 
@@ -54,7 +52,7 @@ person. Omit the section only when there are no unsettled questions.
 You MAY:
 
 - Read any file.
-- Run `npm run typecheck`, focused tests, `git log`, or `git blame` to ground your assessment.
+- Run the project's type-check, focused tests, `git log`, or `git blame` to ground your assessment.
 
 You MUST NOT:
 

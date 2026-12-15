@@ -14,7 +14,7 @@ review code quality, and you do **not** change anything.
 
 {{LINKED_ISSUE}}
 
-# DIFF TO MAIN
+# DIFF TO {{BASE_BRANCH}}
 
 ```diff
 {{DIFF_TO_MAIN}}
@@ -72,10 +72,13 @@ For each criterion, decide one status:
   behaviour you cannot observe, or on code outside the diff). Say what you would
   need to confirm it.
 
-Ground your assessment in the actual change:
+Ground your assessment in the actual change. Read the project's docs, where they
+exist, for domain context:
 
-- Read `CONTEXT.md`, relevant ADRs, and `.sandcastle/CODING_STANDARDS.md` for
-  domain context.
+{{PROJECT_DOCS}}
+
+Then:
+
 - Read the files the diff touches. You MAY run focused, read-only tests to
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
