@@ -2,7 +2,7 @@
 slug: background
 title: Project background
 role: project background
-updated: "2026-12-15T10:13:09"
+updated: "2026-12-15T10:33:32"
 ---
 
 # Project background
@@ -29,5 +29,5 @@ A set of Claude Code agents that carry GitHub issues and PRs through the SDLC: t
 
 ## Open questions
 
-- Public or private repo? (The ticket defaults to private.)
+- ~~Public or private repo?~~ Decided 2026-12-15: **private**. A private repo shares its Actions workflows only with repos under the same owner (`ScaleupCopilot`), so consumers outside that owner, such as `roughley/startup-sourcing`, cannot call them as-is.
 - Is support for outside users (beyond roughley/ScaleupCopilot repos) in scope?
