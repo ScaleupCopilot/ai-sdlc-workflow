@@ -15,6 +15,14 @@ const WORKFLOWS = path.join(import.meta.dirname, "../../.github/workflows");
 /** Each called workflow, and the dogfood wrapper that calls it (null when there is none). */
 const EXPECTED: Record<string, { wrapper: string | null; forkGate?: boolean; authorGate?: boolean }> = {
   explore: { wrapper: "agent-explore.yaml" },
+  review: { wrapper: "agent-review.yaml" },
+  verify: { wrapper: "agent-verify.yaml", forkGate: true },
+  "implement-pr": { wrapper: "agent-implement-pr.yaml" },
+  "update-branch": { wrapper: "agent-update-branch.yaml" },
+  implement: { wrapper: "agent-implement.yaml" },
+  "bug-fix": { wrapper: "agent-bug-fix.yaml" },
+  triage: { wrapper: "agent-triage.yaml", authorGate: true },
+  "feature-map": { wrapper: null, forkGate: true },
 };
 
 /** The fixture agent the rule tests below use; never a real workflow. */
@@ -34,6 +42,7 @@ const CENTRAL_REF = "${{ job.workflow_sha }}";
 type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, unknown> };
 type Job = {
   if?: string;
+  env?: Record<string, unknown>;
   needs?: string | string[];
   permissions?: Record<string, string>;
   concurrency?: unknown;
@@ -91,6 +100,9 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
 
   for (const [name, job] of Object.entries(jobs)) {
     if (job.concurrency !== undefined) problems.push(`${name}: sets concurrency; the wrapper owns it`);
+    if (/\brunner\./.test(JSON.stringify(job.env ?? {}))) {
+      problems.push(`${name}: job-level env can't use the runner context`);
+    }
     for (const [scope, level] of Object.entries(job.permissions ?? {})) {
       if (ALLOWED_PERMISSIONS[scope] !== level) problems.push(`${name}: permission ${scope}: ${level} is not allowed`);
     }
@@ -318,6 +330,8 @@ describe("checkCalledWorkflow", () => {
   it("flags the setup command in prepare", () =>
     fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "env: { SETUP: \"${{ steps.config.outputs.setup }}\" }\n        run: bash -c \"$SETUP\""), /prepare: must not run the consumer setup/));
   it("flags consumer code in publish", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: ./scripts/post.sh"), /publish: step "Finish" runs code from the consumer/));
+  it("flags the runner context in job env", () =>
+    fires(broken("    needs: prepare\n    runs-on: ubuntu-latest", "    needs: prepare\n    runs-on: ubuntu-latest\n    env: { OUTPUT_DIR: \"${{ runner.temp }}/out\" }"), /runner context/));
   it("flags a missing fork gate", () => fires(broken(" || github.event.action == 'labeled'", ""), /refuse fork PRs/));
 });
 

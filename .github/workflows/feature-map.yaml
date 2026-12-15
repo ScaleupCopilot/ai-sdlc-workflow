@@ -1,0 +1,460 @@
+# Feature-map agent, called from a consumer's wrapper on `pull_request_target: opened`. When a
+# same-repo PR changes product code, refreshes docs/feature-map/ and pushes that commit to the
+# PR branch. This repo has no wrapper for it.
+#
+# Four jobs on separate runners (see docs/SETUP.md, "How a run is split"):
+#   gate     github.token, read-only: does the PR change product code? Runs no PR code.
+#   prepare  App token, central code only: labels, settings, commit identity
+#   agent    no GitHub credentials: Claude Code, the consumer's setup command, the agent
+#   publish  App token, central code only: checks the agent's output, re-checks the
+#            docs/feature-map/ fence, pushes, reports
+#
+# Every job after the gate runs the agent code from this repo at job.workflow_sha (the commit
+# the caller's pin resolved to), installed root-owned under /opt. Nothing runs from the consumer
+# checkout except the setup command and the agent, both in the agent job.
+name: Feature map agent
+
+on:
+  workflow_call:
+    inputs:
+      app-client-id:
+        description: Client ID of the GitHub App the agents act as
+        type: string
+        required: true
+    secrets:
+      AGENT_APP_PRIVATE_KEY:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions: {}
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  BRANCH: ${{ github.event.pull_request.head.ref }}
+  GH_REPO: ${{ github.repository }}
+  STATUS_NUMBER: ${{ github.event.pull_request.number }}
+  STATUS_LABEL: agent:feature-map
+
+jobs:
+  # A fork PR passes only on a labeled event (none of today's triggers), and publish never
+  # pushes to a fork.
+  gate:
+    if: github.event.pull_request.head.repo.full_name == github.repository || github.event.action == 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      # Data only: the gate diffs the PR's git objects and never runs its code. fetch-depth: 0
+      # also brings origin/<default branch>, so no authenticated fetch is needed.
+      - name: Checkout PR head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether product code changed
+        id: check
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          changed=$(git diff --name-only "origin/${DEFAULT_BRANCH}...HEAD")
+          # Product code is anything outside docs/, tests/, .sandcastle/, .github/, and markdown files.
+          product=$(printf '%s\n' "$changed" | grep -Ev '^(docs/|tests/|\.sandcastle/|\.github/)|\.md$' | grep -v '^$' || true)
+          if [ -n "$product" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  prepare:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.proceed.outputs.proceed }}
+      base_branch: ${{ steps.config.outputs.base_branch }}
+      # The commit the agent starts from: the PR head when the run was triggered.
+      base_sha: ${{ steps.base.outputs.sha }}
+      is_fork: ${{ steps.fork.outputs.is_fork }}
+      setup: ${{ steps.config.outputs.setup }}
+      plugins: ${{ steps.config.outputs.plugins }}
+      brain: ${{ steps.config.outputs.brain }}
+      bot_name: ${{ steps.identity.outputs.bot_name }}
+      bot_email: ${{ steps.identity.outputs.bot_email }}
+      digest: ${{ steps.pack.outputs.digest }}
+      failure_reason: ${{ steps.reason.outputs.failure_reason }}
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Transition labels
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh pr edit "$PR_NUMBER" --add-label "agent:feature-map"
+
+      - name: Detect fork
+        id: fork
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REPO" = "$GH_REPO" ]; then
+            echo "is_fork=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_fork=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Data only: prepare reads the PR's git objects and never runs its code.
+      - name: Checkout PR head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Record the base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Reads .agents/ from the default branch's git objects, so the PR can't change the settings.
+      - name: Resolve agent settings
+        id: config
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          OUTPUT_DIR: ${{ runner.temp }}/prepare
+        run: agent-tsx agents/shared/resolve-config.ts
+
+      # The agent job commits as the App's bot user, but holds no token to look it up.
+      - name: Look up the commit identity
+        id: identity
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          echo "bot_name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "bot_email=${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+      - name: Pack the prepare files
+        id: pack
+        run: echo "digest=$(/opt/agent-tools/handoff.sh digest "$RUNNER_TEMP/prepare")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the prepare files
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+          retention-days: 1
+
+      - name: Proceed
+        id: proceed
+        run: echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Record the failure reason
+        id: reason
+        if: failure()
+        env:
+          CONFIG_OUTCOME: ${{ steps.config.outcome }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          reason=$(head -c 1000 "$RUNNER_TEMP/prepare/failure_reason.txt" 2>/dev/null | tr '\r\n' '  ')
+          if [ "$CONFIG_OUTCOME" = "failure" ]; then
+            reason="Fix .agents/config.yaml on \`$DEFAULT_BRANCH\`: ${reason:-the settings could not be read}"
+          fi
+          echo "failure_reason=$reason" >> "$GITHUB_OUTPUT"
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      AGENTS_CONFIG_DIR: /opt/agents-config
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: Download the prepare files
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/out
+
+      - name: Install agent settings
+        run: |
+          sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
+          for file in agents-config.json agents-coding-standards.md; do
+            if [ -f "$OUTPUT_DIR/$file" ]; then
+              sudo install -o root -g root -m 444 "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"
+            fi
+          done
+
+      # Claude Code, plugins, skills and brain go in before any consumer code runs.
+      - name: Install Claude Code and plugins
+        working-directory: ${{ runner.temp }}
+        env:
+          PLUGINS: ${{ needs.prepare.outputs.plugins }}
+        run: |
+          npm install -g @anthropic-ai/claude-code claude-plugins
+          while IFS= read -r plugin; do
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+          done <<< "$PLUGINS"
+
+      # The vendored copy from this repo, at the pinned commit. Outside the workspace, so the
+      # path fence never sees it.
+      - name: Install build-feature-map skill
+        run: |
+          mkdir -p "$HOME/.claude/skills"
+          cp -R /opt/agent-code/skills/build-feature-map "$HOME/.claude/skills/build-feature-map"
+
+      - name: Check out brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: mindmuxai/brain.md
+          ref: main
+          path: .brain-src
+          persist-credentials: false
+
+      # Outside the workspace, so the path fence never sees it as an untracked file.
+      - name: Install brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        run: |
+          brain_dir="$RUNNER_TEMP/brain"
+          mv .brain-src "$brain_dir"
+          (cd "$brain_dir" && ./setup)
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\nexec node "%s/skills/brain-page/bin/brain.mjs" "$@"\n' "$brain_dir" > "$RUNNER_TEMP/bin/brain"
+          chmod +x "$RUNNER_TEMP/bin/brain"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout PR head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare branch
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          BOT_NAME: ${{ needs.prepare.outputs.bot_name }}
+          BOT_EMAIL: ${{ needs.prepare.outputs.bot_email }}
+        run: |
+          git checkout -B "$BRANCH" "$BASE_SHA"
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+
+      - name: Project setup
+        if: needs.prepare.outputs.setup != ''
+        env:
+          SETUP: ${{ needs.prepare.outputs.setup }}
+        run: bash -c "$SETUP"
+
+      # Claude Code and sandcastle would load these from the working tree.
+      - name: Remove repo-supplied agent settings
+        run: rm -rf .sandcastle/.env .claude
+
+      - name: Run feature-map agent
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: agent-tsx agents/feature-map/feature-map.ts
+
+      - name: Record usage
+        if: always()
+        run: /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
+
+      - name: Collect the agent output
+        if: always()
+        env:
+          BUNDLE_BASE: ${{ needs.prepare.outputs.base_sha }}
+        run: /opt/agent-tools/handoff.sh collect "$RUNNER_TEMP/upload"
+
+      - name: Upload the agent output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/upload
+          retention-days: 1
+          if-no-files-found: ignore
+
+  publish:
+    needs: [gate, prepare, agent]
+    if: always() && needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Download the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+
+      - name: Verify the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        env:
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: /opt/agent-tools/handoff.sh verify "$RUNNER_TEMP/prepare" "$DIGEST"
+
+      # Untrusted: the agent job ran PR code.
+      - name: Download the agent output
+        if: needs.agent.result == 'success' || needs.agent.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/agent
+
+      - name: Merge the outputs
+        run: /opt/agent-tools/handoff.sh merge "$RUNNER_TEMP/prepare" "$RUNNER_TEMP/agent" "$OUTPUT_DIR"
+
+      - name: Check the agent output
+        if: needs.agent.result == 'success'
+        run: agent-tsx agents/shared/publish-checks.ts outputs feature-map
+
+      # Data only: push-bundle.sh needs the PR head's objects to check the agent's commits.
+      - name: Checkout PR head
+        if: needs.agent.result == 'success' && needs.prepare.outputs.is_fork != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      # Pushes only to a same-repo PR branch, and only if it is still at the commit the agent
+      # started from. push-bundle.sh re-applies the docs/feature-map/ fence before pushing.
+      - name: Push branch
+        if: success() && needs.agent.result == 'success' && needs.prepare.outputs.is_fork != 'true'
+        id: push
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          EXPECTED_HEAD: ${{ needs.prepare.outputs.base_sha }}
+          PUSH_MODE: lease
+          FENCE: feature-map
+          RUN_NAME: feature-map
+          FAILURE_FILE: ${{ runner.temp }}/publish_failure.txt
+        run: |
+          if [ "$(cat "$OUTPUT_DIR/has_commits.txt" 2>/dev/null)" != "true" ]; then
+            echo "No feature-map commit to push."
+            echo "commits=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          /opt/agent-tools/push-bundle.sh "$OUTPUT_DIR/agent.bundle"
+
+      - name: Report the push
+        if: success() && needs.agent.result == 'success' && steps.push.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: /opt/agent-tools/agent-status.sh running "Updated the feature map in \`docs/feature-map/\` for this PR."
+
+      - name: Report a fork PR
+        if: needs.agent.result == 'success' && needs.prepare.outputs.is_fork == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: /opt/agent-tools/agent-status.sh running "This PR comes from a fork, so the feature map was not pushed to it."
+
+      - name: Remove the feature-map label
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh pr edit "$PR_NUMBER" --remove-label "agent:feature-map" || true
+
+      - name: Finish
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          PUBLISH_STATUS: ${{ job.status }}
+          PROCEED: ${{ needs.prepare.outputs.proceed }}
+          FAILURE_REASON: ${{ needs.prepare.outputs.failure_reason }}
+          FAILURE_FILES: ${{ runner.temp }}/publish_failure.txt ${{ runner.temp }}/out/failure_reason.txt
+          USAGE_FILE: ${{ runner.temp }}/out/usage.json
+          RETRY_HINT: ""
+          QUIET_SUCCESS: "true"
+        run: /opt/agent-tools/finish-run.sh
