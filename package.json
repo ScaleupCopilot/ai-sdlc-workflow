@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "npm run test:agents && npm run test:agent-tools",
-    "test:agents": "tsx --test agents/shared/*.test.ts",
+    "test:agents": "tsx --test 'agents/**/*.test.ts'",
     "test:agent-tools": "bash agent-tools/test-agent-tools.sh",
     "typecheck": "tsc --noEmit"
   },

@@ -15,10 +15,10 @@ Needs Node 22+, plus bash and `jq` 1.6+ for the agent-tools tests.
 ```sh
 npm ci
 npm run typecheck   # tsc over agents/
-npm test            # agents/shared/*.test.ts, then agent-tools/test-agent-tools.sh
+npm test            # every agents/**/*.test.ts, then agent-tools/test-agent-tools.sh
 ```
 
-CI runs the type-check and both test suites on every push to `main` and on every pull request.
+CI runs the type-check and both test suites on every push to `main`, on every `v*` tag, and on every pull request. Runs on `main` and on tags are never cancelled, so every commit a consumer pins has a finished run.
 
 ## Versions
 
