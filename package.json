@@ -1,0 +1,23 @@
+{
+  "name": "ai-sdlc-workflow",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "npm run test:agents && npm run test:agent-tools",
+    "test:agents": "tsx --test 'agents/**/*.test.ts'",
+    "test:agent-tools": "bash agent-tools/test-agent-tools.sh",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-hero/sandcastle": "^0.12.0"
+  },
+  "devDependencies": {
+    "@standard-schema/spec": "^1.0.0",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
