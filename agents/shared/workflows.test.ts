@@ -1,0 +1,336 @@
+// Run: npx tsx --test agents/shared/workflows.test.ts
+//
+// Static invariants for the reusable agent workflows. In this repo the dogfood wrappers call
+// `./.github/workflows/<agent>.yaml`, which resolves at the default-branch tip, and there
+// `github.sha` equals `job.workflow_sha`. So a dogfood run can't catch a workflow that only works
+// in this repo, or one that hands a credential to the job that runs PR code. These checks can.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { parse } from "yaml";
+
+const WORKFLOWS = path.join(import.meta.dirname, "../../.github/workflows");
+
+/** Each called workflow, and the dogfood wrapper that calls it (null when there is none). */
+const EXPECTED: Record<string, { wrapper: string | null; forkGate?: boolean; authorGate?: boolean }> = {
+  explore: { wrapper: "agent-explore.yaml" },
+};
+
+/** The fixture agent the rule tests below use; never a real workflow. */
+const FIXTURES: typeof EXPECTED = {
+  fixture: { wrapper: "agent-fixture.yaml", forkGate: true, authorGate: true },
+};
+const rules = (agent: string) => EXPECTED[agent] ?? FIXTURES[agent];
+
+/** What every job of every called workflow may ask of github.token. The App token does the writes. */
+const ALLOWED_PERMISSIONS: Record<string, string> = { contents: "read", "pull-requests": "read" };
+
+const ALLOWED_AGENT_SECRETS = new Set(["CLAUDE_CODE_OAUTH_TOKEN"]);
+
+const CENTRAL_REPOSITORY = "${{ job.workflow_repository }}";
+const CENTRAL_REF = "${{ job.workflow_sha }}";
+
+type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, unknown> };
+type Job = {
+  if?: string;
+  needs?: string | string[];
+  permissions?: Record<string, string>;
+  concurrency?: unknown;
+  steps?: Step[];
+  uses?: string;
+  with?: Record<string, unknown>;
+  secrets?: unknown;
+};
+type Workflow = { on?: unknown; permissions?: unknown; concurrency?: unknown; jobs: Record<string, Job> };
+
+const asList = (value: string | string[] | undefined): string[] =>
+  value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+const isCalled = (doc: Workflow): boolean =>
+  typeof doc.on === "object" && doc.on !== null && Object.keys(doc.on).join() === "workflow_call";
+
+/** Problems with one called workflow. `text` is the raw file, for checks that look at every string. */
+export const checkCalledWorkflow = (agent: string, text: string): string[] => {
+  const doc = parse(text) as Workflow;
+  const problems: string[] = [];
+  const code = text
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+
+  if (!isCalled(doc)) problems.push("workflow_call must be the only trigger");
+  for (const [pattern, why] of [
+    [/github\.sha\b/, "uses github.sha, which is the caller's commit"],
+    [/github\.workflow_sha\b/, "uses github.workflow_sha, which names the caller's workflow"],
+    [/\bvars\./, "uses vars., which may not resolve for another owner"],
+    [/\bnpx\b/, "runs npx, which resolves packages from the working directory"],
+    [/\bnpm (ci|install|i)\b(?![^\n]*\s-g\b)/, "runs a project npm install; the setup command does that"],
+    [/\bsecrets:\s*inherit\b/, "uses secrets: inherit"],
+  ] as const) {
+    if (pattern.test(code)) problems.push(why);
+  }
+  for (const match of code.matchAll(/(?<![\w.\/-])agents\/[\w./-]+/g)) {
+    if (!code.slice(0, match.index).endsWith("agent-tsx ")) problems.push(`runs ${match[0]} without agent-tsx`);
+  }
+  if (doc.concurrency !== undefined) problems.push("sets concurrency; the wrapper owns it");
+  if (JSON.stringify(doc.permissions) !== "{}") problems.push("top-level permissions must be {}");
+
+  const jobs = doc.jobs ?? {};
+  for (const name of ["prepare", "agent", "publish"]) {
+    if (!jobs[name]) problems.push(`has no ${name} job`);
+  }
+  const extra = Object.keys(jobs).filter((name) => !["gate", "prepare", "agent", "publish"].includes(name));
+  if (extra.length > 0) problems.push(`has unexpected jobs: ${extra.join(", ")}`);
+  const publish = jobs.publish;
+  if (publish) {
+    const needs = asList(publish.needs);
+    if (!needs.includes("prepare") || !needs.includes("agent")) problems.push("publish must need prepare and agent");
+    if (!publish.if?.includes("always()")) problems.push("publish must run if: always()");
+  }
+
+  for (const [name, job] of Object.entries(jobs)) {
+    if (job.concurrency !== undefined) problems.push(`${name}: sets concurrency; the wrapper owns it`);
+    for (const [scope, level] of Object.entries(job.permissions ?? {})) {
+      if (ALLOWED_PERMISSIONS[scope] !== level) problems.push(`${name}: permission ${scope}: ${level} is not allowed`);
+    }
+    const steps = job.steps ?? [];
+    for (const step of steps) {
+      if (step.uses?.startsWith("actions/checkout@")) {
+        if (step.with?.["persist-credentials"] !== false) {
+          problems.push(`${name}: checkout "${step.name}" must set persist-credentials: false`);
+        }
+        if (step.with?.path === ".agent-central" &&
+            (step.with?.repository !== CENTRAL_REPOSITORY || step.with?.ref !== CENTRAL_REF)) {
+          problems.push(`${name}: the agent code must be checked out from job.workflow_repository at job.workflow_sha`);
+        }
+      }
+    }
+    if (name !== "gate" && steps[0]?.with?.path !== ".agent-central") {
+      problems.push(`${name}: the first step must check out the agent code`);
+    }
+  }
+
+  const agentJob = jobs.agent;
+  if (agentJob) {
+    const agentText = JSON.stringify(agentJob);
+    if (/AGENT_APP_PRIVATE_KEY|create-github-app-token|GH_TOKEN|GITHUB_TOKEN|github\.token/.test(agentText)) {
+      problems.push("agent: must hold no GitHub token or App key");
+    }
+    for (const match of agentText.matchAll(/secrets\.(\w+)/g)) {
+      if (!ALLOWED_AGENT_SECRETS.has(match[1])) problems.push(`agent: must not use secrets.${match[1]}`);
+    }
+    const steps = agentJob.steps ?? [];
+    const runIndex = steps.findIndex((step) => step.run?.includes(`agent-tsx agents/${agent}/`));
+    const setupIndex = steps.findIndex((step) => step.env?.SETUP !== undefined);
+    const cleanIndex = steps.findIndex((step) => /rm -rf \.sandcastle\/\.env \.claude\b/.test(step.run ?? ""));
+    if (runIndex < 0) problems.push(`agent: no step runs agents/${agent}/`);
+    if (cleanIndex < 0 || cleanIndex > runIndex || cleanIndex < setupIndex) {
+      problems.push("agent: must remove .sandcastle/.env and .claude after setup and before the agent runs");
+    }
+    const claudeIndex = steps.findIndex((step) => step.run?.includes("@anthropic-ai/claude-code"));
+    if (claudeIndex < 0 || (setupIndex >= 0 && claudeIndex > setupIndex)) {
+      problems.push("agent: must install Claude Code before the setup command");
+    }
+  }
+
+  for (const name of ["gate", "prepare", "publish"]) {
+    for (const step of jobs[name]?.steps ?? []) {
+      const env = JSON.stringify(step.env ?? {});
+      if (/outputs\.setup/.test(env) || /\$SETUP\b/.test(step.run ?? "")) {
+        problems.push(`${name}: must not run the consumer setup command`);
+      }
+      if (/^\s*(\.\/|bash \.\/|npm |node |make\b)/m.test(step.run ?? "")) {
+        problems.push(`${name}: step "${step.name}" runs code from the consumer checkout`);
+      }
+    }
+  }
+
+  if (rules(agent)?.forkGate) {
+    const first = jobs.gate ?? jobs.prepare;
+    if (!/head\.repo\.full_name == github\.repository/.test(first?.if ?? "") || !/labeled/.test(first?.if ?? "")) {
+      problems.push("must refuse fork PRs on events other than labeled");
+    }
+  }
+  return problems;
+};
+
+/** Problems with one wrapper that calls a workflow in this repo. */
+export const checkWrapper = (file: string, text: string): string[] => {
+  const doc = parse(text) as Workflow;
+  const problems: string[] = [];
+  for (const [name, job] of Object.entries(doc.jobs ?? {})) {
+    const match = job.uses?.match(/^\.\/\.github\/workflows\/([\w-]+)\.yaml$/);
+    if (!match) continue;
+    const agent = match[1];
+    if (job.secrets === "inherit") problems.push(`${name}: must pass secrets by name, not inherit`);
+    const secrets = Object.keys((job.secrets as Record<string, unknown>) ?? {}).sort().join();
+    if (secrets !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") problems.push(`${name}: must pass exactly the two agent secrets`);
+    if (job.with?.["app-client-id"] === undefined) problems.push(`${name}: must pass app-client-id`);
+    if (job.concurrency === undefined) problems.push(`${name}: must set concurrency`);
+    if (!job.if) problems.push(`${name}: must gate on its trigger with if:`);
+    if (JSON.stringify(job.permissions) !== JSON.stringify({ contents: "read" })) {
+      problems.push(`${name}: permissions must be exactly contents: read`);
+    }
+    if (rules(agent)?.authorGate && !/author_association/.test(job.if ?? "")) {
+      problems.push(`${name}: must only run for issues from owners, members and collaborators`);
+    }
+    if (rules(agent) && rules(agent).wrapper !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
+  }
+  return problems;
+};
+
+const read = (file: string) => fs.readFileSync(path.join(WORKFLOWS, file), "utf8");
+
+describe("the repo's workflows", () => {
+  const files = fs.readdirSync(WORKFLOWS).filter((file) => file.endsWith(".yaml"));
+  const called = files.filter((file) => isCalled(parse(read(file)) as Workflow));
+
+  it("has exactly the expected called workflows", () => {
+    assert.deepEqual(called.sort(), Object.keys(EXPECTED).map((agent) => `${agent}.yaml`).sort());
+  });
+
+  for (const [agent, { wrapper }] of Object.entries(EXPECTED)) {
+    it(`${agent}.yaml keeps the invariants`, () => {
+      assert.deepEqual(checkCalledWorkflow(agent, read(`${agent}.yaml`)), []);
+    });
+    if (wrapper) {
+      it(`${wrapper} keeps the wrapper rules`, () => {
+        assert.deepEqual(checkWrapper(wrapper, read(wrapper)), []);
+      });
+    }
+  }
+});
+
+// ---------- each rule fires on a workflow that breaks it ----------
+
+const VALID = `
+name: Fixture
+on:
+  workflow_call:
+    inputs:
+      app-client-id: { type: string, required: true }
+    secrets:
+      AGENT_APP_PRIVATE_KEY: { required: true }
+      CLAUDE_CODE_OAUTH_TOKEN: { required: true }
+permissions: {}
+jobs:
+  prepare:
+    if: github.event.pull_request.head.repo.full_name == github.repository || github.event.action == 'labeled'
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
+      - name: Mint
+        uses: actions/create-github-app-token@v3
+        with: { client-id: "\${{ inputs.app-client-id }}", private-key: "\${{ secrets.AGENT_APP_PRIVATE_KEY }}" }
+      - name: Resolve
+        run: agent-tsx agents/shared/resolve-config.ts
+  agent:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Check out
+        uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Project setup
+        env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
+        run: bash -c "$SETUP"
+      - name: Remove repo-supplied agent settings
+        run: rm -rf .sandcastle/.env .claude
+      - name: Run
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}" }
+        run: agent-tsx agents/fixture/fixture.ts
+  publish:
+    needs: [prepare, agent]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
+      - name: Finish
+        run: /opt/agent-tools/finish-run.sh
+`;
+
+const WRAPPER = `
+name: Fixture Agent
+on: { issues: { types: [labeled] } }
+permissions: {}
+jobs:
+  fixture:
+    if: github.event.label.name == 'agent:fixture' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+    concurrency: { group: fixture, cancel-in-progress: false }
+    permissions: { contents: read }
+    uses: ./.github/workflows/fixture.yaml
+    with: { app-client-id: "\${{ vars.AGENT_APP_CLIENT_ID }}" }
+    secrets:
+      AGENT_APP_PRIVATE_KEY: "\${{ secrets.AGENT_APP_PRIVATE_KEY }}"
+      CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"
+`;
+
+const broken = (from: string, to: string, base = VALID): string => {
+  assert.ok(base.includes(from), `fixture does not contain: ${from}`);
+  return base.replace(from, to);
+};
+
+describe("checkCalledWorkflow", () => {
+  const fires = (text: string, pattern: RegExp) =>
+    assert.match(checkCalledWorkflow("fixture", text).join("\n"), pattern);
+
+  it("passes the valid fixture", () => assert.deepEqual(checkCalledWorkflow("fixture", VALID), []));
+
+  it("flags github.sha", () => fires(broken("ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Mint", "ref: \"${{ github.sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Mint"), /github\.sha/));
+  it("flags github.workflow_sha", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: echo ${{ github.workflow_sha }}"), /github\.workflow_sha/));
+  it("flags vars.", () => fires(broken("${{ inputs.app-client-id }}", "${{ vars.AGENT_APP_CLIENT_ID }}"), /vars\./));
+  it("flags npx", () => fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "run: npx tsx agents/shared/resolve-config.ts"), /npx/));
+  it("flags a project npm install", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: npm install"), /project npm install/));
+  it("allows a global npm install", () => assert.deepEqual(checkCalledWorkflow("fixture", VALID), []));
+  it("flags an agent script run without agent-tsx", () =>
+    fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "run: tsx agents/shared/resolve-config.ts"), /without agent-tsx/));
+  it("flags another trigger", () => fires(broken("on:\n  workflow_call:", "on:\n  push:\n  workflow_call:"), /only trigger/));
+  it("flags concurrency", () => fires(broken("permissions: {}\njobs:", "permissions: {}\nconcurrency: x\njobs:"), /concurrency/));
+  it("flags a missing job", () => fires(broken("  publish:\n    needs: [prepare, agent]", "  other:\n    needs: [prepare, agent]"), /no publish job/));
+  it("flags publish without always()", () => fires(broken("if: always()", "if: success()"), /always\(\)/));
+  it("flags publish that doesn't need agent", () => fires(broken("needs: [prepare, agent]", "needs: [prepare]"), /must need prepare and agent/));
+  it("flags a write permission", () => fires(broken("permissions: { contents: read }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Finish", "permissions: { contents: write }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Finish"), /contents: write is not allowed/));
+  it("flags persisted checkout credentials", () => fires(broken("with: { persist-credentials: false }", "with: { ref: main }"), /persist-credentials/));
+  it("flags agent code from the caller's ref", () =>
+    fires(broken("ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Install", "ref: main, path: .agent-central, persist-credentials: false }\n      - name: Install"), /job\.workflow_sha/));
+  it("flags an App token in the agent job", () =>
+    fires(broken("      - name: Install Claude Code\n", "      - name: Mint\n        uses: actions/create-github-app-token@v3\n      - name: Install Claude Code\n"), /agent: must hold no GitHub token/));
+  it("flags a GitHub token in the agent job", () =>
+    fires(broken("env: { CLAUDE_CODE_OAUTH_TOKEN:", "env: { GH_TOKEN: x, CLAUDE_CODE_OAUTH_TOKEN:"), /agent: must hold no GitHub token/));
+  it("flags another secret in the agent job", () =>
+    fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
+  it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
+  it("flags Claude Code installed after setup", () =>
+    fires(broken("run: npm install -g @anthropic-ai/claude-code", "run: echo").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code"), /Claude Code before the setup/));
+  it("flags the setup command in prepare", () =>
+    fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "env: { SETUP: \"${{ steps.config.outputs.setup }}\" }\n        run: bash -c \"$SETUP\""), /prepare: must not run the consumer setup/));
+  it("flags consumer code in publish", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: ./scripts/post.sh"), /publish: step "Finish" runs code from the consumer/));
+  it("flags a missing fork gate", () => fires(broken(" || github.event.action == 'labeled'", ""), /refuse fork PRs/));
+});
+
+describe("checkWrapper", () => {
+  const fires = (text: string, pattern: RegExp) =>
+    assert.match(checkWrapper("agent-fixture.yaml", text).join("\n"), pattern);
+
+  it("passes the valid fixture", () => assert.deepEqual(checkWrapper("agent-fixture.yaml", WRAPPER), []));
+  it("flags secrets: inherit", () =>
+    fires(broken("secrets:\n      AGENT_APP_PRIVATE_KEY: \"${{ secrets.AGENT_APP_PRIVATE_KEY }}\"\n      CLAUDE_CODE_OAUTH_TOKEN: \"${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\"", "secrets: inherit", WRAPPER), /not inherit/));
+  it("flags a missing client id", () => fires(broken("with: { app-client-id: \"${{ vars.AGENT_APP_CLIENT_ID }}\" }", "with: {}", WRAPPER), /app-client-id/));
+  it("flags missing concurrency", () => fires(broken("    concurrency: { group: fixture, cancel-in-progress: false }\n", "", WRAPPER), /concurrency/));
+  it("flags extra permissions", () => fires(broken("permissions: { contents: read }", "permissions: { contents: write }", WRAPPER), /contents: read/));
+  it("flags a missing author gate", () =>
+    fires(broken(" && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.issue.author_association)", "", WRAPPER), /owners, members and collaborators/));
+});
