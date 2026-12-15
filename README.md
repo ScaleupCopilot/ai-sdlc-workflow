@@ -24,6 +24,19 @@ npm test            # every agents/**/*.test.ts, then every agent-tools/test-*.s
 
 CI runs the type-check, both test suites and actionlint on every push to `main`, on every `v*` tag, and on every pull request. Runs on `main` and on tags are never cancelled, so every commit a consumer pins has a finished run.
 
+### Agent-tools tests
+
+`agent-tools/test-*.sh` cover all seven production scripts against stub `gh` binaries and real git repos — no network. `npm run test:agent-tools` runs them all; each is also runnable on its own with `bash agent-tools/<name>.sh` (needs bash and `jq` 1.6+).
+
+| Test script | Covers | Fixtures |
+|---|---|---|
+| `test-agent-tools.sh` | `gh-retry.sh`, `agent-status.sh` | stub `gh` binaries |
+| `test-handoff.sh` | `handoff.sh`, `push-bundle.sh` | real git repos + a local bare `origin` |
+| `test-install-central.sh` | `install-central.sh` | a fake central checkout + a stub `npm` |
+| `test-publish-tools.sh` | `finish-run.sh`, `post-thread-replies.sh` | a stub `gh` |
+
+What each production script does is documented in `docs/SETUP.md` ("Shared tools and retries").
+
 ## Versions
 
 Consumers call the workflows at `@v1`, which moves to each `v1.x.y` release, or at a commit SHA with a version comment that Dependabot can bump. See `docs/RELEASING.md`.
