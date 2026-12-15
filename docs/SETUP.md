@@ -332,7 +332,9 @@ map update or fails.
   second comment. A failed status update only logs a warning; it never fails
   the run.
 - `handoff.sh` packs and checks the files that pass between jobs.
-  `push-bundle.sh` checks and pushes the agent's commits.
+  `push-bundle.sh` checks and pushes the agent's commits. It refuses any
+  commit that changes a file under `.github/`, since the App token can write
+  workflows; update-branch may only bring in the base branch's own versions.
   `post-thread-replies.sh` posts review-thread replies. `finish-run.sh` works
   out how the run ended and updates the status comment and labels. A run that
   fails before its status comment exists still gets a comment with the run link.

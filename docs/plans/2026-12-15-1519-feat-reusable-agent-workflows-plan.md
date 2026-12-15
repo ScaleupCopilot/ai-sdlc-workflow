@@ -226,7 +226,7 @@ Dependencies:
   - `agents/shared/publish-checks.ts`, `agents/shared/publish-checks.test.ts` (create)
 - **Approach:**
   1. `collect-agent-output.sh` writes a git bundle of commits past the expected base (the PR head, or the default branch for a new issue branch), and copies `OUTPUT_DIR` files and `usage.json` into the upload directory.
-  2. `push-bundle.sh` fetches the bundle into a scratch ref with hooks and fsmonitor off. It requires the result to descend from the expected head and, when given a path fence, that every changed path is inside it. Then it pushes in lease mode (PR agents) or force mode (implement's new branch), keeping today's rejected-push classification and `failure_reason.txt`.
+  2. `push-bundle.sh` fetches the bundle into a scratch ref with hooks and fsmonitor off. It requires the result to descend from the expected head and, when given a path fence, that every changed path is inside it. For every agent it refuses changes under `.github/`, except that update-branch (given `BASE_SHA`, the base tip publish fetched) may change those paths only to match the base branch. Then it pushes in lease mode (PR agents) or force mode (implement's new branch), keeping today's rejected-push classification and `failure_reason.txt`.
   3. `publish-checks.ts` validates each payload file before publish scripts use it. It checks the existing output schemas, allowed review events, and size limits. It reuses the agents' existing zod schemas where they exist.
 - **Patterns to follow:** the review push block (reference `agent-review.yaml` lines 150–168), `agents/shared/feature-map-fence.ts`, and the schemas in `agents/shared/review-output.ts`.
 - **Test scenarios:**

@@ -19,15 +19,26 @@ check() { # check <name> <actual> <expected>
 }
 count() { awk -v pat="$1" 'index($0, pat) {n++} END {print n+0}' "$2" 2>/dev/null || echo 0; }
 
-# Stub gh: logs every call. GraphQL lookups of comment ids: "gone" resolves to null.
+# Stub gh: logs every call. GraphQL comment lookups: "gone" is null, "other" is on PR 9,
+# "failpost" gets REST id 666 whose reply POST fails. Thread lookups: "t_other" is on PR 9,
+# "t_nocomment" holds only comment "zzz"; any other thread is on o/r#5 and holds c1, c2, c3, failpost.
 mkdir -p "$work/bin"
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/gh.log"
+comment() { printf '{"data":{"node":{"databaseId":%s,"pullRequest":{"number":%s,"repository":{"nameWithOwner":"O/R"}}}}}\n' "$1" "$2"; }
+thread() { printf '{"data":{"node":{"pullRequest":{"number":%s,"repository":{"nameWithOwner":"o/r"}},"comments":{"nodes":[{"id":"%s"}]}}}}\n' "$1" "$2"; }
 case " $* " in
-  *"databaseId"*"id=gone"*) echo null ;;
-  *"databaseId"*) echo 101 ;;
+  *"comments/666/replies"*) exit 1 ;;
   *"resolveReviewThread"*"id=badthread"*) exit 1 ;;
+  *"PullRequestReviewThread"*"id=t_other"*) thread 9 c1 ;;
+  *"PullRequestReviewThread"*"id=t_nocomment"*) thread 5 zzz ;;
+  *"PullRequestReviewThread"*)
+    printf '{"data":{"node":{"pullRequest":{"number":5,"repository":{"nameWithOwner":"o/r"}},"comments":{"nodes":[{"id":"c1"},{"id":"c2"},{"id":"c3"},{"id":"failpost"}]}}}}\n' ;;
+  *"databaseId"*"id=gone"*) echo '{"data":{"node":null}}' ;;
+  *"databaseId"*"id=other"*) comment 102 9 ;;
+  *"databaseId"*"id=failpost"*) comment 666 5 ;;
+  *"databaseId"*) comment 101 5 ;;
 esac
 exit 0
 EOF
@@ -121,11 +132,30 @@ check "threads are not resolved unless asked" "$(count 'resolveReviewThread' "$w
 
 replies '[{"commentId":"c1","body":"a","resolved":false,"threadId":"t1"},{"commentId":"c2","body":"b","resolved":true,"threadId":"t2"}]' true
 check "resolve mode resolves only threads marked resolved" \
-  "$(count 'resolveReviewThread' "$work/gh.log")/$(count 'id=t2' "$work/gh.log")" "1/1"
+  "$(count 'resolveReviewThread' "$work/gh.log")/$(count 'isResolved } } } -f id=t2' "$work/gh.log")" "1/1"
 
 replies '[{"commentId":"c1","body":"a","resolved":true,"threadId":"badthread"},{"commentId":"c2","body":"b"}]' true
 check "a thread that can't be resolved is a warning, not a failure" \
   "$rc/$(count 'replies' "$work/gh.log")" "0/2"
+
+replies '[{"commentId":"c1","body":"a"},{"commentId":"failpost","body":"b"},{"commentId":"c3","body":"c"}]'
+check "a failed reply is a warning and the next reply is still posted" \
+  "$rc/$(count 'Could not post reply to failpost' "$work/out")/$(count 'comments/101/replies' "$work/gh.log")" "0/1/2"
+
+replies '[{"commentId":"other","body":"a","resolved":true,"threadId":"t1"},{"commentId":"c1","body":"b"}]' true
+check "a comment on another PR is not replied to" \
+  "$(count 'comments/102/replies' "$work/gh.log")/$(count 'comments/101/replies' "$work/gh.log")/$(count 'resolveReviewThread' "$work/gh.log")" "0/1/0"
+
+replies '[{"commentId":"c1","body":"a","resolved":true,"threadId":"t_other"}]' true
+check "a thread on another PR is not resolved" \
+  "$rc/$(count 'comments/101/replies' "$work/gh.log")/$(count 'resolveReviewThread' "$work/gh.log")/$(count 'not a thread of' "$work/out")" "0/1/0/1"
+
+replies '[{"commentId":"c1","body":"a","resolved":true,"threadId":"t_nocomment"}]' true
+check "a thread without the replied-to comment is not resolved" \
+  "$rc/$(count 'resolveReviewThread' "$work/gh.log")/$(count 'not a thread of' "$work/out")" "0/0/1"
+
+replies '[{"commentId":"@/etc/passwd","body":"a","resolved":true,"threadId":"@/etc/hosts"}]' true
+check "ids are passed with -f, never -F" "$(count ' -F ' "$work/gh.log")" "0"
 
 echo "publish-tools tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

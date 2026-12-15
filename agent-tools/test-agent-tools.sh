@@ -160,5 +160,15 @@ check "a fresh runner keeps the earlier bullets and block" \
   "$(awk '/^- Picked up\./ {a=NR} /^- Prepared\./ {b=NR} /^- Published\./ {c=NR} /✅ AC1/ {d=1} END {print (a < b) (b < c) d}' "$work/last-body.md")" "111"
 check "a fresh runner keeps a single copy of each bullet" "$(awk '/^- Picked up\./' "$work/last-body.md" | wc -l | tr -d ' ')" "1"
 
+# A block file without a trailing newline still round-trips through a fresh runner.
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
+printf -- '- ⏳ AC9 NoNewline' >"$work/block.md"
+status ok running "Picked up."
+BLOCK="$work/block.md" status ok running "Prepared."
+rm -rf "$work/rt"
+status ok failed "Broke."
+check "a block without a trailing newline is recovered intact by a fresh runner" \
+  "$(awk '/^<!-- block -->$/ {s=1; next} /^<!-- \/block -->$/ {s=0} s' "$work/last-body.md")" "- ⏳ AC9 NoNewline"
+
 echo "agent-tools tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

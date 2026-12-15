@@ -102,10 +102,10 @@ body="$dir/body.md"
 {
   printf '**🤖 %s — %s**\n\n' "${GITHUB_WORKFLOW:-\`$label\`}" "$heading"
   if [ -s "$dir/block.md" ]; then
-    printf '<!-- block -->\n'; cat "$dir/block.md"; printf '<!-- /block -->\n\n'
+    printf '<!-- block -->\n'; cat "$dir/block.md"; [ -z "$(tail -c1 "$dir/block.md")" ] || echo; printf '<!-- /block -->\n\n'
   fi
   if [ -s "$dir/log.md" ]; then
-    printf '<!-- log -->\n'; cat "$dir/log.md"; printf '<!-- /log -->\n\n'
+    printf '<!-- log -->\n'; cat "$dir/log.md"; [ -z "$(tail -c1 "$dir/log.md")" ] || echo; printf '<!-- /log -->\n\n'
   fi
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
   printf '\n<!-- start -->\n%s\n<!-- /start -->\n%s\n' "$(cat "$dir/start")" "$marker"

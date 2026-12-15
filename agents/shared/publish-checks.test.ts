@@ -50,6 +50,15 @@ describe("checkOutputs", () => {
     assert.match(checkOutputs("review", dir).join("\n"), /comments\[0\]\.line/);
   });
 
+  it("rejects reply ids that are not plain node ids", () => {
+    for (const commentId of ["@/etc/passwd", "a/b"]) {
+      const dir = outputs({ "replies.json": JSON.stringify([{ commentId, body: "x" }]) });
+      assert.match(checkOutputs("review", dir).join("\n"), /commentId is not a valid node id/);
+    }
+    const dir = outputs({ "replies.json": JSON.stringify([{ commentId: "C_1", body: "x", threadId: "@/etc/passwd" }]) });
+    assert.match(checkOutputs("review", dir).join("\n"), /threadId is not a valid node id/);
+  });
+
   it("rejects JSON that does not parse", () => {
     const dir = outputs({ "replies.json": "{ nope" });
     assert.match(checkOutputs("review", dir).join("\n"), /replies\.json is not valid JSON/);

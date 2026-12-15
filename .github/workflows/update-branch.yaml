@@ -363,7 +363,7 @@ jobs:
       # Untrusted: the agent job ran consumer code.
       - name: Download the agent output
         if: needs.agent.result == 'success' || needs.agent.result == 'failure'
-        continue-on-error: true
+        continue-on-error: ${{ needs.agent.result != 'success' }}
         uses: actions/download-artifact@v8
         with:
           name: agent-output
@@ -398,7 +398,7 @@ jobs:
           persist-credentials: false
 
       # Lease against the PR head the run started from: fails if anything pushed to the branch
-      # during the run.
+      # during the run. BASE_SHA lets the merge carry the base branch's own .github/ files.
       - name: Push branch
         id: push
         if: steps.decide.outputs.push == 'true'
@@ -414,6 +414,14 @@ jobs:
             echo "The agent reported commits, but its git bundle is missing or over 5 MB." > "$FAILURE_FILE"
             exit 1
           fi
+          # The base tip as this job fetched it (fetch-depth: 0 brings every branch), never a value
+          # from the agent's output. push-bundle lets the merge change .github/ only to match it; if
+          # the base moved its workflows since the agent merged, the push is refused.
+          if ! BASE_SHA=$(git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}^{commit}"); then
+            echo "The publish checkout has no origin/${BASE_REF} to check the merge against." > "$FAILURE_FILE"
+            exit 1
+          fi
+          export BASE_SHA
           /opt/agent-tools/push-bundle.sh "$OUTPUT_DIR/agent.bundle"
 
       - name: Post PR comment

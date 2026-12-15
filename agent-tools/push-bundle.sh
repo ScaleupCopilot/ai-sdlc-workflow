@@ -12,6 +12,10 @@
 #   PUSH_MODE       lease (an existing PR branch: only if it is still at EXPECTED_HEAD) or
 #                   replace (the agent's own issue branch, which a re-run overwrites)
 #   FENCE           optional; "feature-map" only allows plain files under docs/feature-map/
+#   BASE_SHA        optional; the base branch commit an update-branch run merged in, read by the
+#                   publish job itself (never from the agent's output). Without it the agent may
+#                   not change anything under .github/; with it, each .github/ path the agent
+#                   changed must end up exactly as it is in BASE_SHA.
 #   RUN_NAME        e.g. "review", for "Branch advanced during review run."
 #   FAILURE_FILE    where to write the reason when the push is refused
 #   GITHUB_OUTPUT   receives pushed=true|false, commits=<n>, head_sha=<sha>
@@ -58,6 +62,24 @@ case "${FENCE:-}" in
   *) refuse "Unknown fence ${FENCE}." 2 ;;
 esac
 
+# The App token can write workflows, so a planted workflow or local action would run with the
+# repo's secrets. No agent may change .github/, except that update-branch may bring in the base
+# branch's own versions of those files.
+github_paths=()
+while IFS= read -r -d '' path; do github_paths+=("$path"); done \
+  < <(safe_git diff -z --name-only --no-renames "$expected" "$result" -- .github/)
+if [ "${#github_paths[@]}" -gt 0 ]; then
+  listed=$(printf '%s, ' "${github_paths[@]}")
+  listed="${listed%, }"
+  if [ -z "${BASE_SHA:-}" ]; then
+    refuse "The agent changed files under .github/, which agents may not push: ${listed}."
+  fi
+  safe_git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null \
+    || refuse "The publish checkout does not have the base commit ${BASE_SHA:0:12}."
+  safe_git --literal-pathspecs diff --quiet "$BASE_SHA" "$result" -- "${github_paths[@]}" \
+    || refuse "The agent changed files under .github/ that differ from the base branch (${BASE_SHA:0:12}): ${listed}."
+fi
+
 case "$mode" in
   lease) lease="--force-with-lease=refs/heads/${branch}:${expected}" ;;
   replace) lease="--force" ;;
@@ -71,10 +93,17 @@ safe_git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
 status=$?
 if [ "$status" -ne 0 ]; then
   cat "$err" >&2
-  if awk 'tolower($0) ~ /non-fast-forward|rejected|fetch first|stale info/ {f=1} END {exit !f}' "$err"; then
+  if awk 'tolower($0) ~ /non-fast-forward|fetch first|stale info/ {f=1} END {exit !f}' "$err"; then
     refuse "Branch advanced during ${RUN_NAME:-agent} run."
   fi
-  exit "$status"
+  # Anything else (a protected branch, a declined hook, a missing permission): say what git said.
+  detail=$(awk '
+    { sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") }
+    /^! \[remote rejected\]/ && !r { r = $0 }
+    /^error:/ && !e { e = $0 }
+    /^remote:/ && !m { m = $0 }
+    END { print (r != "" ? r : (e != "" ? e : m)) }' "$err" | cut -c1-300)
+  refuse "The push to ${branch} failed: ${detail:-git push exited with status ${status}}" "$status"
 fi
 printf 'pushed=true\ncommits=%s\nhead_sha=%s\n' "$commits" "$result" >>"$out"
 echo "Pushed $commits commit(s) to $branch."

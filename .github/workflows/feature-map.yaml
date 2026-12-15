@@ -383,7 +383,7 @@ jobs:
       # Untrusted: the agent job ran PR code.
       - name: Download the agent output
         if: needs.agent.result == 'success' || needs.agent.result == 'failure'
-        continue-on-error: true
+        continue-on-error: ${{ needs.agent.result != 'success' }}
         uses: actions/download-artifact@v8
         with:
           name: agent-output

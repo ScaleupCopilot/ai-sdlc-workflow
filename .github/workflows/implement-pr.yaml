@@ -369,7 +369,7 @@ jobs:
       # Untrusted: the agent job ran consumer code.
       - name: Download the agent output
         if: needs.agent.result == 'success' || needs.agent.result == 'failure'
-        continue-on-error: true
+        continue-on-error: ${{ needs.agent.result != 'success' }}
         uses: actions/download-artifact@v8
         with:
           name: agent-output
@@ -456,7 +456,8 @@ jobs:
               -f path="$path" \
               -F line="$line" \
               -f side="RIGHT" \
-              -f body="$body"
+              -f body="$body" \
+              || { echo "::warning::Could not post the inline comment on ${path}:${line}; posting the rest."; continue; }
           done
 
       - name: Post top-level comments

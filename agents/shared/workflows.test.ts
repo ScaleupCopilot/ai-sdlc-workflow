@@ -12,22 +12,31 @@ import { parse } from "yaml";
 
 const WORKFLOWS = path.join(import.meta.dirname, "../../.github/workflows");
 
-/** Each called workflow, and the dogfood wrapper that calls it (null when there is none). */
-const EXPECTED: Record<string, { wrapper: string | null; forkGate?: boolean; authorGate?: boolean }> = {
+/**
+ * Each called workflow, and the dogfood wrapper that calls it (null when there is none).
+ * `fence` is the FENCE its push-bundle step must set; `baseSha` means that step must set BASE_SHA.
+ */
+const EXPECTED: Record<string, {
+  wrapper: string | null;
+  forkGate?: boolean;
+  authorGate?: boolean;
+  fence?: string;
+  baseSha?: boolean;
+}> = {
   explore: { wrapper: "agent-explore.yaml" },
   review: { wrapper: "agent-review.yaml" },
   verify: { wrapper: "agent-verify.yaml", forkGate: true },
   "implement-pr": { wrapper: "agent-implement-pr.yaml" },
-  "update-branch": { wrapper: "agent-update-branch.yaml" },
+  "update-branch": { wrapper: "agent-update-branch.yaml", baseSha: true },
   implement: { wrapper: "agent-implement.yaml" },
   "bug-fix": { wrapper: "agent-bug-fix.yaml" },
   triage: { wrapper: "agent-triage.yaml", authorGate: true },
-  "feature-map": { wrapper: null, forkGate: true },
+  "feature-map": { wrapper: null, forkGate: true, fence: "feature-map" },
 };
 
 /** The fixture agent the rule tests below use; never a real workflow. */
 const FIXTURES: typeof EXPECTED = {
-  fixture: { wrapper: "agent-fixture.yaml", forkGate: true, authorGate: true },
+  fixture: { wrapper: "agent-fixture.yaml", forkGate: true, authorGate: true, fence: "feature-map", baseSha: true },
 };
 const rules = (agent: string) => EXPECTED[agent] ?? FIXTURES[agent];
 
@@ -39,7 +48,15 @@ const ALLOWED_AGENT_SECRETS = new Set(["CLAUDE_CODE_OAUTH_TOKEN"]);
 const CENTRAL_REPOSITORY = "${{ job.workflow_repository }}";
 const CENTRAL_REF = "${{ job.workflow_sha }}";
 
-type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, unknown> };
+type Step = {
+  name?: string;
+  uses?: string;
+  run?: string;
+  if?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, unknown>;
+  "continue-on-error"?: unknown;
+};
 type Job = {
   if?: string;
   env?: Record<string, unknown>;
@@ -58,6 +75,37 @@ const asList = (value: string | string[] | undefined): string[] =>
 
 const isCalled = (doc: Workflow): boolean =>
   typeof doc.on === "object" && doc.on !== null && Object.keys(doc.on).join() === "workflow_call";
+
+/** The agent output may only be lost when the agent itself did not succeed. */
+const AGENT_DOWNLOAD_CONTINUE = "${{ needs.agent.result != 'success' }}";
+
+/** The publish job must check the untrusted agent output before it pushes anything. */
+const checkPublishSteps = (agent: string, steps: Step[]): string[] => {
+  const problems: string[] = [];
+  const verifyIndex = steps.findIndex((step) => step.run?.includes("handoff.sh verify"));
+  const checkIndex = steps.findIndex((step) => step.run?.includes(`publish-checks.ts outputs ${agent}`));
+  if (verifyIndex < 0) problems.push("publish: no step runs handoff.sh verify on the prepare files");
+  if (checkIndex < 0) problems.push(`publish: no step runs publish-checks.ts outputs ${agent}`);
+  else if (verifyIndex >= 0 && checkIndex < verifyIndex) {
+    problems.push(`publish: publish-checks.ts outputs ${agent} must run after handoff.sh verify`);
+  }
+  steps.forEach((step, index) => {
+    if (step.uses?.startsWith("actions/download-artifact@") && step.with?.name === "agent-output" &&
+        step["continue-on-error"] !== undefined && step["continue-on-error"] !== AGENT_DOWNLOAD_CONTINUE) {
+      problems.push(`publish: "${step.name}" may only continue on error when the agent did not succeed`);
+    }
+    if (!step.run?.includes("push-bundle.sh")) return;
+    if (index < verifyIndex || index < checkIndex || verifyIndex < 0 || checkIndex < 0) {
+      problems.push(`publish: "${step.name}" runs push-bundle.sh before the agent output is verified and checked`);
+    }
+    const fence = rules(agent)?.fence;
+    if (fence && step.env?.FENCE !== fence) problems.push(`publish: "${step.name}" must set FENCE: ${fence}`);
+    if (rules(agent)?.baseSha && !/\bBASE_SHA\b/.test(JSON.stringify({ env: step.env, run: step.run }))) {
+      problems.push(`publish: "${step.name}" must set BASE_SHA`);
+    }
+  });
+  return problems;
+};
 
 /** Problems with one called workflow. `text` is the raw file, for checks that look at every string. */
 export const checkCalledWorkflow = (agent: string, text: string): string[] => {
@@ -96,6 +144,7 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     const needs = asList(publish.needs);
     if (!needs.includes("prepare") || !needs.includes("agent")) problems.push("publish must need prepare and agent");
     if (!publish.if?.includes("always()")) problems.push("publish must run if: always()");
+    problems.push(...checkPublishSteps(agent, publish.steps ?? []));
   }
 
   for (const [name, job] of Object.entries(jobs)) {
@@ -270,6 +319,19 @@ jobs:
       - name: Check out the agent code
         uses: actions/checkout@v7
         with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
+      - name: Verify
+        run: /opt/agent-tools/handoff.sh verify "$RUNNER_TEMP/prepare" "$DIGEST"
+      - name: Download the agent output
+        continue-on-error: \${{ needs.agent.result != 'success' }}
+        uses: actions/download-artifact@v8
+        with: { name: agent-output, path: "\${{ runner.temp }}/agent" }
+      - name: Check the agent output
+        run: agent-tsx agents/shared/publish-checks.ts outputs fixture
+      - name: Push branch
+        env: { FENCE: feature-map }
+        run: |
+          BASE_SHA=$(git rev-parse --verify refs/remotes/origin/main)
+          /opt/agent-tools/push-bundle.sh "$OUTPUT_DIR/agent.bundle"
       - name: Finish
         run: /opt/agent-tools/finish-run.sh
 `;
@@ -313,7 +375,7 @@ describe("checkCalledWorkflow", () => {
   it("flags a missing job", () => fires(broken("  publish:\n    needs: [prepare, agent]", "  other:\n    needs: [prepare, agent]"), /no publish job/));
   it("flags publish without always()", () => fires(broken("if: always()", "if: success()"), /always\(\)/));
   it("flags publish that doesn't need agent", () => fires(broken("needs: [prepare, agent]", "needs: [prepare]"), /must need prepare and agent/));
-  it("flags a write permission", () => fires(broken("permissions: { contents: read }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Finish", "permissions: { contents: write }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Finish"), /contents: write is not allowed/));
+  it("flags a write permission", () => fires(broken("permissions: { contents: read }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Verify", "permissions: { contents: write }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Verify"), /contents: write is not allowed/));
   it("flags persisted checkout credentials", () => fires(broken("with: { persist-credentials: false }", "with: { ref: main }"), /persist-credentials/));
   it("flags agent code from the caller's ref", () =>
     fires(broken("ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Install", "ref: main, path: .agent-central, persist-credentials: false }\n      - name: Install"), /job\.workflow_sha/));
@@ -332,6 +394,23 @@ describe("checkCalledWorkflow", () => {
   it("flags the runner context in job env", () =>
     fires(broken("    needs: prepare\n    runs-on: ubuntu-latest", "    needs: prepare\n    runs-on: ubuntu-latest\n    env: { OUTPUT_DIR: \"${{ runner.temp }}/out\" }"), /runner context/));
   it("flags a missing fork gate", () => fires(broken(" || github.event.action == 'labeled'", ""), /refuse fork PRs/));
+  it("flags a publish job that doesn't verify the prepare files", () =>
+    fires(broken("run: /opt/agent-tools/handoff.sh verify", "run: echo"), /no step runs handoff\.sh verify/));
+  it("flags a publish job that doesn't check the agent output", () =>
+    fires(broken("publish-checks.ts outputs fixture", "publish-checks.ts outputs other"), /no step runs publish-checks\.ts outputs fixture/));
+  it("flags the output check before verification", () =>
+    fires(broken("      - name: Verify\n        run: /opt/agent-tools/handoff.sh verify \"$RUNNER_TEMP/prepare\" \"$DIGEST\"\n", "")
+      .replace("      - name: Finish\n", "      - name: Verify\n        run: /opt/agent-tools/handoff.sh verify \"$RUNNER_TEMP/prepare\" \"$DIGEST\"\n      - name: Finish\n"),
+      /must run after handoff\.sh verify/));
+  it("flags a push before the agent output is checked", () =>
+    fires(broken("      - name: Check the agent output\n        run: agent-tsx agents/shared/publish-checks.ts outputs fixture\n", "")
+      .replace("      - name: Finish\n", "      - name: Check the agent output\n        run: agent-tsx agents/shared/publish-checks.ts outputs fixture\n      - name: Finish\n"),
+      /runs push-bundle\.sh before the agent output is verified and checked/));
+  it("flags a push without the fence", () => fires(broken("env: { FENCE: feature-map }", "env: {}"), /must set FENCE: feature-map/));
+  it("flags a push without BASE_SHA", () =>
+    fires(broken("BASE_SHA=$(git rev-parse --verify refs/remotes/origin/main)", "true"), /must set BASE_SHA/));
+  it("flags an agent output download that always continues on error", () =>
+    fires(broken("continue-on-error: ${{ needs.agent.result != 'success' }}", "continue-on-error: true"), /only continue on error when the agent did not succeed/));
 });
 
 describe("checkWrapper", () => {

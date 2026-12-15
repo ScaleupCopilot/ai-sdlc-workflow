@@ -54,6 +54,7 @@ set -euo pipefail
 script="\${1:?usage: agent-tsx agents/<agent>/<script>.ts [args...]}"
 shift
 case "\$script" in
+  /*|*..*) echo "agent-tsx: expected a path under agents/, got \$script" >&2; exit 2 ;;
   agents/*.ts) ;;
   *) echo "agent-tsx: expected a path under agents/, got \$script" >&2; exit 2 ;;
 esac

@@ -67,6 +67,8 @@ check "agent-tsx pins the installed tsconfig and script" "$out" \
   "tsx --tsconfig $work/opt/agent-code/tsconfig.json $work/opt/agent-code/agents/explore/explore.ts --flag"
 (cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" ./evil.ts >/dev/null 2>&1)
 check "agent-tsx refuses a path outside agents/" "$?" "2"
+(cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" agents/../evil.ts >/dev/null 2>&1)
+check "agent-tsx refuses a path that climbs out of agents/" "$?" "2"
 
 install "$(mktemp -d)"
 check "a second install into existing dirs is refused" "$rc" "1"

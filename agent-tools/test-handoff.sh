@@ -130,5 +130,72 @@ check "a fence violation is refused before pushing" \
 AGENT_TSX="$work/fence-pass" push "$work/up1/agent.bundle" lease feature-map
 check "a bundle inside the fence is pushed" "$rc" "0"
 
+# ---------- .github/ is off limits to the agent ----------
+# agent_bundle <name> <start sha> <commands...>: a fresh agent checkout at <start sha> that runs the
+# commands, then bundles what it committed after <start sha> into $work/<name>.bundle.
+agent_bundle() {
+  local name="$1" start="$2"
+  shift 2
+  git clone -q "$work/origin.git" "$work/$name"
+  git -C "$work/$name" checkout -q -B feature "$start"
+  "$@"
+  (cd "$work/$name" && git bundle create "$work/$name.bundle" HEAD "^$start" 2>/dev/null)
+}
+reset_feature() {
+  git -C "$work/origin.git" update-ref refs/heads/feature "$base"
+  git -C "$work/pub" fetch -q origin
+}
+
+reset_feature
+agent_bundle wf "$base" commit "$work/wf" .github/workflows/evil.yaml "on: push"
+push "$work/wf.bundle" lease
+check "a workflow edit is refused for every agent" \
+  "$rc/$(awk '/under .github\/.*evil.yaml/ {f=1} END {print f+0}' "$work/reason.txt")/$(git -C "$work/origin.git" rev-parse feature)" "1/1/$base"
+
+agent_bundle act "$base" commit "$work/act" .github/actions/x/action.yml "runs: {}"
+push "$work/act.bundle" replace
+check "a local action edit is refused too" "$rc/$(git -C "$work/origin.git" rev-parse feature)" "1/$base"
+
+agent_bundle plain "$base" commit "$work/plain" src/ok.ts "fine"
+push "$work/plain.bundle" lease
+check "a non-.github edit is pushed" "$rc/$(git -C "$work/origin.git" rev-parse feature)" "0/$(git -C "$work/plain" rev-parse HEAD)"
+
+# update-branch: main gains a workflow change, the agent merges main into the PR branch.
+reset_feature
+git -C "$work/seed" checkout -q main
+commit "$work/seed" .github/workflows/ci.yaml "on: pull_request"
+git -C "$work/seed" push -q "$work/origin.git" main:main
+main_sha=$(git -C "$work/seed" rev-parse main)
+git -C "$work/pub" fetch -q origin
+merge_main() { git -C "$1" fetch -q origin main && git -C "$1" merge -q --no-edit FETCH_HEAD; }
+
+agent_bundle ub "$base" merge_main "$work/ub"
+BASE_SHA="$main_sha" push "$work/ub.bundle" lease
+check "update-branch may carry the base branch's workflows" "$rc/$(git -C "$work/origin.git" rev-parse feature)" "0/$(git -C "$work/ub" rev-parse HEAD)"
+push "$work/ub.bundle" replace
+check "without BASE_SHA the same merge is refused" "$rc/$(awk '/under .github/ {f=1} END {print f+0}' "$work/reason.txt")" "1/1"
+
+reset_feature
+ub_extra() { merge_main "$work/ubx" && commit "$work/ubx" .github/workflows/ci.yaml "on: push"; }
+agent_bundle ubx "$base" ub_extra
+BASE_SHA="$main_sha" push "$work/ubx.bundle" lease
+check "update-branch with its own workflow edit is refused" \
+  "$rc/$(awk '/differ from the base branch/ {f=1} END {print f+0}' "$work/reason.txt")/$(git -C "$work/origin.git" rev-parse feature)" "1/1/$base"
+
+ub_new() { merge_main "$work/ubn" && commit "$work/ubn" .github/workflows/new.yaml "on: push"; }
+agent_bundle ubn "$base" ub_new
+BASE_SHA="$main_sha" push "$work/ubn.bundle" lease
+check "update-branch adding a workflow the base lacks is refused" "$rc/$(git -C "$work/origin.git" rev-parse feature)" "1/$base"
+
+# ---------- a push the remote declines is not "branch advanced" ----------
+reset_feature
+printf '#!/bin/sh\necho "protected branch" >&2\nexit 1\n' >"$work/origin.git/hooks/pre-receive"
+chmod +x "$work/origin.git/hooks/pre-receive"
+push "$work/plain.bundle" lease
+check "a declined push reports git's reason, not a moved branch" \
+  "$([ "$rc" -ne 0 ] && echo failed)/$(cat "$work/reason.txt")" \
+  "failed/The push to feature failed: ! [remote rejected] $(git -C "$work/plain" rev-parse HEAD) -> feature (pre-receive hook declined)"
+rm -f "$work/origin.git/hooks/pre-receive"
+
 echo "handoff tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

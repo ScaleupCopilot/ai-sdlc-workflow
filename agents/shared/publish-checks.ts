@@ -67,7 +67,14 @@ const topicalLabel: Check = (value, label) => {
   return /^agent[:-]/i.test(value as string) ? [`${label} \`${value}\` is in the agent namespace`] : [];
 };
 
-const reply = object({ commentId: text, body: text, resolved: optional(bool), threadId: optional(text) });
+/** A GraphQL node id. Rejects '@file' values and anything path-like before the publish job uses it. */
+const nodeId: Check = (value, label) => {
+  const problems = text(value, label);
+  if (problems.length > 0) return problems;
+  return /^[A-Za-z0-9_=-]{1,200}$/.test(value as string) ? [] : [`${label} is not a valid node id`];
+};
+
+const reply = object({ commentId: nodeId, body: text, resolved: optional(bool), threadId: optional(nodeId) });
 const inlineComment = object({ path: text, line: positiveInt, body: text, side: optional(oneOf("RIGHT")) });
 
 type FileSpec = { kind: "json"; check: Check } | { kind: "text" } | { kind: "flag"; values: string[] };
