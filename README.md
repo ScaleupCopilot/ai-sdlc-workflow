@@ -26,7 +26,7 @@ CI runs the type-check, both test suites and actionlint on every push to `main`,
 
 ### Agent-tools tests
 
-`agent-tools/test-*.sh` cover all seven production scripts against stub `gh` binaries and real git repos — no network. `npm run test:agent-tools` runs them all; each is also runnable on its own with `bash agent-tools/<name>.sh` (needs bash and `jq` 1.6+).
+`agent-tools/test-*.sh` cover all seven production scripts against stub `gh` binaries and real git repos — no network. `npm run test:agent-tools` runs `agent-tools/run-tests.sh`, which runs them all and keeps going past a failing script so one failure does not hide the rest, then exits non-zero if any failed. Each is also runnable on its own with `bash agent-tools/<name>.sh` (needs bash and `jq` 1.6+).
 
 | Test script | Covers | Fixtures |
 |---|---|---|

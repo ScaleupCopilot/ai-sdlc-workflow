@@ -39,6 +39,7 @@ fake_checkout() { # fake_checkout <dir>
   echo 'echo status' >"$1/agent-tools/agent-status.sh"
   echo 'echo retry' >"$1/agent-tools/gh-retry.sh"
   echo 'echo test' >"$1/agent-tools/test-agent-tools.sh"
+  echo 'echo run' >"$1/agent-tools/run-tests.sh"
   echo 'console.log(1)' >"$1/agents/explore/explore.ts"
   echo '# skill' >"$1/skills/build-ticket/SKILL.md"
 }
@@ -55,6 +56,7 @@ check "install succeeds" "$rc" "0"
 check "tools, code and skills are installed" \
   "$( [ -f "$work/opt/agent-tools/agent-status.sh" ] && [ -f "$work/opt/agent-code/agents/explore/explore.ts" ] && [ -f "$work/opt/agent-code/skills/build-ticket/SKILL.md" ] && [ -x "$work/opt/agent-code/node_modules/.bin/tsx" ] && echo yes)" "yes"
 check "test scripts are not installed" "$( [ -e "$work/opt/agent-tools/test-agent-tools.sh" ] && echo present || echo absent)" "absent"
+check "the test runner is not installed" "$( [ -e "$work/opt/agent-tools/run-tests.sh" ] && echo present || echo absent)" "absent"
 check "installed files are read-only" "$( [ -w "$work/opt/agent-code/agents/explore/explore.ts" ] && echo writable || echo readonly)" "readonly"
 check "the checkout is removed" "$( [ -e "$work/src" ] && echo present || echo absent)" "absent"
 check "the gh shim wraps the real gh" "$(awk '/REAL_GH=\/usr\/bin\/gh/ {f=1} END {print f+0}' "$work/opt/agent-tools/bin/gh")" "1"
