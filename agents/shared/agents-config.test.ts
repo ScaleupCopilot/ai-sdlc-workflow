@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
   AGENTS_CONFIG_FILE,
+  CODING_STANDARDS_COPY,
   DEFAULT_MODEL,
   DEFAULT_PLUGINS,
   readAgentsConfig,
@@ -98,7 +99,7 @@ describe("readAgentsConfig", () => {
     assert.equal(readAgentsConfig(tempDir(), {}).baseBranch, "main");
   });
 
-  it("reads the resolved file the resolver wrote", () => {
+  it("reads the resolved file and places the standards copy in the same directory", () => {
     const dir = tempDir();
     const resolved = {
       setup: "make deps",
@@ -106,10 +107,29 @@ describe("readAgentsConfig", () => {
       plugins: [],
       brain: false,
       baseBranch: "develop",
-      codingStandardsFile: "/opt/agents-config/agents-coding-standards.md",
+      codingStandardsFile: CODING_STANDARDS_COPY,
     };
     fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify(resolved));
-    assert.deepEqual(readAgentsConfig(dir, { BASE_BRANCH: "ignored" }), resolved);
+    assert.deepEqual(readAgentsConfig(dir, { BASE_BRANCH: "ignored" }), {
+      ...resolved,
+      codingStandardsFile: path.join(dir, CODING_STANDARDS_COPY),
+    });
+  });
+
+  it("rejects a standards file name other than the resolver's copy", () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, AGENTS_CONFIG_FILE),
+      JSON.stringify({
+        setup: null,
+        model: DEFAULT_MODEL,
+        plugins: [],
+        brain: true,
+        baseBranch: "main",
+        codingStandardsFile: "../../etc/passwd",
+      }),
+    );
+    assert.throws(() => readAgentsConfig(dir, {}), /codingStandardsFile/);
   });
 
   it("rejects a resolved file with a wrong field type", () => {

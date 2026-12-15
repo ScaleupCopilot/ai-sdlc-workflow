@@ -39,7 +39,11 @@ export interface AgentsSettings {
 /** Everything the resolver writes: the settings plus facts about the repo. */
 export interface ResolvedAgentsConfig extends AgentsSettings {
   readonly baseBranch: string;
-  /** Absolute path of the coding-standards copy, or null when the repo has none. */
+  /**
+   * Absolute path of the coding-standards copy, or null when the repo has none. In the JSON file
+   * it is stored as CODING_STANDARDS_COPY and resolved against the directory the file is read
+   * from, because the workflow moves the resolver's output to a root-owned directory.
+   */
   readonly codingStandardsFile: string | null;
 }
 
@@ -57,7 +61,7 @@ export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string =>
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
-const checkResolved = (value: unknown): ResolvedAgentsConfig => {
+const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   const bad = (field: string) =>
     new Error(`${AGENTS_CONFIG_FILE}: \`${field}\` has the wrong type`);
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -71,7 +75,7 @@ const checkResolved = (value: unknown): ResolvedAgentsConfig => {
   }
   if (typeof record.brain !== "boolean") throw bad("brain");
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
-  if (record.codingStandardsFile !== null && !isNonEmptyString(record.codingStandardsFile)) {
+  if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
   }
   return {
@@ -80,7 +84,8 @@ const checkResolved = (value: unknown): ResolvedAgentsConfig => {
     plugins: [...record.plugins],
     brain: record.brain,
     baseBranch: record.baseBranch,
-    codingStandardsFile: record.codingStandardsFile,
+    codingStandardsFile:
+      record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),
   };
 };
 
@@ -108,7 +113,7 @@ export const readAgentsConfig = (
   } catch {
     throw new Error(`${AGENTS_CONFIG_FILE} is not valid JSON`);
   }
-  return checkResolved(parsed);
+  return checkResolved(parsed, dir);
 };
 
 let cached: ResolvedAgentsConfig | undefined;
