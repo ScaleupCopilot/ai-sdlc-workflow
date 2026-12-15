@@ -12,10 +12,12 @@
 #   STATUS_BLOCK        optional markdown file shown under the heading, above the bullets. It
 #                       replaces the previous block, so a step can redraw e.g. a checklist.
 #
-# State lives in $RUNNER_TEMP/agent-status (comment id, start time, message log). The agent step
-# can write there, so the stored comment id is only trusted after checking that it is this run's
-# status comment on this issue. A status update must never fail the run: GitHub errors become
-# warnings only.
+# State lives in $RUNNER_TEMP/agent-status (comment id, start time, message log). The stored
+# comment id is only trusted after checking that it is this run's status comment on this issue.
+# A run spans several jobs on separate runners, so a job that starts with no local state finds
+# the comment by its marker (run id plus trigger label) and recovers the start time, block and
+# bullets from the comment's hidden section markers. A status update must never fail the run:
+# GitHub errors become warnings only.
 set -uo pipefail
 
 state="${1:?usage: agent-status.sh <running|done|failed|refused> [message]}"
@@ -31,8 +33,32 @@ if [ -z "$repo" ]; then
   exit 0
 fi
 
-# Hidden marker that identifies this run's status comment (the same run can retry attempts).
-marker="<!-- agent-status:${GITHUB_RUN_ID:-local}:${GITHUB_JOB:-job} -->"
+# Hidden marker that identifies this run's status comment. It is the same in every job of the
+# run (and in re-run attempts), so prepare and publish edit one comment.
+marker="<!-- agent-status:${GITHUB_RUN_ID:-local}:${label} -->"
+
+# Prints the id of this run's status comment on this issue, or nothing.
+find_comment() {
+  GH_RETRY_ATTEMPTS=2 gh api --paginate "repos/${repo}/issues/${number}/comments" \
+    --jq ".[] | select(.user.type == \"Bot\" and (.body | contains(\"${marker}\"))) | .id" 2>/dev/null | tail -n1
+}
+
+# Prints the lines of a saved comment body between <!-- name --> and <!-- /name -->.
+section() { # section <name> <file>
+  awk -v start_tag="<!-- $1 -->" -v end_tag="<!-- /$1 -->" '$0 == end_tag {f=0} f {print} $0 == start_tag {f=1}' "$2"
+}
+
+# A job on a fresh runner: pick up the state an earlier job of this run left in the comment.
+if [ ! -s "$dir/comment-id" ] && [ ! -s "$dir/start" ]; then
+  id=$(find_comment)
+  if [ -n "$id" ] && GH_RETRY_ATTEMPTS=2 gh api "repos/${repo}/issues/comments/${id}" --jq .body >"$dir/previous.md" 2>/dev/null; then
+    echo "$id" >"$dir/comment-id"
+    section start "$dir/previous.md" | awk '/^[0-9]+$/' | head -n1 >"$dir/start"
+    section block "$dir/previous.md" >"$dir/block.md"
+    section log "$dir/previous.md" >"$dir/log.md"
+  fi
+  rm -f "$dir/previous.md"
+fi
 
 [ -s "$dir/start" ] || date -u +%s >"$dir/start"
 [ -n "$message" ] && printf -- '- %s\n' "$message" >>"$dir/log.md"
@@ -75,17 +101,15 @@ fi
 body="$dir/body.md"
 {
   printf '**🤖 %s — %s**\n\n' "${GITHUB_WORKFLOW:-\`$label\`}" "$heading"
-  [ -s "$dir/block.md" ] && cat "$dir/block.md" && printf '\n\n'
-  [ -s "$dir/log.md" ] && cat "$dir/log.md" && echo
+  if [ -s "$dir/block.md" ]; then
+    printf '<!-- block -->\n'; cat "$dir/block.md"; printf '<!-- /block -->\n\n'
+  fi
+  if [ -s "$dir/log.md" ]; then
+    printf '<!-- log -->\n'; cat "$dir/log.md"; printf '<!-- /log -->\n\n'
+  fi
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
-  printf '\n%s\n' "$marker"
+  printf '\n<!-- start -->\n%s\n<!-- /start -->\n%s\n' "$(cat "$dir/start")" "$marker"
 } >"$body"
-
-# Prints the id of this run's status comment on this issue, or nothing.
-find_comment() {
-  GH_RETRY_ATTEMPTS=2 gh api --paginate "repos/${repo}/issues/${number}/comments" \
-    --jq ".[] | select(.user.type == \"Bot\" and (.body | contains(\"${marker}\"))) | .id" 2>/dev/null | tail -n1
-}
 
 id=""
 if [ -s "$dir/comment-id" ]; then
