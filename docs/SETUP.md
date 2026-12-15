@@ -301,7 +301,29 @@ turns out to be hostile.
    The workflows authenticate `actions/create-github-app-token` with the
    **Client ID** (its recommended input) rather than the legacy App ID.
 
-5. **Remove the old secrets.** Once a run has worked under the App, delete
+5. **Public repos: allow `pull_request_target` for the PR wrappers.** Since
+   2 December 2026 GitHub blocks `pull_request_target` in public repositories
+   unless an Actions policy allows it. The review, verify, implement-pr and
+   update-branch wrappers use it, so without a policy their runs end in
+   `startup_failure` with no jobs. Under Settings → Actions → Policies, add an
+   active policy whose event rule allows `pull_request_target`, scoped by
+   workflow path to `agent-review.yaml`, `agent-verify.yaml`,
+   `agent-implement-pr.yaml` and `agent-update-branch.yaml`. Or use the API:
+
+   ```sh
+   gh api -X POST repos/OWNER/REPO/actions/policies --input - <<'JSON'
+   {"name": "Allow pull_request_target for the agent wrappers", "enforcement": "active",
+    "conditions": {"workflow_path": {"include": [".github/workflows/agent-review.yaml",
+      ".github/workflows/agent-verify.yaml", ".github/workflows/agent-implement-pr.yaml",
+      ".github/workflows/agent-update-branch.yaml"], "exclude": []}},
+    "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events":
+      ["pull_request_target"]}}]}
+   JSON
+   ```
+
+   Private and internal repos don't need this.
+
+6. **Remove the old secrets.** Once a run has worked under the App, delete
    `GH_TOKEN`, `AGENT_PAT`, and the now-unused `AGENT_APP_ID` secret; no workflow
    references them.
 
@@ -454,5 +476,12 @@ Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent 
   the label and add it again.
 - **The run failed at startup with no status comment.** The wrapper's
   `permissions:` must include `contents: read`, and it must pass
-  `app-client-id` and both secrets. A run that fails in prepare still gets a
-  comment from publish, unless the App token can't be minted at all.
+  `app-client-id` and both secrets. In a public repo, a PR wrapper also needs
+  the `pull_request_target` policy from One-time setup, step 5. A run that fails
+  in prepare still gets a comment from publish, unless the App token can't be
+  minted at all.
+- **"Could not mint a GitHub App token".** The run can't post anything without
+  the token, so the reason is only in the run's annotations and job summary.
+  Usually the App isn't installed on this repo (an install limited to selected
+  repositories must include it), or the client ID and private key belong to a
+  different App.
