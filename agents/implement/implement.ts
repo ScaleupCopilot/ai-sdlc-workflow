@@ -2,13 +2,14 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  baseRef,
   claudeAgent,
   fail,
+  git,
   ISSUE_CONTEXT_FILE,
   outputDir,
   readContextFile,
   required,
-  sh,
 } from "../shared/common";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
@@ -35,7 +36,7 @@ try {
     },
   });
 
-  const commitsAhead = Number(sh("git rev-list --count main..HEAD").trim());
+  const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
   if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {
     fail("Agent finished but no commits were made on the branch.");
   }

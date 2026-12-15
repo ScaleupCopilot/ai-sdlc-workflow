@@ -1,4 +1,4 @@
-import { gh, readContextFile, safeSh, sh } from "./common";
+import { baseRef, gh, git, readContextFile, safeSh } from "./common";
 import { parseDiffLines } from "./diff-lines";
 
 /** File in OUTPUT_DIR that `fetch-context.ts <pr-number>` writes and agent scripts read. */
@@ -190,6 +190,18 @@ query($owner:String!,$repo:String!,$number:Int!) {
   };
 };
 
+/** The PR's diff against the base branch: from the merge base, else a direct two-dot diff. */
+const diffToBase = (): string => {
+  const base = baseRef();
+  try {
+    const diff = git(["diff", `${base}...HEAD`]);
+    if (diff) return diff;
+  } catch {
+    // No merge base (e.g. a shallow fetch); fall back to the direct diff below.
+  }
+  return git(["diff", `${base}..HEAD`]);
+};
+
 /**
  * Builds the full PR context from the data file written by `fetch-context.ts <pr-number>` plus the
  * local git diff. Makes no GitHub API calls.
@@ -202,7 +214,7 @@ export const loadPullRequestContext = (): PullRequestContext => {
     );
   }
   const data = JSON.parse(raw) as PullRequestData;
-  const diff = safeSh("git diff main...HEAD") || sh("git diff main..HEAD");
+  const diff = diffToBase();
 
   return {
     prTitle: data.prTitle,
