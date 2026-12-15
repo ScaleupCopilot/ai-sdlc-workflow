@@ -1,7 +1,12 @@
 # Agent workflows setup
 
-The `agent-*` workflows in `.github/workflows/` run Claude Code agents on issues
-and PRs, triggered by `agent:*` labels: `agent:explore`, `agent:implement`
+The agents run as reusable workflows: one `.github/workflows/<agent>.yaml` per
+agent in this repo, each `on: workflow_call`. A repo that uses them adds small
+wrapper workflows that say when to run (the `agent:*` labels and events below)
+and call the central workflow at a pinned version. This repo dogfoods its own
+wrappers (`.github/workflows/agent-*.yaml`).
+
+The agents are triggered by `agent:*` labels: `agent:explore`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
 `agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR
 and the triage run on every new human-authored issue. They act on GitHub as a
@@ -20,8 +25,8 @@ Like the other agents it holds no token; a prepare step fetches the issue, the
 duplicate candidates (`gh issue list --state all`) and the existing labels into
 `$RUNNER_TEMP`, the agent step reads those, and a publish step does every write.
 It makes **two agent calls**: one runs the `build-ticket` skill against the body
-(checked out from the private `ScaleupCopilot/sdlc-skills` repo and installed on
-the runner, as feature-map does with `build-feature-map`) to bring it to the
+(vendored in this repo's `skills/` and installed on the runner from the pinned
+agent code, as feature-map does with `build-feature-map`) to bring it to the
 same ticket template downstream agents expect — review mode when it is already
 in shape, reformat mode when it is not, never inventing requirements — and
 proposes labels; a second, handed the candidate issues, decides whether the
@@ -98,6 +103,170 @@ re-verified unless someone adds the label. The fix-PR-comments flow still
 requests `agent:verify` directly. Review no longer judges whether the issue is
 satisfied; that is verification's job.
 
+## Adopting the workflows
+
+1. **Set up the App** for the repo (see "One-time setup" below).
+2. **Copy the wrappers** you want from this repo's `.github/workflows/agent-*.yaml`
+   into your repo's `.github/workflows/`, and change each `uses:` from
+   `./.github/workflows/<agent>.yaml` to
+   `ScaleupCopilot/ai-sdlc-workflow/.github/workflows/<agent>.yaml@v1`. Keep each
+   wrapper's `name:` (it heads the status comment), its trigger and `if:`, and
+   its `concurrency` group: review, implement-pr, update-branch and feature-map share
+   `agent-mutate-pr-<n>` so they never push to one PR at the same time.
+3. **Feature-map has no wrapper here** (this repo has no feature map). Add one
+   like this to run it on every new same-repo PR:
+
+   ```yaml
+   name: Build Feature Map Agent
+   on:
+     pull_request_target:
+       types: [opened]
+   permissions: {}
+   jobs:
+     feature-map:
+       if: github.event.pull_request.head.repo.full_name == github.repository
+       concurrency:
+         group: agent-mutate-pr-${{ github.event.pull_request.number }}
+         cancel-in-progress: false
+       permissions:
+         contents: read
+       uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/feature-map.yaml@v1
+       with:
+         app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+       secrets:
+         AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+         CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+   ```
+
+4. **Optionally add `.agents/`** (see "Per-repo settings" below). Without it,
+   no project install runs before the agents.
+
+Every wrapper passes the same three things, by name:
+
+| Wrapper passes | Kind | Value |
+|---|---|---|
+| `app-client-id` | input (`with:`) | `${{ vars.AGENT_APP_CLIENT_ID }}` |
+| `AGENT_APP_PRIVATE_KEY` | secret | `${{ secrets.AGENT_APP_PRIVATE_KEY }}` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | `${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}` |
+
+Pass the secrets by name, not with `secrets: inherit`, which GitHub doesn't
+document as working across owners. The client id is an input because a called
+workflow can't rely on reading the caller's `vars`.
+
+**Permissions.** Every agent needs only `permissions: contents: read` on its
+wrapper job. That covers the built-in token, which is used only to check code
+out. Every write (labels, comments, reviews, pushes, PRs) uses the App's own
+token, whose rights come from the App's permissions. A wrapper that grants less
+than the called workflow asks for fails at startup with no status comment.
+
+| Agent | Called workflow | Wrapper `permissions:` |
+|---|---|---|
+| explore, implement, bug-fix, triage | `explore.yaml`, `implement.yaml`, `bug-fix.yaml`, `triage.yaml` | `contents: read` |
+| review, verify, implement-pr, update-branch | `review.yaml`, `verify.yaml`, `implement-pr.yaml`, `update-branch.yaml` | `contents: read` |
+| feature-map | `feature-map.yaml` | `contents: read` |
+
+**Triage only for trusted authors.** Triage runs on every issue a human opens.
+On a public repo, the dogfood wrapper's `if:` also requires
+`contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)`,
+so a stranger's issue doesn't spend Claude time. Keep that condition unless
+you want triage for everyone.
+
+**Fork PRs.** Review posts its review on a fork PR but never pushes to it.
+Implement-pr and update-branch refuse a fork PR with a status message. Verify
+and feature-map run on a fork PR only when someone adds their label; the
+`opened` and `ready_for_review` triggers skip forks. The called workflows
+enforce these rules themselves, so a wrapper can't loosen them.
+
+### Pinning a version
+
+- `@v1` follows every `v1.x.y` release: the maintainers move the `v1` tag to
+  each new release (see `docs/RELEASING.md`).
+- To pin exactly, use the commit SHA with the version in a comment, and let
+  Dependabot bump it:
+
+  ```yaml
+  uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/review.yaml@<sha> # v1.2.0
+  ```
+
+  ```yaml
+  # .github/dependabot.yml
+  version: 2
+  updates:
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+        interval: weekly
+  ```
+
+Whatever the pin, the run uses the agent code, prompts, tools and skills from
+that exact commit (GitHub resolves it once per run as `job.workflow_sha`). It
+never uses code from the consumer's branch or from the PR.
+
+### Updating pinned tools
+
+The agent job installs Claude Code and `claude-plugins` at exact npm versions,
+and checks out the `mindmuxai/brain.md` brain tools at a full commit SHA with
+the tag in a comment. A release of this repo changes them; a consumer's pin
+never does. To update them:
+
+1. Pick the versions: `npm view @anthropic-ai/claude-code version`,
+   `npm view claude-plugins version`, and the commit of the brain tag
+   (`git ls-remote https://github.com/mindmuxai/brain.md 'refs/tags/v*'`).
+2. Change the `Install Claude Code and plugins` and `Check out brain tools`
+   steps in all nine called workflows to the same values. The workflow tests
+   fail if a copy differs, if a version isn't exact (`pkg@x.y.z`), or if a
+   third-party checkout isn't at a full SHA.
+3. Run `npm run test:agents`, then run an agent end to end after merging (see
+   `docs/VERIFY-WORKFLOWS.md`).
+
+## How a run is split
+
+Each called workflow runs three jobs, each on a fresh runner:
+
+| Job | Holds | Runs |
+|---|---|---|
+| `prepare` | the App token | only this repo's code: preflight checks, labels, the status comment, the `.agents/` settings, and fetching issue or PR context |
+| `agent` | only `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code, the plugins and brain tools, the consumer's `setup` command, then the agent |
+| `publish` | a fresh App token | only this repo's code: checks the agent's output, pushes its commits, posts its results, and reports how the run ended |
+
+A PR's code (its install scripts, and whatever the agent runs) only ever runs
+in the agent job. That job has no GitHub token and no App key, so PR code
+can't push, comment or read either. Before the agent starts, the agent job
+deletes `.sandcastle/.env` and `.claude/` from the working tree, so the repo
+can't change the agent's own settings.
+
+**`sudo` is for the setup command only.** The runner's passwordless `sudo` is
+there while the consumer's `setup` command runs, since it may need it (to
+`apt-get install` a package, say). The very next step deletes the grant in
+`/etc/sudoers.d/` and fails the job if `sudo -n true` still works. So whatever
+the agent runs, including PR code, can't use `sudo` to poison the runner's
+tool caches, change the root-owned agent code in `/opt`, or read other
+processes' memory. No step after that needs `sudo`, and the workflow tests
+fail if one uses it. On GitHub-hosted runners the runner user is still in the
+`docker` group, and the Docker socket gives root to anyone who can use it.
+That is a known, accepted risk: Docker stays available so agents can run tests
+that need it. Code steered by the PR or a prompt could use it to reach root and,
+through root, the Actions cache that trusted workflows restore. If your repo
+can't accept that, treat the agent job's caches as untrusted.
+
+The agent job's results go to publish as an artifact, which publish treats as
+untrusted:
+
+- The agent's commits arrive as a git bundle. Publish pushes them only if they
+  build on the commit the agent started from. For feature-map, every changed
+  file must be a plain file under `docs/feature-map/`.
+- Each file publish reads must have the expected shape. A review can only be a
+  `COMMENT` review, never an approval, and triage can't add `agent:*` labels.
+- Files that prepare wrote, such as verify's plan, come from prepare's own
+  artifact. Its digest is passed as a job output, which the agent job can't
+  change.
+
+**The Claude token is exposed to PR code.** PR code in the agent job can read
+`CLAUDE_CODE_OAUTH_TOKEN`. That's accepted: the agent needs the token, and
+the agents only run on PRs someone chose to label, or that come from the repo
+itself. Use a token you can rotate, and rotate it if a PR you ran an agent on
+turns out to be hostile.
+
 ## One-time setup
 
 1. **Create the App.** Settings → Developer settings → GitHub Apps → New GitHub
@@ -112,13 +281,13 @@ satisfied; that is verification's job.
      `.github/workflows/`, e.g. when update-branch merges in workflow changes)
    - Metadata: Read
 2. **Generate a private key** on the App's page and download the `.pem` file.
-3. **Install the App** on `roughley/startup-sourcing`, and on the ScaleupCopilot
-   org with access to `ScaleupCopilot/sdlc-skills` (the private skills repo the
-   feature-map job checks out). The App must allow installs on *Any account* for
-   the org install. The public
-   `mindmuxai/brain.md` checkout uses no token, so it needs no install.
+3. **Install the App** on each repo that runs the agents. The skills the
+   agents use are vendored in this repo, and the public `mindmuxai/brain.md`
+   checkout uses no token, so neither needs an install. The App must allow
+   installs on *Any account* to be installed outside the account that owns it.
 4. **Add the repo variable and secrets** under Settings → Secrets and variables
-   → Actions on `roughley/startup-sourcing`:
+   → Actions on each of those repos. The wrappers pass them to the called
+   workflows:
 
    | Variable | Value |
    |---|---|
@@ -136,7 +305,7 @@ satisfied; that is verification's job.
    `GH_TOKEN`, `AGENT_PAT`, and the now-unused `AGENT_APP_ID` secret; no workflow
    references them.
 
-You don't need to configure the bot's user ID. Each job looks it up at run time
+You don't need to configure the bot's user ID. The prepare job looks it up at run time
 (`gh api '/users/ai-sdlc-workflow%5Bbot%5D' --jq .id`) and sets the commit email
 to `<id>+ai-sdlc-workflow[bot]@users.noreply.github.com`, which links commits to
 the bot's avatar. The name comes from the token, so renaming the App needs no
@@ -144,19 +313,15 @@ workflow change. You can run the same command to check the App is set up.
 
 ## How the token is handled
 
-- Each job's first step mints a short-lived installation token with
-  `actions/create-github-app-token`. The token expires after about an hour and
-  only covers the repos the job asks for, which is this repo. The feature-map
-  job also mints a separate read-only token for `ScaleupCopilot/sdlc-skills`
-  (one token can't span two owners), used only to check it out. A second token is minted right after the agent step for the
-  push and comment steps, because an agent run can take close to an hour.
-- The token is passed only to the steps that call `gh` or push and fetch. The
-  "Run … agent" steps never have a GitHub token in their environment. Any
-  issue or PR context the agent needs is fetched in an earlier step and handed
-  over through a file in `$RUNNER_TEMP`.
-- Checkouts use `persist-credentials: false`, so the token is not left in
-  `.git/config` where the agent could read it. Push and fetch steps pass it in
-  explicitly.
+- The prepare and publish jobs each mint their own short-lived installation
+  token with `actions/create-github-app-token`. A token expires after about an
+  hour and only covers the repo the run is for. Publish mints a fresh one, so a
+  long agent run never leaves it holding an expired token.
+- The agent job has no App token, no App key, and no built-in token in any
+  step's environment. The issue or PR context the agent needs is fetched in
+  prepare and handed over in the prepare artifact.
+- Checkouts use `persist-credentials: false`, so no token is left in
+  `.git/config`. The publish push passes the App token in an HTTP header.
 
 ## Status comments
 
@@ -176,6 +341,12 @@ map update or fails.
 
 `agent-tools/` holds the scripts every job uses:
 
+- `install-central.sh` installs this repo, at the run's `job.workflow_sha`,
+  into a root-owned, read-only `/opt/agent-tools` and `/opt/agent-code`, with
+  the dependencies from `package-lock.json` (lifecycle scripts skipped) and the
+  vendored `skills/`. Every agent script runs as
+  `agent-tsx agents/<agent>/<script>.ts`, which uses the installed `tsx` and
+  `tsconfig.json`, never the working directory's.
 - `gh-retry.sh` is installed as `gh` at the front of `PATH`, so every `gh` call
   retries transient GitHub failures (5xx, timeouts, dropped connections, and a
   call that hangs past 120s) up to four times with backoff, and returns other
@@ -186,16 +357,20 @@ map update or fails.
   POSTs, thread replies) can, rarely, post twice; that is preferred over
   failing the run.
 - `agent-status.sh` writes the status comment. It finds its comment by a
-  hidden per-run marker and only edits a comment that carries it, so a lost
-  create response doesn't produce a second status comment. A failed status
-  update only logs a warning; it never fails the run.
-- `test-agent-tools.sh` tests both against stub `gh` binaries:
-  `bash agent-tools/test-agent-tools.sh` (needs `jq` 1.6+).
-
-Each job copies these from the commit whose workflow file is running
-(`github.sha`), never from the PR branch, into a root-owned `/opt/agent-tools`,
-so the agent step can't rewrite them before later steps run them with the
-token. PRs opened before a change to the tools still get the current versions.
+  hidden marker made of the run id and the trigger label, so prepare and
+  publish edit the same comment. A job on a fresh runner picks up the earlier
+  bullets from the comment itself. A lost create response doesn't produce a
+  second comment. A failed status update only logs a warning; it never fails
+  the run.
+- `handoff.sh` packs and checks the files that pass between jobs.
+  `push-bundle.sh` checks and pushes the agent's commits. It refuses any
+  commit that changes a file under `.github/`, since the App token can write
+  workflows; update-branch may only bring in the base branch's own versions.
+  `post-thread-replies.sh` posts review-thread replies. `finish-run.sh` works
+  out how the run ended and updates the status comment and labels. A run that
+  fails before its status comment exists still gets a comment with the run link.
+- `test-*.sh` test them against stub `gh` binaries and real git repos:
+  `npm run test:agent-tools` (needs `jq` 1.6+).
 
 ## Why a GitHub App
 
@@ -244,43 +419,40 @@ diff PRs against `origin/<default branch>`.
 
 ### How the workflows apply it
 
-`agents/shared/resolve-config.ts` turns `.agents/` into settings. Each agent workflow runs these
-steps in order. The reusable workflows (`reusable-agent-workflows`, #4) wire them in.
+`agents/shared/resolve-config.ts` turns `.agents/` into settings. In each run:
 
-1. Check out the **base repository**, never a fork's head repository, with `fetch-depth: 0`, so
-   `origin/<default branch>` exists. The resolver fails if that ref is missing, rather than
-   silently using the defaults.
-2. Set up Node and install this repo's own dependencies in the agent-code checkout. This is
-   separate from the consumer's `setup` command, which may be empty.
-3. Run the resolver from the central pinned ref (the root-owned agent-code copy), never from the
-   PR working tree:
+1. The prepare job checks out the **base repository** (never a fork's head
+   repository) with `fetch-depth: 0`, so `origin/<default branch>` exists, and
+   runs the resolver from `/opt/agent-code`. The resolver fails if that ref is
+   missing, rather than silently using the defaults. When the settings can't be
+   read, the status comment says to fix `.agents/config.yaml` on the default
+   branch. Re-adding the label alone won't help.
+2. The resolver writes `agents-config.json` (and `agents-coding-standards.md`
+   when the repo has standards) into the prepare artifact. Its outputs
+   (`base_branch`, `setup`, `plugins`, `brain`) become prepare's job outputs.
+3. The agent job copies the settings files into a root-owned, read-only
+   `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for its steps.
+4. It installs Claude Code, then each configured plugin, then the brain tools
+   when `brain` is on. Only then does it check out the consumer code and run the
+   `setup` command (skipped when empty). Values reach `run:` scripts only through
+   `env:`, so shell characters in a setup command can't change the script around
+   it.
+5. `base_branch` is where issue agents branch from and the `--base` of the PRs
+   they open. Update-branch merges the PR's own base instead. Feature-map's gate
+   diffs against `origin/<default branch>`.
 
-   ```sh
-   DEFAULT_BRANCH='${{ github.event.repository.default_branch }}' OUTPUT_DIR="$RUNNER_TEMP" \
-     npx tsx /opt/<agent-code>/agents/shared/resolve-config.ts
-   ```
+Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent starts. If
+`AGENTS_CONFIG_DIR` is set but holds no `agents-config.json`, the agent fails. If it is unset
+(only when running an agent script by hand), the agents use the defaults with base branch
+`BASE_BRANCH`, else `main`, and their prompts don't mention coding standards.
 
-   Run it with the consumer checkout as the working directory. It writes `agents-config.json`
-   (and `agents-coding-standards.md` when the repo has standards) to `OUTPUT_DIR`, and the
-   step outputs `base_branch`, `setup`, `plugins` (one per line) and `brain`. Set
-   `AGENTS_CONFIG_REF` only to a trusted ref, never to a value a PR controls.
-4. Copy those files into a root-owned, read-only `/opt/agents-config`, and set
-   `AGENTS_CONFIG_DIR=/opt/agents-config` for later steps. This must happen before any PR code
-   runs. Under `pull_request_target`, the setup command runs the PR's own install scripts, which
-   could otherwise rewrite the resolved settings.
-5. Use the step outputs. Pass each into a `run:` script through `env:`, never by putting
-   `${{ steps.<id>.outputs.<name> }}` inline in the script, so shell characters in a setup command
-   can't change the script around it:
-   - `setup`: run it as the project install step, or skip that step when it is empty. The step
-     never holds a GitHub token.
-   - `plugins`: install each with `npx claude-plugins install`.
-   - `brain`: check out and install the brain tools only when `true`.
-   - `base_branch`: the checkout `ref` for issue runs, `gh pr create --base`, the push step's
-     `git rev-list --count origin/<base_branch>..HEAD`, and the feature-map gate's diff. The
-     `git fetch origin main:main` steps are no longer needed.
+## Troubleshooting
 
-Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent starts. They
-never read the runner-writable `OUTPUT_DIR` copy. If `AGENTS_CONFIG_DIR` is set but holds no
-`agents-config.json`, the agent fails. If it is unset, as in workflows that don't run the
-resolver yet, the agents use the defaults with base branch `BASE_BRANCH`, else `main`, and their
-prompts don't mention coding standards.
+- **A trigger label stays on and nothing ran.** GitHub keeps at most one
+  pending run per concurrency group. When a third run joins, it cancels the
+  pending one before it starts, so that run never removes its label. Remove
+  the label and add it again.
+- **The run failed at startup with no status comment.** The wrapper's
+  `permissions:` must include `contents: read`, and it must pass
+  `app-client-id` and both secrets. A run that fails in prepare still gets a
+  comment from publish, unless the App token can't be minted at all.

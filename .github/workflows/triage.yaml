@@ -1,0 +1,430 @@
+# Triage agent, called from a consumer's wrapper on `issues: opened/edited`. Formats the issue into
+# the build-ticket template, applies topical labels, flags a possible duplicate, and marks the issue
+# agent-triaged so it fires once. It never closes an issue.
+#
+# Four jobs on separate runners (see docs/SETUP.md, "How a run is split"):
+#   gate     no token, event payload only: decides whether this issue should be triaged at all
+#   prepare  App token, central code only: labels, status, settings, issue and duplicate context
+#   agent    no GitHub credentials: Claude Code, the build-ticket skill, the setup command, the agent
+#   publish  App token, central code only: checks the agent's output, applies it, reports
+#
+# Every job after the gate runs the agent code from this repo at job.workflow_sha (the commit the
+# caller's pin resolved to), installed root-owned under /opt. Nothing runs from the consumer
+# checkout except the setup command and the agent, both in the agent job.
+name: Triage agent
+
+on:
+  workflow_call:
+    inputs:
+      app-client-id:
+        description: Client ID of the GitHub App the agents act as
+        type: string
+        required: true
+    secrets:
+      AGENT_APP_PRIVATE_KEY:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions: {}
+
+env:
+  ISSUE_NUMBER: ${{ github.event.issue.number }}
+  GH_REPO: ${{ github.repository }}
+  STATUS_NUMBER: ${{ github.event.issue.number }}
+  STATUS_LABEL: agent:triage
+
+jobs:
+  # Reads only the event payload and runs no code, so it needs no token.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Decide whether to triage
+        id: check
+        env:
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          # Passed through env, never interpolated into the script, so its content can't inject.
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          HAS_TRIAGED: ${{ contains(github.event.issue.labels.*.name, 'agent-triaged') }}
+        run: |
+          run=true
+          # Skip bot-authored issues: the build-ticket skill already formats and labels them, so
+          # triaging them would reformat/relabel in a loop.
+          case "$ISSUE_AUTHOR" in
+            *'[bot]') run=false ;;
+          esac
+          # Fire once: a triaged issue carries the agent-triaged marker, so re-edits (including the
+          # bot ticking verify checkboxes, and this agent's own reformat edit) don't re-trigger.
+          [ "$HAS_TRIAGED" = "true" ] && run=false
+          # Only triage open issues.
+          [ "$ISSUE_STATE" = "open" ] || run=false
+          # Wait for real content: `opened` often fires on an empty body; the human's first real
+          # edit fires `edited` and triage runs then.
+          chars=$(printf '%s' "$ISSUE_BODY" | tr -d '[:space:]' | wc -c)
+          [ "$chars" -lt 20 ] && run=false
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Triage gate: run=$run (author=$ISSUE_AUTHOR, state=$ISSUE_STATE, triaged=$HAS_TRIAGED, body chars=$chars)."
+
+  prepare:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.proceed.outputs.proceed }}
+      base_branch: ${{ steps.config.outputs.base_branch }}
+      base_sha: ${{ steps.base.outputs.sha }}
+      setup: ${{ steps.config.outputs.setup }}
+      plugins: ${{ steps.config.outputs.plugins }}
+      brain: ${{ steps.config.outputs.brain }}
+      digest: ${{ steps.pack.outputs.digest }}
+      failure_reason: ${{ steps.reason.outputs.failure_reason }}
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Start status comment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress" || true
+          /opt/agent-tools/agent-status.sh running "Triaging issue #${ISSUE_NUMBER}: formatting, labelling and checking for duplicates."
+
+      # Data only: prepare reads the default branch's git objects and never runs its code.
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Record the base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve agent settings
+        id: config
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          OUTPUT_DIR: ${{ runner.temp }}/prepare
+        run: agent-tsx agents/shared/resolve-config.ts
+
+      # The agent job gets no GitHub token, so the issue, duplicate candidates and existing
+      # labels are fetched here and handed over in the prepare files. Also the fire-once guard:
+      # run_agent is false when the issue already carries agent-triaged.
+      - name: Fetch triage context
+        id: triage
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          OUTPUT_DIR: ${{ runner.temp }}/prepare
+        run: agent-tsx agents/triage/prepare.ts
+
+      - name: Report already triaged
+        if: steps.triage.outputs.run_agent != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: /opt/agent-tools/agent-status.sh "done" "This issue is already triaged (\`agent-triaged\`); nothing to do."
+
+      - name: Pack the prepare files
+        id: pack
+        run: echo "digest=$(/opt/agent-tools/handoff.sh digest "$RUNNER_TEMP/prepare")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the prepare files
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+          retention-days: 1
+
+      - name: Proceed
+        id: proceed
+        env:
+          RUN_AGENT: ${{ steps.triage.outputs.run_agent }}
+        run: |
+          if [ "$RUN_AGENT" = "true" ]; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record the failure reason
+        id: reason
+        if: failure()
+        env:
+          CONFIG_OUTCOME: ${{ steps.config.outcome }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          reason=$(head -c 1000 "$RUNNER_TEMP/prepare/failure_reason.txt" 2>/dev/null | tr '\r\n' '  ')
+          if [ "$CONFIG_OUTCOME" = "failure" ]; then
+            reason="Fix .agents/config.yaml on \`$DEFAULT_BRANCH\`: ${reason:-the settings could not be read}"
+          fi
+          echo "failure_reason=$reason" >> "$GITHUB_OUTPUT"
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      AGENTS_CONFIG_DIR: /opt/agents-config
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: Download the prepare files
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/out
+
+      - name: Install agent settings
+        run: |
+          sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
+          for file in agents-config.json agents-coding-standards.md; do
+            if [ -f "$OUTPUT_DIR/$file" ]; then
+              sudo install -o root -g root -m 444 "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"
+            fi
+          done
+
+      # Claude Code, plugins, skills and brain go in before any consumer code runs.
+      - name: Install Claude Code and plugins
+        working-directory: ${{ runner.temp }}
+        env:
+          PLUGINS: ${{ needs.prepare.outputs.plugins }}
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
+          while IFS= read -r plugin; do
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+          done <<< "$PLUGINS"
+
+      # The format pass runs the build-ticket skill, so a reformatted body matches the ticket
+      # template downstream agents (and the verify agent's criteria parser) expect. It comes from
+      # the vendored copy in this repo, installed with the agent code. Copied, not linked, into
+      # the user skills directory, outside the workspace.
+      - name: Install build-ticket skill
+        run: |
+          mkdir -p "$HOME/.claude/skills"
+          rm -rf "$HOME/.claude/skills/build-ticket"
+          cp -R /opt/agent-code/skills/build-ticket "$HOME/.claude/skills/build-ticket"
+
+      - name: Check out brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: mindmuxai/brain.md
+          ref: 9577f728eee4990f0248ae0d675e11ede92d8149 # v0.4.2
+          path: .brain-src
+          persist-credentials: false
+
+      # Outside the workspace, so the agent never sees it as an untracked file.
+      - name: Install brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        run: |
+          brain_dir="$RUNNER_TEMP/brain"
+          mv .brain-src "$brain_dir"
+          (cd "$brain_dir" && ./setup)
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\nexec node "%s/skills/brain-page/bin/brain.mjs" "$@"\n' "$brain_dir" > "$RUNNER_TEMP/bin/brain"
+          chmod +x "$RUNNER_TEMP/bin/brain"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Project setup
+        if: needs.prepare.outputs.setup != ''
+        env:
+          SETUP: ${{ needs.prepare.outputs.setup }}
+        run: bash -c "$SETUP"
+
+      # The setup command may need sudo (apt, say); nothing after it does. Without sudo, PR code
+      # and the agent can't poison the runner's tool caches or read other processes' memory.
+      - name: Drop sudo
+        run: |
+          sudo find /etc/sudoers.d -type f -delete
+          sudo -K
+          if sudo -n true 2>/dev/null; then
+            echo "::error::sudo still works after removing /etc/sudoers.d"
+            exit 1
+          fi
+
+      # Claude Code and sandcastle would load these from the working tree.
+      - name: Remove repo-supplied agent settings
+        run: rm -rf .sandcastle/.env .claude
+
+      - name: Run triage agent
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: agent-tsx agents/triage/triage.ts
+
+      - name: Record usage
+        if: always()
+        run: /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
+
+      # Triage pushes nothing; publish ignores any bundle.
+      - name: Collect the agent output
+        if: always()
+        env:
+          BUNDLE_BASE: ${{ needs.prepare.outputs.base_sha }}
+        run: /opt/agent-tools/handoff.sh collect "$RUNNER_TEMP/upload"
+
+      - name: Upload the agent output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/upload
+          retention-days: 1
+          if-no-files-found: ignore
+
+  publish:
+    needs: [gate, prepare, agent]
+    if: always() && needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Download the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+
+      - name: Verify the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        env:
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: /opt/agent-tools/handoff.sh verify "$RUNNER_TEMP/prepare" "$DIGEST"
+
+      # Untrusted: the agent job ran consumer code.
+      - name: Download the agent output
+        if: needs.agent.result == 'success' || needs.agent.result == 'failure'
+        continue-on-error: ${{ needs.agent.result != 'success' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/agent
+
+      # triage_issue.json (the body publish compares against before reformatting) comes from
+      # prepare: its copy wins over any the agent wrote.
+      - name: Merge the outputs
+        run: /opt/agent-tools/handoff.sh merge "$RUNNER_TEMP/prepare" "$RUNNER_TEMP/agent" "$OUTPUT_DIR"
+
+      - name: Check the agent output
+        if: needs.agent.result == 'success'
+        run: agent-tsx agents/shared/publish-checks.ts outputs triage
+
+      # Applies the marker label, topical labels, the reformatted body (when unchanged since
+      # prepare read it) and a possible-duplicate comment. Never closes the issue.
+      - name: Publish results
+        if: needs.agent.result == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: agent-tsx agents/triage/publish.ts
+
+      - name: Report result
+        if: needs.agent.result == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          summary=$(cat "$OUTPUT_DIR/triage_status.txt" 2>/dev/null || echo "")
+          /opt/agent-tools/agent-status.sh running "$summary"
+
+      - name: Finish
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          PUBLISH_STATUS: ${{ job.status }}
+          PROCEED: ${{ needs.prepare.outputs.proceed }}
+          FAILURE_REASON: ${{ needs.prepare.outputs.failure_reason }}
+          FAILURE_FILES: ${{ runner.temp }}/out/failure_reason.txt
+          USAGE_FILE: ${{ runner.temp }}/out/usage.json
+          RETRY_HINT: Edit the issue to retry.
+        run: /opt/agent-tools/finish-run.sh

@@ -8,11 +8,12 @@
   "scripts": {
     "test": "npm run test:agents && npm run test:agent-tools",
     "test:agents": "tsx --test 'agents/**/*.test.ts'",
-    "test:agent-tools": "bash agent-tools/test-agent-tools.sh",
+    "test:agent-tools": "for t in agent-tools/test-*.sh; do bash \"$t\" || exit 1; done",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-hero/sandcastle": "^0.12.0",
+    "ccusage": "20.1.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

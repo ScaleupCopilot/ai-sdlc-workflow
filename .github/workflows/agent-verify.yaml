@@ -1,0 +1,36 @@
+# Dogfood wrapper: this repo runs its own verify agent. A consumer copies this file and changes
+# `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/verify.yaml@v1 (see docs/SETUP.md).
+name: Ticket Verification Agent
+
+on:
+  pull_request_target:
+    types: [labeled, opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  verify:
+    # Runs when agent:verify is added, when a PR is opened ready for review, or when a draft is
+    # marked ready. Agent PRs open as drafts, so they are verified when agent-review marks them
+    # ready, after its fixes have pushed. Only someone with write access can add a label, but
+    # anyone can open a PR, and pull_request_target runs with secrets, so the open/ready
+    # triggers are limited to branches in this repo, never forks. verify.yaml enforces this too.
+    if: >-
+      (github.event.action == 'labeled' && github.event.label.name == 'agent:verify') ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+        ((github.event.action == 'opened' && !github.event.pull_request.draft) ||
+          github.event.action == 'ready_for_review'))
+    # Verify pushes nothing and touches none of the shared agent:* labels (only agent:verify,
+    # its own trigger, and agent-verified), so it runs in its own group, alongside review.
+    # Verify runs on the same PR queue behind each other; none is cancelled.
+    concurrency:
+      group: agent-verify-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yaml
+    with:
+      app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+    secrets:
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

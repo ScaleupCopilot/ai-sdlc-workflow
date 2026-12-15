@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, github]
 created: "2026-12-15T10:13:52"
-updated: "2026-12-15T10:13:52"
+updated: "2026-12-15T17:18:10"
 ---
 
 <!-- compiled_truth -->
@@ -36,4 +36,10 @@ Every agent workflow acts on GitHub as a GitHub App named **`ai-sdlc-workflow`**
   kind: decision
   summary: captured from project history at bootstrap
   source: "docs/SETUP.md; git log (57e91c8, 8db6655, 4e16b30)"
+  affects: [github-app-identity]
+
+- time: 2026-12-15T17:18:10
+  kind: decision
+  summary: "Wrappers grant only contents: read: the built-in token only checks code out, every write uses the App token, so the App permissions (not workflow permissions) bound what agents can do."
+  source: "issue #4"
   affects: [github-app-identity]

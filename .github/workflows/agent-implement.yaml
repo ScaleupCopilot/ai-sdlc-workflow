@@ -1,0 +1,24 @@
+# Dogfood wrapper: this repo runs its own implement agent. A consumer copies this file and changes
+# `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/implement.yaml@v1 (see docs/SETUP.md).
+name: Agent Implement
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  implement:
+    if: github.event.label.name == 'agent:implement' && !contains(github.event.issue.labels.*.name, 'bug')
+    concurrency:
+      group: agent-implement-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/implement.yaml
+    with:
+      app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+    secrets:
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

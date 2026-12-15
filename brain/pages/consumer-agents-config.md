@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, security, consumers]
 created: "2026-12-15T14:42:11"
-updated: "2026-12-15T14:49:14"
+updated: "2026-12-15T17:18:10"
 ---
 
 <!-- compiled_truth -->
@@ -46,4 +46,10 @@ Code and docs landed for #5 on 2026-12-15. Wiring into the workflows is #4 (`doc
   kind: decision
   summary: "Loader fails closed: AGENTS_CONFIG_DIR only, missing file is an error"
   source: "issue #5 code review"
+  affects: [consumer-agents-config]
+
+- time: 2026-12-15T17:18:10
+  kind: decision
+  summary: "Workflow half of #5 wired: prepare runs the resolver and passes settings to the agent job by digest-checked artifact; plugins/brain/Claude Code installed before the consumer setup command; issue agents branch from and open PRs against the default branch."
+  source: "issue #4/#5 branch"
   affects: [consumer-agents-config]

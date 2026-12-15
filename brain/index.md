@@ -1,8 +1,9 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-15T19:49:14.969Z._
+_Auto-generated. Last updated 2026-12-15T22:47:14.960Z._
 
 - [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
+- [agents-never-push-github-dir](pages/agents-never-push-github-dir.md) — category: decision | tags: [security, workflows, publish] | ## Decision
 - [central-agents-repo-migration](pages/central-agents-repo-migration.md) — category: project | tags: [migration, roadmap] | ## Goal
 - [consumer-agents-config](pages/consumer-agents-config.md) — category: decision | tags: [config, security, consumers] | ## Decision
 - [feature-map-path-fence](pages/feature-map-path-fence.md) — category: decision | tags: [agents, security] | ## Decision
@@ -10,4 +11,5 @@ _Auto-generated. Last updated 2026-12-15T19:49:14.969Z._
 - [label-driven-pipeline](pages/label-driven-pipeline.md) — category: concept | tags: [agents, github] | ## Definition
 - [no-token-in-agent-step](pages/no-token-in-agent-step.md) — category: decision | tags: [security, architecture] | ## Decision
 - [produce-then-extract](pages/produce-then-extract.md) — category: decision | tags: [agents, sandcastle] | ## Decision
+- [public-central-repo](pages/public-central-repo.md) — category: decision | tags: [workflows, security, consumers] | ## Decision
 - [verify-owns-acceptance](pages/verify-owns-acceptance.md) — category: decision | tags: [agents, verify] | ## Decision

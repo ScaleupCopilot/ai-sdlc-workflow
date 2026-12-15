@@ -90,10 +90,13 @@ cat >"$work/bin/gh" <<'EOF'
 echo "$*" >>"$STUB_DIR/gh.log"
 [ "$STATUS_MODE" = "down" ] && { echo "HTTP 503" >&2; exit 1; }
 case " $* " in
-  *" --method POST "*) [ "$STATUS_MODE" = "postlost" ] && { echo "HTTP 504" >&2; exit 1; }; echo 555 ;;
+  *" --method POST "*)
+    [ "$STATUS_MODE" = "postlost" ] && { echo 777 >"$STUB_DIR/posted-id"; echo "HTTP 504" >&2; exit 1; }
+    echo 555 >"$STUB_DIR/posted-id"; echo 555 ;;
   *" --method PATCH "*) for a in "$@"; do case "$a" in body=@*) cp "${a#body=@}" "$STUB_DIR/last-body.md" ;; esac; done ;;
+  *"/issues/comments/"*" --jq .body "*) cat "$STUB_DIR/last-body.md" ;;
   *"/issues/comments/"*) [ "$STATUS_MODE" = "badid" ] && echo false || echo true ;;
-  *"--paginate"*) echo 777 ;;
+  *"--paginate"*) if [ "$STATUS_MODE" = "badid" ]; then echo 777; else cat "$STUB_DIR/posted-id" 2>/dev/null; fi ;;
 esac
 EOF
 chmod +x "$work/bin/gh"
@@ -104,14 +107,14 @@ status() { # status <mode> <state> [message]
     STATUS_DETAILS="${DETAILS:-}" STATUS_BLOCK="${BLOCK:-}" bash "$here/agent-status.sh" "${@:2}" >"$work/status-out" 2>&1
 }
 
-rm -rf "$work/rt" "$work/gh.log"
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
 status ok running "Picked up."
 check "first update creates the comment" "$(awk '/--method POST/' "$work/gh.log" | wc -l | tr -d ' ')/$(cat "$work/rt/agent-status/comment-id")" "1/555"
 echo '{"totals":{"inputTokens":140,"outputTokens":35815,"cacheCreationTokens":310408,"cacheReadTokens":3291845,"totalTokens":3638208,"totalCost":1.234}}' >"$work/usage.json"
 DETAILS="$work/usage.json" status ok done
 check "later update patches the same comment" "$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/555/' | wc -l | tr -d ' ')" "1"
 check "body has heading, bullet, usage and marker" \
-  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /tokens in 140 · tokens out 35.8k · cache write 310.4k · cache read 3.3M · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
+  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /tokens in 140 · tokens out 35.8k · cache write 310.4k · cache read 3.3M · \$1.23/ {c=1} /<!-- agent-status:1:agent:implement -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
 check "heading uses the workflow name" "$(head -n1 "$work/last-body.md")" "**🤖 Agent Bug Fix — ✅ done**"
 check "raw usage JSON is not posted" "$(awk '/totalTokens|<details>/ {f=1} END {print f+0}' "$work/last-body.md")" "0"
 echo '{"totals":{"totalTokens":1500,"totalCost":0.5}}' >"$work/usage-total.json"
@@ -134,7 +137,7 @@ status badid running "Next."
 check "a stored id that is not this run's comment is replaced by the marker lookup" \
   "$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/777/' | wc -l | tr -d ' ')/$(cat "$work/rt/agent-status/comment-id")" "1/777"
 
-rm -rf "$work/rt" "$work/gh.log"
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
 status postlost running "Picked up."
 check "a POST whose response was lost is found by marker, not reposted" \
   "$(awk '/--method POST/' "$work/gh.log" | wc -l | tr -d ' ')/$(cat "$work/rt/agent-status/comment-id")" "1/777"
@@ -143,6 +146,29 @@ rm -rf "$work/rt"
 status down running "Picked up."
 rc=$?
 check "GitHub down: exits 0 with a warning" "$rc/$(awk '/::warning::/ {f=1} END {print f+0}' "$work/status-out")" "0/1"
+
+# A later job runs on a fresh runner: no local state, so it finds the comment by its marker and
+# keeps the earlier bullets, block and start time.
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
+status ok running "Picked up."
+BLOCK="$work/block.md" status ok running "Prepared."
+rm -rf "$work/rt"
+status ok done "Published."
+check "a fresh runner patches the comment it finds by marker" \
+  "$(awk '/--method POST/' "$work/gh.log" | wc -l | tr -d ' ')/$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/555/' | wc -l | tr -d ' ')" "1/2"
+check "a fresh runner keeps the earlier bullets and block" \
+  "$(awk '/^- Picked up\./ {a=NR} /^- Prepared\./ {b=NR} /^- Published\./ {c=NR} /✅ AC1/ {d=1} END {print (a < b) (b < c) d}' "$work/last-body.md")" "111"
+check "a fresh runner keeps a single copy of each bullet" "$(awk '/^- Picked up\./' "$work/last-body.md" | wc -l | tr -d ' ')" "1"
+
+# A block file without a trailing newline still round-trips through a fresh runner.
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
+printf -- '- ⏳ AC9 NoNewline' >"$work/block.md"
+status ok running "Picked up."
+BLOCK="$work/block.md" status ok running "Prepared."
+rm -rf "$work/rt"
+status ok failed "Broke."
+check "a block without a trailing newline is recovered intact by a fresh runner" \
+  "$(awk '/^<!-- block -->$/ {s=1; next} /^<!-- \/block -->$/ {s=0} s' "$work/last-body.md")" "- ⏳ AC9 NoNewline"
 
 echo "agent-tools tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

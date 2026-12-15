@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [migration, roadmap]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-15T14:42:11"
+updated: "2026-12-15T17:45:10"
 ---
 
 <!-- compiled_truth -->
@@ -57,3 +57,21 @@ Hard-coded `main` (e.g. `git rev-list --count main..HEAD` in implement), the mod
   summary: "#5 (consumer .agents config) implemented ahead of #4 by user decision: agent code, resolver and docs land now; the workflow wiring waits for #4. See consumer-agents-config."
   source: "user, 2026-12-15; issue #5"
   affects: [central-agents-repo-migration, consumer-agents-config]
+
+- time: 2026-12-15T15:19:45
+  kind: decision
+  summary: "Vendored build-ticket and build-feature-map from private ScaleupCopilot/sdlc-skills@402ca90 into skills/. Triage and feature-map install them from the pinned central code, so no agent needs the private skills repo and outside consumers can run all nine once the repo is public. Copies must be re-synced by hand if sdlc-skills changes."
+  source: "issue #4 planning, 2026-12-15"
+  affects: [central-agents-repo-migration, public-central-repo]
+
+- time: 2026-12-15T17:18:10
+  kind: decision
+  summary: "Nine reusable on: workflow_call workflows built (issue #4): prepare/agent/publish jobs, agent code from job.workflow_sha installed root-owned in /opt, explicit secrets plus app-client-id input; this repo dogfoods its own wrappers; end-to-end verification happens after merge via docs/VERIFY-WORKFLOWS.md."
+  source: "issue #4 branch issue-4-reusable-agent-workflows"
+  affects: [no-token-in-agent-step, public-central-repo]
+
+- time: 2026-12-15T17:45:10
+  kind: decision
+  summary: "Agent jobs pin Claude Code, claude-plugins (exact npm versions) and mindmuxai/brain.md (commit SHA); workflows.test enforces exact versions and SHA-pinned third-party checkouts. Updating them is a deliberate PR (docs/SETUP.md, Updating pinned tools)."
+  source: "PR #11 review residuals"
+  affects: [central-agents-repo-migration]
