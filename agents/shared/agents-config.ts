@@ -1,0 +1,120 @@
+// A consumer repo's agent settings, from its `.agents/` folder on the default branch.
+//
+// resolve-config.ts reads `.agents/config.yaml` and `.agents/CODING_STANDARDS.md` from the default
+// branch's git objects and writes the result to AGENTS_CONFIG_FILE. The workflow then copies that
+// into a root-owned directory and points AGENTS_CONFIG_DIR at it, so no PR code can change it.
+// Agent scripts read it here. This module must not import `yaml`: the agents load it, and only
+// the resolver needs the parser (parse-agents-config.ts).
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+export const DEFAULT_MODEL = "claude-opus-4-8";
+
+/** The plugins every agent except feature-map installed before `.agents/config.yaml` existed. */
+export const DEFAULT_PLUGINS: readonly string[] = [
+  "@MoxyWolfLLC/moxywolf-plugins/ponytail",
+  "@EveryInc/every-marketplace/compound-engineering",
+  "@anthropics/claude-plugins-official/context7",
+  "@mattpocock/mattpocock/mattpocock-skills",
+];
+
+/** Used only when no resolved config exists and BASE_BRANCH is unset, as before this config. */
+export const DEFAULT_BASE_BRANCH = "main";
+
+/** The resolver's output, read by the agent scripts. */
+export const AGENTS_CONFIG_FILE = "agents-config.json";
+
+/** The resolver's copy of the default branch's `.agents/CODING_STANDARDS.md`. */
+export const CODING_STANDARDS_COPY = "agents-coding-standards.md";
+
+/** The settings `.agents/config.yaml` can set, with defaults applied. */
+export interface AgentsSettings {
+  /** Command that installs the project's dependencies; null runs no project install. */
+  readonly setup: string | null;
+  readonly model: string;
+  readonly plugins: readonly string[];
+  readonly brain: boolean;
+}
+
+/** Everything the resolver writes: the settings plus facts about the repo. */
+export interface ResolvedAgentsConfig extends AgentsSettings {
+  readonly baseBranch: string;
+  /** Absolute path of the coding-standards copy, or null when the repo has none. */
+  readonly codingStandardsFile: string | null;
+}
+
+export const defaultSettings = (): AgentsSettings => ({
+  setup: null,
+  model: DEFAULT_MODEL,
+  plugins: [...DEFAULT_PLUGINS],
+  brain: true,
+});
+
+/** Where the resolved config lives: AGENTS_CONFIG_DIR, else OUTPUT_DIR, else /tmp. */
+export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.AGENTS_CONFIG_DIR || env.OUTPUT_DIR || "/tmp";
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+const checkResolved = (value: unknown): ResolvedAgentsConfig => {
+  const bad = (field: string) =>
+    new Error(`${AGENTS_CONFIG_FILE}: \`${field}\` has the wrong type`);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${AGENTS_CONFIG_FILE} must hold a JSON object`);
+  }
+  const record = value as Record<string, unknown>;
+  if (record.setup !== null && !isNonEmptyString(record.setup)) throw bad("setup");
+  if (!isNonEmptyString(record.model)) throw bad("model");
+  if (!Array.isArray(record.plugins) || !record.plugins.every(isNonEmptyString)) {
+    throw bad("plugins");
+  }
+  if (typeof record.brain !== "boolean") throw bad("brain");
+  if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
+  if (record.codingStandardsFile !== null && !isNonEmptyString(record.codingStandardsFile)) {
+    throw bad("codingStandardsFile");
+  }
+  return {
+    setup: record.setup,
+    model: record.model,
+    plugins: [...record.plugins],
+    brain: record.brain,
+    baseBranch: record.baseBranch,
+    codingStandardsFile: record.codingStandardsFile,
+  };
+};
+
+/**
+ * Reads the resolved config from `dir`. When the resolver has not run (workflows that predate
+ * it), returns the defaults with the base branch from BASE_BRANCH, else `main`.
+ */
+export const readAgentsConfig = (
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedAgentsConfig => {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(path.join(dir, AGENTS_CONFIG_FILE), "utf8");
+  } catch {
+    return {
+      ...defaultSettings(),
+      baseBranch: env.BASE_BRANCH || DEFAULT_BASE_BRANCH,
+      codingStandardsFile: null,
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${AGENTS_CONFIG_FILE} is not valid JSON`);
+  }
+  return checkResolved(parsed);
+};
+
+let cached: ResolvedAgentsConfig | undefined;
+
+/** The resolved config for this run, read once so later edits to the file can't change it. */
+export const loadAgentsConfig = (): ResolvedAgentsConfig => {
+  cached ??= readAgentsConfig(agentsConfigDir());
+  return cached;
+};

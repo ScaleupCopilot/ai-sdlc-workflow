@@ -1,0 +1,120 @@
+// Run: npx tsx --test agents/shared/agents-config.test.ts
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import {
+  AGENTS_CONFIG_FILE,
+  DEFAULT_MODEL,
+  DEFAULT_PLUGINS,
+  readAgentsConfig,
+} from "./agents-config";
+import { parseAgentsConfig } from "./parse-agents-config";
+
+describe("parseAgentsConfig", () => {
+  const defaults = {
+    setup: null,
+    model: DEFAULT_MODEL,
+    plugins: [...DEFAULT_PLUGINS],
+    brain: true,
+  };
+
+  it("gives every default when the file is missing", () => {
+    assert.deepEqual(parseAgentsConfig(null), defaults);
+  });
+
+  it("gives every default for an empty or comment-only file", () => {
+    assert.deepEqual(parseAgentsConfig(""), defaults);
+    assert.deepEqual(parseAgentsConfig("# nothing set yet\n"), defaults);
+  });
+
+  it("passes every key through", () => {
+    assert.deepEqual(
+      parseAgentsConfig(
+        "setup: pip install -r requirements.txt\nmodel: claude-sonnet-5-5\nplugins:\n  - a/b/c\nbrain: false\n",
+      ),
+      {
+        setup: "pip install -r requirements.txt",
+        model: "claude-sonnet-5-5",
+        plugins: ["a/b/c"],
+        brain: false,
+      },
+    );
+  });
+
+  it("keeps an empty plugin list instead of using the defaults", () => {
+    assert.deepEqual(parseAgentsConfig("plugins: []\n").plugins, []);
+  });
+
+  it("defaults only the keys that are missing", () => {
+    assert.deepEqual(parseAgentsConfig("brain: false\n"), { ...defaults, brain: false });
+  });
+
+  it("rejects an unknown key and names it", () => {
+    assert.throws(() => parseAgentsConfig("modle: x\n"), /unknown key `modle`/);
+  });
+
+  it("names the bad entry in a plugin list", () => {
+    assert.throws(() => parseAgentsConfig("plugins: [ok, 3]\n"), /`plugins\[1\]`/);
+  });
+
+  it("names each mistyped field", () => {
+    assert.throws(() => parseAgentsConfig('brain: "no"\n'), /`brain` must be true or false/);
+    assert.throws(() => parseAgentsConfig('model: ""\n'), /`model` must be a non-empty string/);
+    assert.throws(() => parseAgentsConfig("setup: 5\n"), /`setup` must be a non-empty string/);
+    assert.throws(() => parseAgentsConfig("plugins: a/b/c\n"), /`plugins` must be a list/);
+  });
+
+  it("rejects a top level that is not a mapping", () => {
+    assert.throws(() => parseAgentsConfig("- a\n- b\n"), /must be a mapping/);
+    assert.throws(() => parseAgentsConfig("just text\n"), /must be a mapping/);
+  });
+
+  it("names the file when the YAML is malformed", () => {
+    assert.throws(() => parseAgentsConfig("model: [unclosed\n"), /\.agents\/config\.yaml/);
+  });
+
+  it("starts every error with the file name", () => {
+    assert.throws(() => parseAgentsConfig("modle: x\n"), /^Error: `\.agents\/config\.yaml`/);
+  });
+});
+
+describe("readAgentsConfig", () => {
+  const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "agents-config-"));
+
+  it("falls back to defaults and BASE_BRANCH when no resolved file exists", () => {
+    assert.deepEqual(readAgentsConfig(tempDir(), { BASE_BRANCH: "trunk" }), {
+      setup: null,
+      model: DEFAULT_MODEL,
+      plugins: [...DEFAULT_PLUGINS],
+      brain: true,
+      baseBranch: "trunk",
+      codingStandardsFile: null,
+    });
+  });
+
+  it("falls back to main when neither the file nor BASE_BRANCH is set", () => {
+    assert.equal(readAgentsConfig(tempDir(), {}).baseBranch, "main");
+  });
+
+  it("reads the resolved file the resolver wrote", () => {
+    const dir = tempDir();
+    const resolved = {
+      setup: "make deps",
+      model: "claude-sonnet-5-5",
+      plugins: [],
+      brain: false,
+      baseBranch: "develop",
+      codingStandardsFile: "/opt/agents-config/agents-coding-standards.md",
+    };
+    fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify(resolved));
+    assert.deepEqual(readAgentsConfig(dir, { BASE_BRANCH: "ignored" }), resolved);
+  });
+
+  it("rejects a resolved file with a wrong field type", () => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify({ model: 3 }));
+    assert.throws(() => readAgentsConfig(dir, {}), /agents-config\.json/);
+  });
+});
