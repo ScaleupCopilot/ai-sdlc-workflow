@@ -111,7 +111,7 @@ echo '{"totals":{"inputTokens":140,"outputTokens":35815,"cacheCreationTokens":31
 DETAILS="$work/usage.json" status ok done
 check "later update patches the same comment" "$(awk '/--method PATCH/' "$work/gh.log" | awk '/comments\/555/' | wc -l | tr -d ' ')" "1"
 check "body has heading, bullet, usage and marker" \
-  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /in 140 · out 35.8k · cache write 310.4k · cache read 3.3M · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
+  "$(awk '/✅ done/ {a=1} /^- Picked up\./ {b=1} /tokens in 140 · tokens out 35.8k · cache write 310.4k · cache read 3.3M · \$1.23/ {c=1} /<!-- agent-status:1:j -->/ {d=1} END {print a b c d}' "$work/last-body.md")" "1111"
 check "heading uses the workflow name" "$(head -n1 "$work/last-body.md")" "**🤖 Agent Bug Fix — ✅ done**"
 check "raw usage JSON is not posted" "$(awk '/totalTokens|<details>/ {f=1} END {print f+0}' "$work/last-body.md")" "0"
 echo '{"totals":{"totalTokens":1500,"totalCost":0.5}}' >"$work/usage-total.json"
