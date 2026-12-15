@@ -53,7 +53,10 @@ if [ ! -s "$dir/comment-id" ] && [ ! -s "$dir/start" ]; then
   id=$(find_comment)
   if [ -n "$id" ] && GH_RETRY_ATTEMPTS=2 gh api "repos/${repo}/issues/comments/${id}" --jq .body >"$dir/previous.md" 2>/dev/null; then
     echo "$id" >"$dir/comment-id"
-    section start "$dir/previous.md" | awk '/^[0-9]+$/' | head -n1 >"$dir/start"
+    # The start time lives inside an HTML comment so it doesn't render: <!-- start:<epoch> -->.
+    # (Older comments kept it as a visible line between <!-- start --> and <!-- /start -->.)
+    { awk 'match($0, /^<!-- start:[0-9]+ -->$/) {print substr($0, 12, RLENGTH - 15)}' "$dir/previous.md"
+      section start "$dir/previous.md" | awk '/^[0-9]+$/'; } | head -n1 >"$dir/start"
     section block "$dir/previous.md" >"$dir/block.md"
     section log "$dir/previous.md" >"$dir/log.md"
   fi
@@ -108,7 +111,7 @@ body="$dir/body.md"
     printf '<!-- log -->\n'; cat "$dir/log.md"; [ -z "$(tail -c1 "$dir/log.md")" ] || echo; printf '<!-- /log -->\n\n'
   fi
   printf '<sub>%s%s · [workflow run](%s)</sub>\n' "$duration" "${usage:+ · $usage}" "$run_url"
-  printf '\n<!-- start -->\n%s\n<!-- /start -->\n%s\n' "$(cat "$dir/start")" "$marker"
+  printf '\n<!-- start:%s -->\n%s\n' "$(cat "$dir/start")" "$marker"
 } >"$body"
 
 id=""

@@ -81,6 +81,13 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
 
+      - name: Explain a failed token mint
+        if: failure() && steps.app-token.outcome == 'failure'
+        run: |
+          msg="Could not mint a GitHub App token. Check that the ai-sdlc-workflow App is installed on ${GITHUB_REPOSITORY} and that the caller passes the App's client ID (app-client-id input) and private key (AGENT_APP_PRIVATE_KEY secret)."
+          echo "::error title=GitHub App token::${msg}"
+          printf '### The agent run could not start\n\n%s\n\nNothing was posted on the issue or PR: posting needs that token.\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Detect issue shape
         id: shape
         env:
@@ -443,6 +450,13 @@ jobs:
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+
+      - name: Explain a failed token mint
+        if: failure() && steps.app-token.outcome == 'failure'
+        run: |
+          msg="Could not mint a GitHub App token. Check that the ai-sdlc-workflow App is installed on ${GITHUB_REPOSITORY} and that the caller passes the App's client ID (app-client-id input) and private key (AGENT_APP_PRIVATE_KEY secret)."
+          echo "::error title=GitHub App token::${msg}"
+          printf '### The agent run could not start\n\n%s\n\nNothing was posted on the issue or PR: posting needs that token.\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download the prepare files
         if: needs.prepare.outputs.proceed == 'true'

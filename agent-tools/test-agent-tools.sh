@@ -170,5 +170,21 @@ status ok failed "Broke."
 check "a block without a trailing newline is recovered intact by a fresh runner" \
   "$(awk '/^<!-- block -->$/ {s=1; next} /^<!-- \/block -->$/ {s=0} s' "$work/last-body.md")" "- ⏳ AC9 NoNewline"
 
+# The start time is hidden inside an HTML comment, and a fresh runner recovers it (old format too).
+rm -rf "$work/rt" "$work/gh.log" "$work/posted-id"
+status ok running "Picked up."
+echo 1000 >"$work/rt/agent-status/start"
+status ok running "Again."
+check "the start time renders nowhere: it sits inside <!-- start:N -->" \
+  "$(awk '/^[0-9]+$/ {bare++} /^<!-- start:1000 -->$/ {hidden++} END {print (bare+0) "/" (hidden+0)}' "$work/last-body.md")" "0/1"
+rm -rf "$work/rt"
+status ok running "Fresh."
+check "a fresh runner recovers the hidden start time" "$(cat "$work/rt/agent-status/start")" "1000"
+awk '/^<!-- start:[0-9]+ -->$/ {print "<!-- start -->"; print "2000"; print "<!-- /start -->"; next} {print}' \
+  "$work/last-body.md" >"$work/old-body.md" && cp "$work/old-body.md" "$work/last-body.md"
+rm -rf "$work/rt"
+status ok running "Old format."
+check "a fresh runner still reads the old visible start section" "$(cat "$work/rt/agent-status/start")" "2000"
+
 echo "agent-tools tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
