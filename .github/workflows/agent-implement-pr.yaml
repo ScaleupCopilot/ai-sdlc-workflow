@@ -1,0 +1,25 @@
+# Dogfood wrapper: this repo runs its own implement-pr agent. A consumer copies this file and
+# changes `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/implement-pr.yaml@v1
+# (see docs/SETUP.md).
+name: Fix PR Comments Agent
+
+on:
+  pull_request_target:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  implement-pr:
+    if: github.event.label.name == 'agent:implement'
+    concurrency:
+      group: agent-mutate-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/implement-pr.yaml
+    with:
+      app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+    secrets:
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

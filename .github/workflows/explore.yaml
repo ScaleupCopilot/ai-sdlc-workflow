@@ -145,7 +145,6 @@ jobs:
     permissions:
       contents: read
     env:
-      OUTPUT_DIR: ${{ runner.temp }}/out
       AGENTS_CONFIG_DIR: /opt/agents-config
     steps:
       - name: Check out the agent code
@@ -165,6 +164,7 @@ jobs:
         run: |
           bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
           echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
       - name: Download the prepare files
         uses: actions/download-artifact@v8
@@ -262,8 +262,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    env:
-      OUTPUT_DIR: ${{ runner.temp }}/out
     steps:
       - name: Check out the agent code
         uses: actions/checkout@v7
@@ -282,6 +280,7 @@ jobs:
         run: |
           bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
           echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
       - name: Mint app token
         id: app-token
