@@ -1,7 +1,7 @@
 // Works out which acceptance criteria this verify run checks, before the agent step.
 // Runs with GH_TOKEN after fetch-context.ts; writes verify_plan.json and, under Actions,
 // `run_agent=true|false` to GITHUB_OUTPUT so the agent step is skipped when nothing needs it.
-// Usage: npx tsx .sandcastle/agents-workflow/verify/prepare.ts
+// Usage: npx tsx agents/verify/prepare.ts
 import * as fs from "node:fs";
 import { fail, readContextFile, required, writeText } from "../shared/common";
 import { parseAcceptanceCriteria } from "../shared/acceptance-criteria";

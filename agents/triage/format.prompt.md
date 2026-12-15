@@ -49,7 +49,7 @@ Rules when reformatting:
 - The template includes a short problem statement and — where the issue
   describes a change with a clear done-state — an `## Acceptance criteria`
   section of `- [ ]` checkboxes. (The verify agent parses exactly that section;
-  see `.sandcastle/agents-workflow/shared/acceptance-criteria.ts`.)
+  see `agents/shared/acceptance-criteria.ts`.)
 - `formattedBody` must be the **complete** replacement body, not a diff.
 
 The skill is used here only to produce the restructured body text. You hold no

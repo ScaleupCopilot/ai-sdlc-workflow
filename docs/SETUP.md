@@ -174,7 +174,7 @@ map update or fails.
 
 ## Shared tools and retries
 
-`.github/agent-tools/` holds the scripts every job uses:
+`agent-tools/` holds the scripts every job uses:
 
 - `gh-retry.sh` is installed as `gh` at the front of `PATH`, so every `gh` call
   retries transient GitHub failures (5xx, timeouts, dropped connections, and a
@@ -190,7 +190,7 @@ map update or fails.
   create response doesn't produce a second status comment. A failed status
   update only logs a warning; it never fails the run.
 - `test-agent-tools.sh` tests both against stub `gh` binaries:
-  `bash .github/agent-tools/test-agent-tools.sh` (needs `jq` 1.6+).
+  `bash agent-tools/test-agent-tools.sh` (needs `jq` 1.6+).
 
 Each job copies these from the commit whose workflow file is running
 (`github.sha`), never from the PR branch, into a root-owned `/opt/agent-tools`,

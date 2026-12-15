@@ -2,7 +2,7 @@
 // Writes triage_issue.json, triage_candidates.json and triage_labels.json to OUTPUT_DIR, and
 // `run_agent=true|false` to GITHUB_OUTPUT so the agent + publish steps are skipped when the issue
 // is already triaged (the fire-once guard, in case a concurrent edit slipped past the gate).
-// Usage: npx tsx .sandcastle/agents-workflow/triage/prepare.ts
+// Usage: npx tsx agents/triage/prepare.ts
 import * as fs from "node:fs";
 import { fail, gh, required, writeJson } from "../shared/common";
 import { TRIAGE_MARKER_LABEL } from "../shared/triage-comments";

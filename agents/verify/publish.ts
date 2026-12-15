@@ -11,7 +11,7 @@
 //      open, else removes it from both.
 //   6. Writes the criteria checklist with verdicts for the status comment.
 // Writes nothing when the PR head moved during the run: the verdicts describe an older diff.
-// Usage: npx tsx .sandcastle/agents-workflow/verify/publish.ts
+// Usage: npx tsx agents/verify/publish.ts
 import { fail, required, writeText } from "../shared/common";
 import { parseAcceptanceCriteria, tickAcceptanceCriteria } from "../shared/acceptance-criteria";
 import {

@@ -5,7 +5,7 @@
 //   3. Reformats the body when the agent did and the body is unchanged since prepare.ts read it
 //      (so a concurrent human edit is never clobbered).
 //   4. Posts one possible-duplicate comment when the dedupe agent found one. Never closes.
-// Usage: npx tsx .sandcastle/agents-workflow/triage/publish.ts
+// Usage: npx tsx agents/triage/publish.ts
 import { fail, gh, required, writeText } from "../shared/common";
 import {
   buildDuplicateComment,

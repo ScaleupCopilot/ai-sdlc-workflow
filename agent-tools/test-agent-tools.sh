@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for gh-retry.sh and agent-status.sh against stub gh binaries. No network, no real gh.
-# Run: bash .github/agent-tools/test-agent-tools.sh   (needs bash and jq >= 1.6)
+# Run: bash agent-tools/test-agent-tools.sh   (needs bash and jq >= 1.6)
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

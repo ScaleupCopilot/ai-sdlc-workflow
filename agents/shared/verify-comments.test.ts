@@ -1,4 +1,4 @@
-// Run: npx tsx --test .sandcastle/agents-workflow/shared/*.test.ts
+// Run: npx tsx --test agents/shared/*.test.ts
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseAcceptanceCriteria } from "./acceptance-criteria";
