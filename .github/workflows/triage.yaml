@@ -3,7 +3,7 @@
 # agent-triaged so it fires once. It never closes an issue.
 #
 # Four jobs on separate runners (see docs/SETUP.md, "How a run is split"):
-#   gate     no token, event payload only: decides whether this issue should be triaged at all
+#   gate     built-in read-only token, no code: decides whether this issue should be triaged at all
 #   prepare  App token, central code only: labels, status, settings, issue and duplicate context
 #   agent    no GitHub credentials: Claude Code, the build-ticket skill, the setup command, the agent
 #   publish  App token, central code only: checks the agent's output, applies it, reports
@@ -35,7 +35,7 @@ env:
   STATUS_LABEL: agent:triage
 
 jobs:
-  # Reads only the event payload and runs no code, so it needs no token.
+  # Reads the event payload and the author's repo permission; runs no code from either repo.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -52,6 +52,8 @@ jobs:
           # Passed through env, never interpolated into the script, so its content can't inject.
           ISSUE_BODY: ${{ github.event.issue.body }}
           HAS_TRIAGED: ${{ contains(github.event.issue.labels.*.name, 'agent-triaged') }}
+          # Read-only built-in token, used only for the author's permission lookup.
+          GH_TOKEN: ${{ github.token }}
         run: |
           run=true
           # Skip bot-authored issues: the build-ticket skill already formats and labels them, so
@@ -68,8 +70,24 @@ jobs:
           # edit fires `edited` and triage runs then.
           chars=$(printf '%s' "$ISSUE_BODY" | tr -d '[:space:]' | wc -c)
           [ "$chars" -lt 20 ] && run=false
+          # Only authors with write access: anyone can open an issue on a public repo, and triage
+          # runs an agent on its body. Asked of the API rather than read from author_association,
+          # which GitHub fills from public org membership only, so a private org member shows up as
+          # CONTRIBUTOR or NONE. The legacy .permission field reports maintain as write and the
+          # triage role as read. A failed lookup (e.g. a stranger, 404) skips the issue.
+          permission=unchecked
+          if [ "$run" = true ]; then
+            if ! permission=$(gh api "repos/${GH_REPO}/collaborators/${ISSUE_AUTHOR}/permission" --jq .permission 2>&1); then
+              echo "::warning title=Triage gate::Could not read ${ISSUE_AUTHOR}'s permission on ${GH_REPO}: ${permission}"
+              permission="lookup failed"
+            fi
+            case "$permission" in
+              admin|write) ;;
+              *) run=false ;;
+            esac
+          fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "Triage gate: run=$run (author=$ISSUE_AUTHOR, state=$ISSUE_STATE, triaged=$HAS_TRIAGED, body chars=$chars)."
+          echo "Triage gate: run=$run (author=$ISSUE_AUTHOR, permission=$permission, state=$ISSUE_STATE, triaged=$HAS_TRIAGED, body chars=$chars)."
 
   prepare:
     needs: gate

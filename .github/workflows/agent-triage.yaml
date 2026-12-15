@@ -1,6 +1,7 @@
 # Dogfood wrapper: this repo runs its own triage agent. A consumer copies this file and changes
 # `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/triage.yaml@v1 (see docs/SETUP.md).
-# The body checks (bot author, already triaged, closed, empty body) are triage.yaml's gate job.
+# Every check (author has write access, bot author, already triaged, closed, empty body) is in
+# triage.yaml's gate job, so this wrapper has no if:.
 name: Issue Triage Agent
 
 on:
@@ -11,9 +12,6 @@ permissions: {}
 
 jobs:
   triage:
-    # Only issues from owners, members and collaborators: anyone can open an issue, and triage
-    # runs an agent on its body.
-    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
     concurrency:
       group: agent-triage-issue-${{ github.event.issue.number }}
       cancel-in-progress: false

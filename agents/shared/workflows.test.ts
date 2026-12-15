@@ -130,6 +130,7 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     [/\bnpx\b/, "runs npx, which resolves packages from the working directory"],
     [/\bnpm (ci|install|i)\b(?![^\n]*\s-g\b)/, "runs a project npm install; the setup command does that"],
     [/\bsecrets:\s*inherit\b/, "uses secrets: inherit"],
+    [/\bauthor_association\b/, "uses author_association, which reports a private org member as CONTRIBUTOR or NONE"],
   ] as const) {
     if (pattern.test(code)) problems.push(why);
   }
@@ -233,6 +234,13 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     }
   }
 
+  if (rules(agent)?.authorGate) {
+    const first = jobs.gate ?? jobs.prepare;
+    if (!(first?.steps ?? []).some((step) => /\/collaborators\/[^\n]*\/permission\b/.test(step.run ?? ""))) {
+      problems.push(`${jobs.gate ? "gate" : "prepare"}: must check the issue author's repo permission`);
+    }
+  }
+
   if (rules(agent)?.forkGate) {
     const first = jobs.gate ?? jobs.prepare;
     if (!/head\.repo\.full_name == github\.repository/.test(first?.if ?? "") || !/labeled/.test(first?.if ?? "")) {
@@ -255,12 +263,10 @@ export const checkWrapper = (file: string, text: string): string[] => {
     if (secrets !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") problems.push(`${name}: must pass exactly the two agent secrets`);
     if (job.with?.["app-client-id"] === undefined) problems.push(`${name}: must pass app-client-id`);
     if (job.concurrency === undefined) problems.push(`${name}: must set concurrency`);
-    if (!job.if) problems.push(`${name}: must gate on its trigger with if:`);
+    // An author-gated agent runs on every issue event; its called workflow's gate decides.
+    if (!job.if && !rules(agent)?.authorGate) problems.push(`${name}: must gate on its trigger with if:`);
     if (JSON.stringify(job.permissions) !== JSON.stringify({ contents: "read" })) {
       problems.push(`${name}: permissions must be exactly contents: read`);
-    }
-    if (rules(agent)?.authorGate && !/author_association/.test(job.if ?? "")) {
-      problems.push(`${name}: must only run for issues from owners, members and collaborators`);
     }
     if (rules(agent) && rules(agent).wrapper !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
   }
@@ -439,6 +445,8 @@ jobs:
         with: { client-id: "\${{ inputs.app-client-id }}", private-key: "\${{ secrets.AGENT_APP_PRIVATE_KEY }}" }
       - name: Resolve
         run: agent-tsx agents/shared/resolve-config.ts
+      - name: Check the author
+        run: gh api "repos/$GH_REPO/collaborators/$AUTHOR/permission" --jq .permission
   agent:
     needs: prepare
     runs-on: ubuntu-latest
@@ -499,7 +507,7 @@ on: { issues: { types: [labeled] } }
 permissions: {}
 jobs:
   fixture:
-    if: github.event.label.name == 'agent:fixture' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+    if: github.event.label.name == 'agent:fixture'
     concurrency: { group: fixture, cancel-in-progress: false }
     permissions: { contents: read }
     uses: ./.github/workflows/fixture.yaml
@@ -564,6 +572,10 @@ describe("checkCalledWorkflow", () => {
   it("flags consumer code in publish", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: ./scripts/post.sh"), /publish: step "Finish" runs code from the consumer/));
   it("flags the runner context in job env", () =>
     fires(broken("    needs: prepare\n    runs-on: ubuntu-latest", "    needs: prepare\n    runs-on: ubuntu-latest\n    env: { OUTPUT_DIR: \"${{ runner.temp }}/out\" }"), /runner context/));
+  it("flags a missing author permission check", () =>
+    fires(broken("collaborators/$AUTHOR/permission", "users/$AUTHOR"), /must check the issue author's repo permission/));
+  it("flags author_association", () =>
+    fires(broken("run: gh api", "if: github.event.issue.author_association == 'MEMBER'\n        run: gh api"), /author_association/));
   it("flags a missing fork gate", () => fires(broken(" || github.event.action == 'labeled'", ""), /refuse fork PRs/));
   it("flags a publish job that doesn't verify the prepare files", () =>
     fires(broken("run: /opt/agent-tools/handoff.sh verify", "run: echo"), /no step runs handoff\.sh verify/));
@@ -594,6 +606,6 @@ describe("checkWrapper", () => {
   it("flags a missing client id", () => fires(broken("with: { app-client-id: \"${{ vars.AGENT_APP_CLIENT_ID }}\" }", "with: {}", WRAPPER), /app-client-id/));
   it("flags missing concurrency", () => fires(broken("    concurrency: { group: fixture, cancel-in-progress: false }\n", "", WRAPPER), /concurrency/));
   it("flags extra permissions", () => fires(broken("permissions: { contents: read }", "permissions: { contents: write }", WRAPPER), /contents: read/));
-  it("flags a missing author gate", () =>
-    fires(broken(" && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.issue.author_association)", "", WRAPPER), /owners, members and collaborators/));
+  it("allows an author-gated wrapper without if:", () =>
+    assert.deepEqual(checkWrapper("agent-fixture.yaml", broken("    if: github.event.label.name == 'agent:fixture'\n", "", WRAPPER)), []));
 });
