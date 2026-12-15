@@ -11,6 +11,12 @@
 #   PROCEED                    needs.prepare.outputs.proceed; anything but "true" means prepare
 #                              stopped the run on purpose (a refusal it already reported)
 #   RETRY_LABEL                the label a human re-adds to retry (default STATUS_LABEL)
+#   RETRY_HINT                 replaces "Re-add `<RETRY_LABEL>` to retry." when set; set it
+#                              empty for no hint (e.g. a run no label starts)
+#   REMOVE_IN_PROGRESS         "false" to leave agent:in-progress alone (default true), for an
+#                              agent that runs beside the others and never set it
+#   QUIET_SUCCESS              "true" to report done only when this job already posted a status
+#                              (feature-map comments only when it changed something)
 #   ADD_BLOCKED                "false" to skip the agent:blocked label on failure (default true)
 #   FAILURE_REASON             a reason from an earlier job, used when set
 #   FAILURE_FILES              space-separated reason files, first non-empty one wins
@@ -26,6 +32,7 @@ set -uo pipefail
 number="${STATUS_NUMBER:?STATUS_NUMBER is required}"
 label="${STATUS_LABEL:?STATUS_LABEL is required}"
 retry="${RETRY_LABEL:-$label}"
+hint="${RETRY_HINT-Re-add \`${retry}\` to retry.}"
 repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
 status_tool="${AGENT_STATUS:-$(dirname "$0")/agent-status.sh}"
 
@@ -58,14 +65,16 @@ label_api() { # label_api <POST|DELETE> <label>
 
 case "$outcome" in
   success)
-    STATUS_DETAILS="${USAGE_FILE:-}" "$status_tool" done ;;
+    if [ "${QUIET_SUCCESS:-false}" != "true" ] || [ -s "${RUNNER_TEMP:-/tmp}/agent-status/comment-id" ]; then
+      STATUS_DETAILS="${USAGE_FILE:-}" "$status_tool" done
+    fi ;;
   failure)
     [ "${ADD_BLOCKED:-true}" = "false" ] || label_api POST agent:blocked || true
-    "$status_tool" failed "**Reason:** ${reason}. Re-add \`${retry}\` to retry." ;;
+    "$status_tool" failed "**Reason:** ${reason}.${hint:+ $hint}" ;;
   cancelled)
-    "$status_tool" failed "The run was cancelled or timed out. Re-add \`${retry}\` to retry." ;;
+    "$status_tool" failed "The run was cancelled or timed out.${hint:+ $hint}" ;;
   skipped) ;;
 esac
 
-label_api DELETE agent:in-progress 2>/dev/null || true
+[ "${REMOVE_IN_PROGRESS:-true}" = "false" ] || label_api DELETE agent:in-progress 2>/dev/null || true
 echo "$outcome"

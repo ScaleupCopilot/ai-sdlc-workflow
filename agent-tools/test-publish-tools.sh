@@ -87,6 +87,21 @@ finish success skipped success false
 check "a refusal from prepare only removes in-progress" \
   "$outcome/$( [ -e "$work/status.log" ] && echo status || echo none)/$(count 'labels/agent:in-progress' "$work/gh.log")" "skipped/none/1"
 
+RETRY_HINT="Edit the issue to retry." finish success failure success
+check "RETRY_HINT replaces the re-add text" "$(awk -F'|' '{print $2}' "$work/status.log")" \
+  "**Reason:** (no reason recorded; check the workflow run). Edit the issue to retry."
+RETRY_HINT="" finish success success cancelled
+check "an empty RETRY_HINT drops the hint" "$(awk -F'|' '{print $2}' "$work/status.log")" "The run was cancelled or timed out."
+REMOVE_IN_PROGRESS=false finish success failure success
+check "REMOVE_IN_PROGRESS=false leaves agent:in-progress alone" "$(count 'agent:in-progress' "$work/gh.log")" "0"
+
+rm -rf "$work/rt"
+RUNNER_TEMP="$work/rt" QUIET_SUCCESS=true finish success success success
+check "QUIET_SUCCESS posts nothing when this job wrote no status" "$( [ -e "$work/status.log" ] && echo status || echo none)" "none"
+mkdir -p "$work/rt/agent-status" && echo 5 >"$work/rt/agent-status/comment-id"
+RUNNER_TEMP="$work/rt" QUIET_SUCCESS=true finish success success success
+check "QUIET_SUCCESS still finishes a status this job wrote" "$(cut -d'|' -f1 "$work/status.log")" "done"
+
 # ---------- post-thread-replies.sh ----------
 replies() { # replies <json> [resolve]
   rm -f "$work/gh.log"

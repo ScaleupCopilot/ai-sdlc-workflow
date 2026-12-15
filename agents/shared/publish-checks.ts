@@ -123,8 +123,8 @@ export const AGENT_OUTPUTS: Record<string, Record<string, FileSpec>> = {
       }),
     ),
   },
-  implement: {},
-  "bug-fix": {},
+  implement: { "agent-pr-body.md": markdown },
+  "bug-fix": { "agent-pr-body.md": markdown },
   "feature-map": { "has_commits.txt": trueFalse },
 };
 

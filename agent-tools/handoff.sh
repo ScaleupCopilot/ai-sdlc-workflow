@@ -8,7 +8,8 @@
 #       Fails unless <dir> still has that digest. Publish runs it on the prepare artifact it
 #       downloaded, since the agent job (which runs PR code) could have replaced the artifact.
 #   handoff.sh collect <upload-dir>
-#       Agent job: copies the regular files in OUTPUT_DIR (no symlinks, none over 5 MB) into
+#       Agent job: copies the regular files in OUTPUT_DIR (no symlinks; only agent.bundle may be
+#       over 5 MB) into
 #       <upload-dir>, and writes agent.bundle with the commits after BUNDLE_BASE when there are
 #       any. Run it from the consumer checkout.
 #   handoff.sh merge <prepare-dir> <agent-dir> <output-dir>
@@ -33,7 +34,8 @@ digest() {
 
 copy_regular() { # copy_regular <from> <to>
   regular_files "$1" | while IFS= read -r name; do
-    if [ "$(wc -c <"$1/$name")" -gt "$max_bytes" ]; then
+    # The bundle is checked by push-bundle.sh and can be large (a merge from a far-ahead base).
+    if [ "$name" != agent.bundle ] && [ "$(wc -c <"$1/$name")" -gt "$max_bytes" ]; then
       echo "::warning::handoff: skipping $name (over 5 MB)"
       continue
     fi
