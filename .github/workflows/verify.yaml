@@ -401,7 +401,7 @@ jobs:
         run: |
           summary=$(cat "$OUTPUT_DIR/verify_status.txt" 2>/dev/null || echo "")
           state=running
-          [ "$PROCEED" = "true" ] || state=done
+          [ "$PROCEED" = "true" ] || state="done"
           STATUS_BLOCK="$OUTPUT_DIR/verify_checklist.md" /opt/agent-tools/agent-status.sh "$state" "$summary"
 
       - name: Finish

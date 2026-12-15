@@ -4,3 +4,7 @@ paths:
   .github/workflows/**/*.yaml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined'
+      # actionlint 1.7.12's copy of actions/create-github-app-token@v3 predates its client-id
+      # input (app-id is now deprecated). Drop these once actionlint knows client-id.
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'

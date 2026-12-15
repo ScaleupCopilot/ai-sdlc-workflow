@@ -156,7 +156,7 @@ jobs:
         if: steps.triage.outputs.run_agent != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: /opt/agent-tools/agent-status.sh done "This issue is already triaged (\`agent-triaged\`); nothing to do."
+        run: /opt/agent-tools/agent-status.sh "done" "This issue is already triaged (\`agent-triaged\`); nothing to do."
 
       - name: Pack the prepare files
         id: pack

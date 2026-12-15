@@ -90,6 +90,8 @@ jobs:
           sub_count=$(gh api "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/sub_issues" --jq 'length' 2>/dev/null || echo "0")
           owner="${GH_REPO%/*}"
           repo="${GH_REPO#*/}"
+          # The $vars below are GraphQL variables, not shell ones.
+          # shellcheck disable=SC2016
           parent_number=$(gh api graphql \
             -f query='query($owner: String!, $repo: String!, $num: Int!) { repository(owner: $owner, name: $repo) { issue(number: $num) { parent { number } } } }' \
             -f owner="$owner" -f repo="$repo" -F num="$ISSUE_NUMBER" \
