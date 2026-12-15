@@ -5,7 +5,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Needs input — 1 user question |
-| Change name | Move the Sandcastle agent code and agent tools into a central `ai-sdlc-workflow` repo |
+| Change name | Move the Sandcastle agent code and agent tools into a central `ScaleupCopilot/ai-sdlc-workflow` repo |
 | Related features | Brain page `sandcastle-agent-workflows`; next: `reusable-agent-workflows` |
 | Complexity | Medium — history-preserving move plus a standalone package and CI |
 | Blast radius | Low — nothing consumes the new repo until `reusable-agent-workflows` lands |
@@ -31,6 +31,6 @@
 
 ## Open questions
 
-- [ ] **User:** Which owner should the repo live under: `roughley` (personal) or the `ScaleupCopilot` org? An org gives org-wide Actions secrets. It also matters because one installation token only covers one owner's repos, and the private `ScaleupCopilot/sdlc-skills` checkout already needs a second token for that reason.
+- [X] **User:** Which owner should the repo live under: the repo should be ScaleupCopilot/ai-sdlc-workflow
 - [ ] **Agent:** Public or private? — default: private. Allow access from the owner's other repos under Settings → Actions → Access.
 - [ ] **Agent:** How to move the code? — default: `git filter-repo --path .sandcastle/agents-workflow --path .github/agent-tools`, then rename the paths.
