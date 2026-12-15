@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [migration, roadmap]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-15T15:19:45"
+updated: "2026-12-15T17:18:10"
 ---
 
 <!-- compiled_truth -->
@@ -63,3 +63,9 @@ Hard-coded `main` (e.g. `git rev-list --count main..HEAD` in implement), the mod
   summary: "Vendored build-ticket and build-feature-map from private ScaleupCopilot/sdlc-skills@402ca90 into skills/. Triage and feature-map install them from the pinned central code, so no agent needs the private skills repo and outside consumers can run all nine once the repo is public. Copies must be re-synced by hand if sdlc-skills changes."
   source: "issue #4 planning, 2026-12-15"
   affects: [central-agents-repo-migration, public-central-repo]
+
+- time: 2026-12-15T17:18:10
+  kind: decision
+  summary: "Nine reusable on: workflow_call workflows built (issue #4): prepare/agent/publish jobs, agent code from job.workflow_sha installed root-owned in /opt, explicit secrets plus app-client-id input; this repo dogfoods its own wrappers; end-to-end verification happens after merge via docs/VERIFY-WORKFLOWS.md."
+  source: "issue #4 branch issue-4-reusable-agent-workflows"
+  affects: [no-token-in-agent-step, public-central-repo]

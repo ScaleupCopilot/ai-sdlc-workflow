@@ -1,10 +1,12 @@
 # ai-sdlc-workflow
 
-Claude Code agents that work on GitHub issues and pull requests (explore, implement, review, verify, triage, update-branch, feature-map), plus the shell tools their workflows use.
+Claude Code agents that work on GitHub issues and pull requests (explore, implement, bug-fix, review, verify, implement-pr, triage, update-branch, feature-map), as reusable GitHub workflows any repo can call, plus the shell tools those workflows use.
 
 - `agents/` contains one folder per agent, each with its script and prompts. `agents/shared/` holds the code they share and its unit tests.
-- `agent-tools/` contains `gh-retry.sh`, a `gh` wrapper that retries transient failures; `agent-status.sh`, which writes each run's status comment; and their tests.
-- `docs/SETUP.md` explains how the agent workflows, the GitHub App and the token handling are set up.
+- `.github/workflows/<agent>.yaml` are the reusable workflows (`on: workflow_call`). `.github/workflows/agent-*.yaml` are this repo's own wrappers that call them, and the starting point for a consumer's.
+- `agent-tools/` contains the scripts the workflows run: installing the agent code under `/opt`, the `gh` retry wrapper, the status comment, the handoff between jobs, the checked push, and their tests.
+- `skills/` holds the `build-ticket` and `build-feature-map` skills that triage and feature-map install, vendored from `ScaleupCopilot/sdlc-skills`.
+- `docs/SETUP.md` explains how to adopt the workflows, how a run is split into jobs, and how the GitHub App and tokens are set up. `docs/RELEASING.md` covers releases and the `v1` tag; `docs/VERIFY-WORKFLOWS.md` is the post-merge checklist.
 - A repo using the agents can keep a `.agents/` folder (`CODING_STANDARDS.md`, and `config.yaml` for the setup command, model, plugins and brain). `docs/SETUP.md` ("Per-repo settings") describes it.
 - `docs/ai-sdlc-migration/` holds the tickets for moving the agents into this repo and making them reusable by other projects.
 
@@ -17,11 +19,11 @@ Needs Node 22+, plus bash and `jq` 1.6+ for the agent-tools tests.
 ```sh
 npm ci
 npm run typecheck   # tsc over agents/
-npm test            # every agents/**/*.test.ts, then agent-tools/test-agent-tools.sh
+npm test            # every agents/**/*.test.ts, then every agent-tools/test-*.sh
 ```
 
-CI runs the type-check and both test suites on every push to `main`, on every `v*` tag, and on every pull request. Runs on `main` and on tags are never cancelled, so every commit a consumer pins has a finished run.
+CI runs the type-check, both test suites and actionlint on every push to `main`, on every `v*` tag, and on every pull request. Runs on `main` and on tags are never cancelled, so every commit a consumer pins has a finished run.
 
 ## Versions
 
-Consumers pin a release tag such as `v1.0.0`.
+Consumers call the workflows at `@v1`, which moves to each `v1.x.y` release, or at a commit SHA with a version comment that Dependabot can bump. See `docs/RELEASING.md`.

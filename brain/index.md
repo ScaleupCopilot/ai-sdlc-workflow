@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-15T21:54:26.237Z._
+_Auto-generated. Last updated 2026-12-15T22:18:10.549Z._
 
 - [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
 - [central-agents-repo-migration](pages/central-agents-repo-migration.md) — category: project | tags: [migration, roadmap] | ## Goal
