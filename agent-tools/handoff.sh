@@ -36,7 +36,7 @@ copy_regular() { # copy_regular <from> <to>
   regular_files "$1" | while IFS= read -r name; do
     # The bundle is checked by push-bundle.sh and can be large (a merge from a far-ahead base).
     if [ "$name" != agent.bundle ] && [ "$(wc -c <"$1/$name")" -gt "$max_bytes" ]; then
-      echo "::warning::handoff: skipping $name (over 5 MB)"
+      echo "::warning::handoff: skipping $name (over $((max_bytes / 1024 / 1024)) MB)"
       continue
     fi
     cp "$1/$name" "$2/$name"
@@ -62,9 +62,10 @@ case "$cmd" in
     mkdir -p "$upload"
     [ -d "$out" ] && copy_regular "$out" "$upload"
     rm -f "$upload/agent.bundle"
-    if [ -n "$(git rev-list "$base..HEAD" 2>/dev/null)" ]; then
+    count=$(git rev-list --count "$base..HEAD" 2>/dev/null || echo 0)
+    if [ "$count" -gt 0 ]; then
       git bundle create "$upload/agent.bundle" HEAD "^$base"
-      echo "handoff: bundled $(git rev-list --count "$base..HEAD") commit(s) after ${base:0:12}"
+      echo "handoff: bundled $count commit(s) after ${base:0:12}"
     else
       echo "handoff: no commits after ${base:0:12}"
     fi ;;

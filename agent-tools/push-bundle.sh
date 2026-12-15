@@ -32,12 +32,13 @@ refuse() { # refuse <reason> [exit status]
   exit "${2:-1}"
 }
 safe_git() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-
-if [ ! -s "$bundle" ]; then
+no_commits() {
   echo "No commits to push."
   printf 'pushed=false\ncommits=0\nhead_sha=%s\n' "$expected" >>"$out"
   exit 0
-fi
+}
+
+[ -s "$bundle" ] || no_commits
 
 safe_git cat-file -e "${expected}^{commit}" 2>/dev/null || refuse "The publish checkout does not have ${expected:0:12}."
 safe_git fetch --quiet --no-tags --no-write-fetch-head "$bundle" "+HEAD:refs/agent/result" 2>/dev/null \
@@ -47,11 +48,7 @@ result=$(git rev-parse refs/agent/result)
 safe_git merge-base --is-ancestor "$expected" "$result" \
   || refuse "The agent's commits do not build on ${expected:0:12}; refusing to push."
 commits=$(git rev-list --count "$expected..$result")
-if [ "$commits" -eq 0 ]; then
-  echo "No commits to push."
-  printf 'pushed=false\ncommits=0\nhead_sha=%s\n' "$expected" >>"$out"
-  exit 0
-fi
+[ "$commits" -gt 0 ] || no_commits
 
 case "${FENCE:-}" in
   "") ;;

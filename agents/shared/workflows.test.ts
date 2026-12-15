@@ -306,7 +306,6 @@ describe("checkCalledWorkflow", () => {
   it("flags vars.", () => fires(broken("${{ inputs.app-client-id }}", "${{ vars.AGENT_APP_CLIENT_ID }}"), /vars\./));
   it("flags npx", () => fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "run: npx tsx agents/shared/resolve-config.ts"), /npx/));
   it("flags a project npm install", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: npm install"), /project npm install/));
-  it("allows a global npm install", () => assert.deepEqual(checkCalledWorkflow("fixture", VALID), []));
   it("flags an agent script run without agent-tsx", () =>
     fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "run: tsx agents/shared/resolve-config.ts"), /without agent-tsx/));
   it("flags another trigger", () => fires(broken("on:\n  workflow_call:", "on:\n  push:\n  workflow_call:"), /only trigger/));

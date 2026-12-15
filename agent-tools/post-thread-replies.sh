@@ -19,17 +19,16 @@ pr="${PR_NUMBER:?PR_NUMBER is required}"
 repo="${GH_REPO:?GH_REPO is required}"
 
 count=$(jq 'length' "$replies")
-i=0
-while [ "$i" -lt "$count" ]; do
-  comment_id=$(jq -r ".[$i].commentId" "$replies")
-  body=$(jq -r ".[$i].body" "$replies")
-  resolved=$(jq -r ".[$i].resolved // false" "$replies")
-  thread_id=$(jq -r ".[$i].threadId // empty" "$replies")
+# One reply per line on fd 3, so the gh calls in the loop can't read the list from stdin.
+while IFS= read -r reply <&3; do
+  comment_id=$(jq -r '.commentId' <<<"$reply")
+  body=$(jq -r '.body' <<<"$reply")
+  resolved=$(jq -r '.resolved // false' <<<"$reply")
+  thread_id=$(jq -r '.threadId // empty' <<<"$reply")
   rest_id=$(gh api graphql -f query='query($id:ID!){ node(id:$id){ ... on PullRequestReviewComment { databaseId } } }' \
     -F id="$comment_id" --jq '.data.node.databaseId' || true)
   if [ -z "$rest_id" ] || [ "$rest_id" = "null" ]; then
     echo "Could not resolve REST id for $comment_id; skipping" >&2
-    i=$((i + 1))
     continue
   fi
   gh api --method POST "repos/${repo}/pulls/${pr}/comments/${rest_id}/replies" -f body="$body" --silent
@@ -37,6 +36,5 @@ while [ "$i" -lt "$count" ]; do
     gh api graphql -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread { isResolved } } }' \
       -F id="$thread_id" --silent || echo "::warning::Could not resolve thread $thread_id"
   fi
-  i=$((i + 1))
-done
+done 3< <(jq -c '.[]' "$replies")
 echo "Posted replies for $count thread(s)."

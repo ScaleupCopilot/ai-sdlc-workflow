@@ -39,20 +39,21 @@ const oneOf =
   (value, label) =>
     allowed.includes(value as string) ? [] : [`${label} must be ${allowed.join(" or ")}`];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** An object with exactly these optional-or-required keys and no others. */
 const object =
   (fields: Record<string, Check>): Check =>
   (value, label) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return [`${label} must be an object`];
-    const record = value as Record<string, unknown>;
-    const unexpected = Object.keys(record)
+    if (!isRecord(value)) return [`${label} must be an object`];
+    const unexpected = Object.keys(value)
       .filter((key) => !(key in fields))
       .map((key) => `${label} has unexpected key \`${key}\``);
-    return [...unexpected, ...Object.entries(fields).flatMap(([key, check]) => check(record[key], `${label}.${key}`))];
+    return [...unexpected, ...Object.entries(fields).flatMap(([key, check]) => check(value[key], `${label}.${key}`))];
   };
 
-const anyObject: Check = (value, label) =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? [] : [`${label} must be an object`];
+const anyObject: Check = (value, label) => (isRecord(value) ? [] : [`${label} must be an object`]);
 
 const array =
   (item: Check): Check =>
