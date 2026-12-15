@@ -206,3 +206,77 @@ token. PRs opened before a change to the tools still get the current versions.
 - **Not a personal access token:** GitHub credits every action to the token's
   owner, so the agent's work would look like a person's. A long-lived personal
   token would also be exposed to every step of the job.
+
+## Per-repo settings (`.agents/`)
+
+Each repo that uses the agents can keep a `.agents/` folder. Both files in it are optional:
+
+- `.agents/CODING_STANDARDS.md`: the project's coding standards. When it exists, the
+  implement, bug-fix, explore, review, verify and update-branch prompts point the agent at it.
+  When it doesn't, the prompts don't mention coding standards.
+- `.agents/config.yaml`:
+
+  ```yaml
+  setup: npm ci          # installs the project's dependencies; omit to run no project install
+  model: claude-opus-4-8 # the Claude model the agents run on
+  plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
+    - "@EveryInc/every-marketplace/compound-engineering"
+  brain: false           # whether to install and mention the brain tools
+  ```
+
+| Key | Default when missing |
+|---|---|
+| `setup` | No project install. A new consumer may not use npm. |
+| `model` | `claude-opus-4-8` |
+| `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
+| `brain` | `true` |
+
+An unknown key or a wrong type fails the run, and the status comment names the field (for
+example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
+
+**Read from the default branch only.** Both files are read from the default branch's git
+objects, never from the PR branch or the working tree. A PR that edits `.agents/` doesn't change
+the settings its own run uses. The change takes effect once it is merged.
+
+The agents' base branch is the repo's default branch
+(`github.event.repository.default_branch`), not a hard-coded `main`. They count commits and
+diff PRs against `origin/<default branch>`.
+
+### How the workflows apply it
+
+`agents/shared/resolve-config.ts` turns `.agents/` into settings. Each agent workflow runs these
+steps in order. The reusable workflows (`reusable-agent-workflows`, #4) wire them in.
+
+1. Check out the **base repository**, never a fork's head repository, with `fetch-depth: 0`, so
+   `origin/<default branch>` exists. The resolver fails if that ref is missing, rather than
+   silently using the defaults.
+2. Set up Node and install this repo's own dependencies in the agent-code checkout. This is
+   separate from the consumer's `setup` command, which may be empty.
+3. Run the resolver from the central pinned ref (the root-owned agent-code copy), never from the
+   PR working tree:
+
+   ```sh
+   DEFAULT_BRANCH='${{ github.event.repository.default_branch }}' OUTPUT_DIR="$RUNNER_TEMP" \
+     npx tsx /opt/<agent-code>/agents/shared/resolve-config.ts
+   ```
+
+   Run it with the consumer checkout as the working directory. It writes `agents-config.json`
+   (and `agents-coding-standards.md` when the repo has standards) to `OUTPUT_DIR`, and the
+   step outputs `base_branch`, `setup`, `plugins` (one per line) and `brain`. Set
+   `AGENTS_CONFIG_REF` only to a trusted ref, never to a value a PR controls.
+4. Copy those files into a root-owned, read-only `/opt/agents-config`, and set
+   `AGENTS_CONFIG_DIR=/opt/agents-config` for later steps. This must happen before any PR code
+   runs. Under `pull_request_target`, the setup command runs the PR's own install scripts, which
+   could otherwise rewrite the resolved settings.
+5. Use the step outputs:
+   - `setup`: run it as the project install step, or skip that step when it is empty. The step
+     never holds a GitHub token.
+   - `plugins`: install each with `npx claude-plugins install`.
+   - `brain`: check out and install the brain tools only when `true`.
+   - `base_branch`: the checkout `ref` for issue runs, `gh pr create --base`, the push step's
+     `git rev-list --count origin/<base_branch>..HEAD`, and the feature-map gate's diff. The
+     `git fetch origin main:main` steps are no longer needed.
+
+Agent scripts read the settings from `AGENTS_CONFIG_DIR` (else `OUTPUT_DIR`) once, before the
+agent starts. Without the file, as in workflows that don't run the resolver yet, they use the
+defaults with base branch `main`.
