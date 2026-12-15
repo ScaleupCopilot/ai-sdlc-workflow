@@ -1,0 +1,12 @@
+# Brain Index
+
+_Auto-generated. Last updated 2026-12-15T15:19:49.806Z._
+
+- [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
+- [central-agents-repo-migration](pages/central-agents-repo-migration.md) — category: project | tags: [migration, roadmap] | ## Goal
+- [feature-map-path-fence](pages/feature-map-path-fence.md) — category: decision | tags: [agents, security] | ## Decision
+- [github-app-identity](pages/github-app-identity.md) — category: decision | tags: [security, github] | ## Decision
+- [label-driven-pipeline](pages/label-driven-pipeline.md) — category: concept | tags: [agents, github] | ## Definition
+- [no-token-in-agent-step](pages/no-token-in-agent-step.md) — category: decision | tags: [security, architecture] | ## Decision
+- [produce-then-extract](pages/produce-then-extract.md) — category: decision | tags: [agents, sandcastle] | ## Decision
+- [verify-owns-acceptance](pages/verify-owns-acceptance.md) — category: decision | tags: [agents, verify] | ## Decision
