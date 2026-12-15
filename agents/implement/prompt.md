@@ -4,7 +4,7 @@
 
 When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 
-You are on branch `{{BRANCH}}`, already created from `main`.
+You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # ISSUE
 
@@ -14,9 +14,7 @@ You are on branch `{{BRANCH}}`, already created from `main`.
 
 Read the project's domain and architecture docs before changing code:
 
-- `CONTEXT.md`
-- `docs/adr/` if relevant
-- `.sandcastle/CODING_STANDARDS.md`
+{{PROJECT_DOCS}}
 
 Explore the repo and relevant tests before editing. Check for any files or work that is currently on the branch, that may contribute to the current task / issue - don't re-perform that same work, use what's available.
 

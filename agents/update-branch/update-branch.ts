@@ -15,6 +15,7 @@ import {
   standardSchema,
   writeText,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { runWithExtraction } from "../shared/run-with-extraction";
 
 interface UpdateBranchOutput {
@@ -77,6 +78,7 @@ try {
       BASE_REF,
       PR_VIEW:
         readContextFile(PR_VIEW_FILE).trim() || "(PR details unavailable)",
+      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
     },
     output: sandcastle.Output.object({
       tag: "output",

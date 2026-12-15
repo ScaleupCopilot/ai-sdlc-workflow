@@ -10,6 +10,7 @@ import {
   writeJson,
   writeText,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { loadPullRequestContext } from "../shared/review-context";
 import {
   filterInlineComments,
@@ -39,6 +40,7 @@ try {
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
       PR_COMMENTS_JSON: context.prCommentsJson,
+      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
     },
     output: sandcastle.Output.object({
       tag: "output",

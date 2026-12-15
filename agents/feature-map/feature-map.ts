@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import { claudeAgent, fail, required, sh, writeText } from "../shared/common";
+import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import {
   fenceViolations,
   FEATURE_MAP_PREFIX,
@@ -25,6 +26,8 @@ try {
       PR_NUMBER,
       BRANCH,
       FEATURE_MAP_PREFIX,
+      BASE_BRANCH: loadAgentsConfig().baseBranch,
+      BRAIN_NOTE: brainNote(loadAgentsConfig()),
     },
   });
 

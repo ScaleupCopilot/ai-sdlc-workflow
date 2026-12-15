@@ -11,6 +11,7 @@ import {
   readContextFile,
   required,
 } from "../shared/common";
+import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -31,6 +32,8 @@ try {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       BRANCH,
+      BASE_BRANCH: loadAgentsConfig().baseBranch,
+      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
       ISSUE_CONTEXT: issueContext,
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },

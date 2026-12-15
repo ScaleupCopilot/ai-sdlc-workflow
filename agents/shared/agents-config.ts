@@ -116,6 +116,28 @@ export const readAgentsConfig = (
   return checkResolved(parsed, dir);
 };
 
+/**
+ * The `{{PROJECT_DOCS}}` prompt argument: the docs an agent should read. The conventions are
+ * listed "if present"; the coding standards appear only when the default branch has them.
+ */
+export const projectDocs = (config: ResolvedAgentsConfig): string =>
+  [
+    "- `CONTEXT.md`, if present",
+    "- `docs/adr/`, if present and relevant",
+    "- `docs/plans/`, if present and relevant",
+    ...(config.codingStandardsFile
+      ? [
+          `- \`${config.codingStandardsFile}\`: the project's coding standards (its \`.agents/CODING_STANDARDS.md\` on \`${config.baseBranch}\`)`,
+        ]
+      : []),
+  ].join("\n");
+
+/** The `{{BRAIN_NOTE}}` prompt argument: a line about the `brain` CLI, or "" when brain is off. */
+export const brainNote = (config: ResolvedAgentsConfig): string =>
+  config.brain
+    ? "- You may read brain context with the `brain` CLI. Do not write brain content in this run, since the path fence forbids it."
+    : "";
+
 let cached: ResolvedAgentsConfig | undefined;
 
 /** The resolved config for this run, read once so later edits to the file can't change it. */

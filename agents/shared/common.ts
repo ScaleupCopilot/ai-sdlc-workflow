@@ -84,7 +84,7 @@ export const writeText = (filename: string, value: string): void => {
   fs.writeFileSync(path.join(outputDir(), filename), value);
 };
 
-/** Claude Code on the model the consumer's `.agents/config.yaml` sets (default claude-opus-4-8). */
+/** Claude Code on the model the consumer's `.agents/config.yaml` sets, else DEFAULT_MODEL. */
 export const claudeAgent = () =>
   sandcastle.claudeCode(loadAgentsConfig().model, {
     env: {

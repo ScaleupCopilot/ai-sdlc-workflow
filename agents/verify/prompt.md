@@ -74,8 +74,10 @@ For each criterion, decide one status:
 
 Ground your assessment in the actual change:
 
-- Read `CONTEXT.md`, relevant ADRs, and `.sandcastle/CODING_STANDARDS.md` for
-  domain context.
+- Read the project's docs, where they exist, for domain context:
+
+{{PROJECT_DOCS}}
+
 - Read the files the diff touches. You MAY run focused, read-only tests to
   confirm behaviour where that is cheap and relevant.
 - Prefer evidence over assertion — point at the code.
