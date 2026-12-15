@@ -268,7 +268,9 @@ steps in order. The reusable workflows (`reusable-agent-workflows`, #4) wire the
    `AGENTS_CONFIG_DIR=/opt/agents-config` for later steps. This must happen before any PR code
    runs. Under `pull_request_target`, the setup command runs the PR's own install scripts, which
    could otherwise rewrite the resolved settings.
-5. Use the step outputs:
+5. Use the step outputs. Pass each into a `run:` script through `env:`, never by putting
+   `${{ steps.<id>.outputs.<name> }}` inline in the script, so shell characters in a setup command
+   can't change the script around it:
    - `setup`: run it as the project install step, or skip that step when it is empty. The step
      never holds a GitHub token.
    - `plugins`: install each with `npx claude-plugins install`.
@@ -277,6 +279,8 @@ steps in order. The reusable workflows (`reusable-agent-workflows`, #4) wire the
      `git rev-list --count origin/<base_branch>..HEAD`, and the feature-map gate's diff. The
      `git fetch origin main:main` steps are no longer needed.
 
-Agent scripts read the settings from `AGENTS_CONFIG_DIR` (else `OUTPUT_DIR`) once, before the
-agent starts. Without the file, as in workflows that don't run the resolver yet, they use the
-defaults with base branch `main`.
+Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent starts. They
+never read the runner-writable `OUTPUT_DIR` copy. If `AGENTS_CONFIG_DIR` is set but holds no
+`agents-config.json`, the agent fails. If it is unset, as in workflows that don't run the
+resolver yet, the agents use the defaults with base branch `BASE_BRANCH`, else `main`, and their
+prompts don't mention coding standards.

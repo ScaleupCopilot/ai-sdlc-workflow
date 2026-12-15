@@ -54,9 +54,13 @@ export const defaultSettings = (): AgentsSettings => ({
   brain: true,
 });
 
-/** Where the resolved config lives: AGENTS_CONFIG_DIR, else OUTPUT_DIR, else /tmp. */
-export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.AGENTS_CONFIG_DIR || env.OUTPUT_DIR || "/tmp";
+/**
+ * Where the resolved config lives: AGENTS_CONFIG_DIR, the root-owned directory the workflow
+ * copies the resolver's output into. Undefined when the workflow runs no resolver. There is no
+ * fallback to OUTPUT_DIR, because PR code can write there.
+ */
+export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string | undefined =>
+  env.AGENTS_CONFIG_DIR || undefined;
 
 export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
@@ -90,22 +94,30 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
 };
 
 /**
- * Reads the resolved config from `dir`. When the resolver has not run there, returns the
- * defaults with the base branch from BASE_BRANCH, else DEFAULT_BASE_BRANCH.
+ * Reads the resolved config from `dir`. With no `dir` (the workflow runs no resolver), returns
+ * the defaults with the base branch from BASE_BRANCH, else DEFAULT_BASE_BRANCH. With a `dir`,
+ * the file must be there: a missing file means the workflow is miswired, so it fails rather
+ * than silently running with the defaults.
  */
 export const readAgentsConfig = (
-  dir: string,
+  dir: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedAgentsConfig => {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(path.join(dir, AGENTS_CONFIG_FILE), "utf8");
-  } catch {
+  if (!dir) {
     return {
       ...defaultSettings(),
       baseBranch: env.BASE_BRANCH || DEFAULT_BASE_BRANCH,
       codingStandardsFile: null,
     };
+  }
+  const file = path.join(dir, AGENTS_CONFIG_FILE);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    throw new Error(
+      `AGENTS_CONFIG_DIR is set but ${file} could not be read (${(error as Error).message}); the resolve-config step must run first`,
+    );
   }
   let parsed: unknown;
   try {

@@ -11,11 +11,17 @@ This is not a fresh review. Focus on the PR conversation and unresolved feedback
 
 {{LINKED_ISSUE}}
 
-# CURRENT DIFF TO MAIN
+# CURRENT DIFF TO {{BASE_BRANCH}}
 
 ```diff
 {{DIFF_TO_MAIN}}
 ```
+
+# PROJECT DOCS
+
+Read the project's docs where they exist:
+
+{{PROJECT_DOCS}}
 
 # PR COMMENTS
 

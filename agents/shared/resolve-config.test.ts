@@ -63,9 +63,23 @@ describe("resolveAgentsConfig", () => {
     assert.equal(readAgentsConfig(outputDir, {}).model, "from-default");
   });
 
+  it("reads AGENTS_CONFIG_REF instead of the default branch when one is given", () => {
+    const repo = makeClone("main", { ".agents/config.yaml": "model: from-default\n" });
+    git(repo, "checkout", "-q", "-b", "pinned");
+    fs.writeFileSync(path.join(repo, ".agents/config.yaml"), "model: from-pinned\n");
+    git(repo, "commit", "-q", "-am", "pinned config");
+    git(repo, "tag", "pinned-config");
+    const { config } = run(repo, "main", { ref: "pinned-config" });
+    assert.equal(config.model, "from-pinned");
+    assert.equal(config.baseBranch, "main");
+  });
+
   it("gives the defaults when the default branch has no .agents folder", () => {
     const repo = makeClone("main", {});
-    const { config, outputDir } = run(repo, "main");
+    const outputDir = tempDir("resolve-out-");
+    // A stale copy from an earlier run in the same directory must not survive.
+    fs.writeFileSync(path.join(outputDir, CODING_STANDARDS_COPY), "stale standards\n");
+    const config = resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" });
     assert.deepEqual(config, {
       setup: null,
       model: DEFAULT_MODEL,

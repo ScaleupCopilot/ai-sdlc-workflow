@@ -24,6 +24,7 @@ const BRANCH = required("BRANCH");
 
 try {
   const context = loadPullRequestContext();
+  const config = loadAgentsConfig();
 
   const result = await runWithExtraction({
     name: `review-pr-${PR_NUMBER}`,
@@ -40,7 +41,8 @@ try {
       LINKED_ISSUE: context.linkedIssue,
       DIFF_TO_MAIN: context.diff,
       PR_COMMENTS_JSON: context.prCommentsJson,
-      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
+      BASE_BRANCH: config.baseBranch,
+      PROJECT_DOCS: projectDocs(config),
     },
     output: sandcastle.Output.object({
       tag: "output",

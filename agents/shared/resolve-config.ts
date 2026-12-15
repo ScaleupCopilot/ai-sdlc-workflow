@@ -47,19 +47,18 @@ const gitSucceeds = (repoDir: string, args: string[]): boolean => {
 };
 
 /**
- * A file's content at `ref`, or null when the ref has no such file. The caller has already
- * verified the ref, so a failed `git show` means the file is missing.
+ * A file's content at `ref`, or null when the ref has no such file. Existence is checked
+ * first, so any other git failure (a broken object, an oversized file) throws instead of
+ * being mistaken for a missing file.
  */
 const readAtRef = (repoDir: string, ref: string, file: string): string | null => {
-  try {
-    return execFileSync("git", ["show", `${ref}:${file}`], {
-      cwd: repoDir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch {
-    return null;
-  }
+  if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${file}`])) return null;
+  return execFileSync("git", ["show", `${ref}:${file}`], {
+    cwd: repoDir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 16 * 1024 * 1024,
+  });
 };
 
 /**

@@ -106,6 +106,7 @@ describe("prompt placeholders", () => {
       const text = fs.readFileSync(promptPath, "utf8");
       assert.doesNotMatch(text, /\.sandcastle\//, promptPath);
       assert.doesNotMatch(text, /created from `main`/, promptPath);
+      assert.doesNotMatch(text, /DIFF TO MAIN/, promptPath);
     }
   });
 });

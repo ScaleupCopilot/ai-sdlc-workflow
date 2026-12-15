@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, security, consumers]
 created: "2026-12-15T14:42:11"
-updated: "2026-12-15T14:42:11"
+updated: "2026-12-15T14:49:14"
 ---
 
 <!-- compiled_truth -->
@@ -21,7 +21,8 @@ A consumer repo keeps `.agents/CODING_STANDARDS.md` and an optional `.agents/con
 - Missing `setup` runs **no** project install (a new consumer may not use npm). Defaults: model `claude-opus-4-8`, the four plugins `startup-sourcing` used, brain on, base branch = default branch.
 - Unknown keys and wrong types fail the run and name the field. Validation is hand-rolled, matching `agents/shared/common.ts`, not Zod. `yaml` is imported only by the resolver, never by agent scripts.
 - Agents compare against `origin/<baseBranch>` (a local branch of that name may not exist) and run git with argument arrays.
-- Without `agents-config.json` (workflows that predate the resolver) scripts use the defaults with base `main`.
+- Scripts read only `AGENTS_CONFIG_DIR`, never the runner-writable `OUTPUT_DIR`. If it is set but holds no `agents-config.json`, the run fails (fail closed: a miswired workflow must not silently get defaults). Only when it is unset (workflows that predate the resolver) do scripts use the defaults with base `BASE_BRANCH`, else `main`.
+- The resolver treats a `.agents/` file as absent only when `git cat-file -e` says so; any other git read error fails the run.
 
 ## Status
 Code and docs landed for #5 on 2026-12-15. Wiring into the workflows is #4 (`docs/SETUP.md` "Per-repo settings" holds the ordered contract). Related: [[central-agents-repo-migration]], [[no-token-in-agent-step]].
@@ -39,4 +40,10 @@ Code and docs landed for #5 on 2026-12-15. Wiring into the workflows is #4 (`doc
   kind: decision
   summary: initial decision
   source: "issue #5"
+  affects: [consumer-agents-config]
+
+- time: 2026-12-15T14:49:14
+  kind: decision
+  summary: "Loader fails closed: AGENTS_CONFIG_DIR only, missing file is an error"
+  source: "issue #5 code review"
   affects: [consumer-agents-config]
