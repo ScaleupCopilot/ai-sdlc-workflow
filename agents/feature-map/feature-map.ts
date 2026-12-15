@@ -16,6 +16,7 @@ const BRANCH = required("BRANCH");
 try {
   const preRunHead = sh("git rev-parse HEAD").trim();
 
+  const config = loadAgentsConfig();
   await sandcastle.run({
     name: `feature-map-pr-${PR_NUMBER}`,
     agent: claudeAgent(),
@@ -26,8 +27,8 @@ try {
       PR_NUMBER,
       BRANCH,
       FEATURE_MAP_PREFIX,
-      BASE_BRANCH: loadAgentsConfig().baseBranch,
-      BRAIN_NOTE: brainNote(loadAgentsConfig()),
+      BASE_BRANCH: config.baseBranch,
+      BRAIN_NOTE: brainNote(config),
     },
   });
 

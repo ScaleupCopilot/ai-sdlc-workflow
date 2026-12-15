@@ -1,7 +1,7 @@
 // Parses and checks `.agents/config.yaml`. Only resolve-config.ts imports this, so the agents
 // themselves never load the `yaml` package.
 import { parse } from "yaml";
-import { defaultSettings, type AgentsSettings } from "./agents-config";
+import { defaultSettings, isNonEmptyString, type AgentsSettings } from "./agents-config";
 
 const FILE = "`.agents/config.yaml`";
 const KEYS = ["setup", "model", "plugins", "brain"] as const;
@@ -9,7 +9,7 @@ const KEYS = ["setup", "model", "plugins", "brain"] as const;
 const invalid = (message: string): Error => new Error(`${FILE}: ${message}`);
 
 const nonEmptyString = (value: unknown, field: string): string => {
-  if (typeof value !== "string" || value.trim().length === 0) {
+  if (!isNonEmptyString(value)) {
     throw invalid(`\`${field}\` must be a non-empty string`);
   }
   return value;

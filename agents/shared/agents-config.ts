@@ -10,7 +10,7 @@ import * as path from "node:path";
 
 export const DEFAULT_MODEL = "claude-opus-4-8";
 
-/** The plugins every agent except feature-map installed before `.agents/config.yaml` existed. */
+/** The default plugin set, installed by every agent except feature-map (which installs its own skill). */
 export const DEFAULT_PLUGINS: readonly string[] = [
   "@MoxyWolfLLC/moxywolf-plugins/ponytail",
   "@EveryInc/every-marketplace/compound-engineering",
@@ -18,7 +18,7 @@ export const DEFAULT_PLUGINS: readonly string[] = [
   "@mattpocock/mattpocock/mattpocock-skills",
 ];
 
-/** Used only when no resolved config exists and BASE_BRANCH is unset, as before this config. */
+/** The base branch when no resolved config exists and BASE_BRANCH is unset. */
 export const DEFAULT_BASE_BRANCH = "main";
 
 /** The resolver's output, read by the agent scripts. */
@@ -58,7 +58,7 @@ export const defaultSettings = (): AgentsSettings => ({
 export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string =>
   env.AGENTS_CONFIG_DIR || env.OUTPUT_DIR || "/tmp";
 
-const isNonEmptyString = (value: unknown): value is string =>
+export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
 const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
@@ -90,8 +90,8 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
 };
 
 /**
- * Reads the resolved config from `dir`. When the resolver has not run (workflows that predate
- * it), returns the defaults with the base branch from BASE_BRANCH, else `main`.
+ * Reads the resolved config from `dir`. When the resolver has not run there, returns the
+ * defaults with the base branch from BASE_BRANCH, else DEFAULT_BASE_BRANCH.
  */
 export const readAgentsConfig = (
   dir: string,

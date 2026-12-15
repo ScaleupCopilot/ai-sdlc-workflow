@@ -46,18 +46,24 @@ const gitSucceeds = (repoDir: string, args: string[]): boolean => {
   }
 };
 
-/** A file's content at `ref`, or null when the ref has no such file. */
+/**
+ * A file's content at `ref`, or null when the ref has no such file. The caller has already
+ * verified the ref, so a failed `git show` means the file is missing.
+ */
 const readAtRef = (repoDir: string, ref: string, file: string): string | null => {
-  if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${file}`])) return null;
-  return execFileSync("git", ["show", `${ref}:${file}`], {
-    cwd: repoDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  try {
+    return execFileSync("git", ["show", `${ref}:${file}`], {
+      cwd: repoDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch {
+    return null;
+  }
 };
 
 /**
- * Appends outputs in GitHub's multiline form. The delimiter is random per write, and a value
+ * Formats outputs in GitHub's multiline form. The delimiter is random per write, and a value
  * that contains it is refused, so a value can never end early and inject another output.
  */
 export const formatGithubOutput = (outputs: Record<string, string>): string =>
@@ -104,10 +110,11 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
 
   const settings = parseAgentsConfig(readAtRef(repoDir, ref, CONFIG_PATH));
   const standards = readAtRef(repoDir, ref, STANDARDS_PATH);
+  const hasStandards = standards !== null;
 
   fs.mkdirSync(outputDir, { recursive: true });
   const copyPath = path.join(outputDir, CODING_STANDARDS_COPY);
-  if (standards !== null) {
+  if (hasStandards) {
     fs.writeFileSync(copyPath, standards);
   } else {
     fs.rmSync(copyPath, { force: true });
@@ -118,7 +125,7 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
       {
         ...settings,
         baseBranch: defaultBranch,
-        codingStandardsFile: standards !== null ? CODING_STANDARDS_COPY : null,
+        codingStandardsFile: hasStandards ? CODING_STANDARDS_COPY : null,
       },
       null,
       2,
@@ -140,7 +147,7 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   return {
     ...settings,
     baseBranch: defaultBranch,
-    codingStandardsFile: standards !== null ? copyPath : null,
+    codingStandardsFile: hasStandards ? copyPath : null,
   };
 };
 

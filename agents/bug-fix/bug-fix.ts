@@ -22,6 +22,7 @@ try {
     readContextFile(ISSUE_CONTEXT_FILE).trim() ||
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
+  const config = loadAgentsConfig();
   const result = await sandcastle.run({
     name: `fix-bug-#${ISSUE_NUMBER}`,
     agent: claudeAgent(),
@@ -32,8 +33,8 @@ try {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       BRANCH,
-      BASE_BRANCH: loadAgentsConfig().baseBranch,
-      PROJECT_DOCS: projectDocs(loadAgentsConfig()),
+      BASE_BRANCH: config.baseBranch,
+      PROJECT_DOCS: projectDocs(config),
       ISSUE_CONTEXT: issueContext,
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },
