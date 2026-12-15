@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, architecture]
 created: "2026-12-15T10:13:53"
-updated: "2026-12-15T17:45:10"
+updated: "2026-12-15T17:47:14"
 ---
 
 <!-- compiled_truth -->
@@ -55,4 +55,10 @@ The agent runs arbitrary model-driven commands on content that PR authors can in
   kind: decision
   summary: "The agent job drops passwordless sudo after the setup command and before the agent runs (enforced by workflows.test). The runner user's docker group still reaches root; closing that would break agents whose tests need Docker, so it stays open."
   source: "PR #11 review residuals"
+  affects: [no-token-in-agent-step]
+
+- time: 2026-12-15T17:47:14
+  kind: decision
+  summary: "Accepted risk (user decision): Docker stays available in the agent job, so the runner user's docker group can still reach root after sudo is dropped. Revisit if a consumer can't accept it."
+  source: "PR #11, user decision 2026-12-15"
   affects: [no-token-in-agent-step]

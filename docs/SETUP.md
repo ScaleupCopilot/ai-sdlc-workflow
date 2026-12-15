@@ -244,6 +244,10 @@ tool caches, change the root-owned agent code in `/opt`, or read other
 processes' memory. No step after that needs `sudo`, and the workflow tests
 fail if one uses it. On GitHub-hosted runners the runner user is still in the
 `docker` group, and the Docker socket gives root to anyone who can use it.
+That is a known, accepted risk: Docker stays available so agents can run tests
+that need it. Code steered by the PR or a prompt could use it to reach root and,
+through root, the Actions cache that trusted workflows restore. If your repo
+can't accept that, treat the agent job's caches as untrusted.
 
 The agent job's results go to publish as an artifact, which publish treats as
 untrusted:
