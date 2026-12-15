@@ -14,7 +14,8 @@
 #   RETRY_HINT                 replaces "Re-add `<RETRY_LABEL>` to retry." when set; set it
 #                              empty for no hint (e.g. a run no label starts)
 #   REMOVE_IN_PROGRESS         "false" to leave agent:in-progress alone (default true), for an
-#                              agent that runs beside the others and never set it
+#                              agent that runs beside the others and never set it. A skipped
+#                              run never removes it either.
 #   QUIET_SUCCESS              "true" to report done only when this job already posted a status
 #                              (feature-map comments only when it changed something)
 #   ADD_BLOCKED                "false" to skip the agent:blocked label on failure (default true)
@@ -76,5 +77,9 @@ case "$outcome" in
   skipped) ;;
 esac
 
-[ "${REMOVE_IN_PROGRESS:-true}" = "false" ] || label_api DELETE agent:in-progress 2>/dev/null || true
+# A skipped run was refused before prepare set agent:in-progress, so the label (if any) belongs
+# to another run on the same issue or PR; leave it.
+if [ "$outcome" != "skipped" ] && [ "${REMOVE_IN_PROGRESS:-true}" != "false" ]; then
+  label_api DELETE agent:in-progress 2>/dev/null || true
+fi
 echo "$outcome"

@@ -49,6 +49,22 @@ check "merge keeps prepare's file over the agent's copy" "$(cat "$work/out/verif
 check "merge takes the agent's own outputs" "$(cat "$work/out/verify_result.json")" "result"
 check "merge skips symlinks" "$( [ -e "$work/out/link.txt" ] && echo present || echo absent)" "absent"
 
+# Prepare's names are reserved whatever their size or type; only agent files are capped.
+mkdir -p "$work/mprep" "$work/magent" "$work/mout"
+head -c $((5 * 1024 * 1024 + 10)) /dev/zero >"$work/mprep/big.bin"
+echo agentcopy >"$work/magent/big.bin"
+head -c $((5 * 1024 * 1024 + 10)) /dev/zero >"$work/magent/huge.txt"
+head -c $((5 * 1024 * 1024 + 10)) /dev/zero >"$work/magent/agent.bundle"
+ln -s /etc/hostname "$work/mprep/X"
+echo agentX >"$work/magent/X"
+bash "$here/handoff.sh" merge "$work/mprep" "$work/magent" "$work/mout" 2>/dev/null
+check "an oversized prepare file is kept, not replaced by the agent's copy" \
+  "$(wc -c <"$work/mout/big.bin" | tr -d ' ')" "$((5 * 1024 * 1024 + 10))"
+check "an agent file over 5 MB is skipped" "$( [ -e "$work/mout/huge.txt" ] && echo present || echo absent)" "absent"
+check "an agent.bundle over 5 MB is kept" "$(wc -c <"$work/mout/agent.bundle" | tr -d ' ')" "$((5 * 1024 * 1024 + 10))"
+check "an agent file named like a prepare symlink is not copied" \
+  "$( { [ -e "$work/mout/X" ] || [ -L "$work/mout/X" ]; } && echo present || echo absent)" "absent"
+
 # ---------- consumer repo, origin and an agent checkout ----------
 git init -q --bare -b main "$work/origin.git"
 git init -q -b main "$work/seed"

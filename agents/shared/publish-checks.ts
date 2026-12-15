@@ -29,6 +29,12 @@ const optional =
   (value, label) =>
     value === undefined || value === null ? [] : check(value, label);
 
+/** Present, and either null or passing the check (unlike optional, a missing key fails). */
+const nullable =
+  (check: Check): Check =>
+  (value, label) =>
+    value === null ? [] : value === undefined ? [`${label} is missing`] : check(value, label);
+
 const bool: Check = (value, label) => (typeof value === "boolean" ? [] : [`${label} must be true or false`]);
 
 const positiveInt: Check = (value, label) =>
@@ -126,7 +132,7 @@ export const AGENT_OUTPUTS: Record<string, Record<string, FileSpec>> = {
         formattedBody: optional(text),
         labels: array(topicalLabel),
         formatSummary: text,
-        duplicateOf: optional(positiveInt),
+        duplicateOf: nullable(positiveInt),
         dedupeRationale: text,
       }),
     ),

@@ -47,6 +47,12 @@ const ALLOWED_AGENT_SECRETS = new Set(["CLAUDE_CODE_OAUTH_TOKEN"]);
 
 const CENTRAL_REPOSITORY = "${{ job.workflow_repository }}";
 const CENTRAL_REF = "${{ job.workflow_sha }}";
+/** Checkouts of these (or with no repository) are the central or consumer repo, not a third party. */
+const FIRST_PARTY_REPOSITORIES = new Set([CENTRAL_REPOSITORY, "${{ github.repository }}"]);
+const EXACT_NPM_PACKAGE = /^(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+$/;
+const FULL_SHA = /^[0-9a-f]{40}$/;
+/** The step that removes the runner's passwordless sudo once the setup command has run. */
+const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.test(run);
 
 type Step = {
   name?: string;
@@ -157,7 +163,18 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     }
     const steps = job.steps ?? [];
     for (const step of steps) {
+      for (const match of (step.run ?? "").matchAll(/\bnpm (?:install|i) -g\b([^\n;&|]*)/g)) {
+        const packages = match[1].trim().split(/\s+/).filter((word) => word && !word.startsWith("-"));
+        for (const pkg of packages) {
+          if (!EXACT_NPM_PACKAGE.test(pkg)) problems.push(`${name}: "${step.name}" installs ${pkg} without an exact version`);
+        }
+      }
       if (step.uses?.startsWith("actions/checkout@")) {
+        const repository = step.with?.repository;
+        if (typeof repository === "string" && !FIRST_PARTY_REPOSITORIES.has(repository) &&
+            !FULL_SHA.test(String(step.with?.ref ?? ""))) {
+          problems.push(`${name}: checkout "${step.name}" of ${repository} must pin ref to a full commit SHA`);
+        }
         if (step.with?.["persist-credentials"] !== false) {
           problems.push(`${name}: checkout "${step.name}" must set persist-credentials: false`);
         }
@@ -192,6 +209,15 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     const claudeIndex = steps.findIndex((step) => step.run?.includes("@anthropic-ai/claude-code"));
     if (claudeIndex < 0 || (setupIndex >= 0 && claudeIndex > setupIndex)) {
       problems.push("agent: must install Claude Code before the setup command");
+    }
+    const dropIndex = steps.findIndex((step) => DROPS_SUDO(step.run ?? ""));
+    if (dropIndex < 0 || dropIndex < setupIndex || dropIndex > runIndex) {
+      problems.push("agent: must drop sudo after the setup command and before the agent runs");
+    }
+    if (dropIndex >= 0) {
+      for (const step of steps.slice(dropIndex + 1)) {
+        if (/\bsudo\b/.test(step.run ?? "")) problems.push(`agent: "${step.name}" uses sudo after it was dropped`);
+      }
     }
   }
 
@@ -241,7 +267,101 @@ export const checkWrapper = (file: string, text: string): string[] => {
   return problems;
 };
 
+/**
+ * Steps copied into several called workflows that must stay identical, as "<job>/<step name>".
+ * Every workflow that has the step must have the same parsed step (uses, with, env, run, if, ...).
+ * To keep a new copied step in sync, add it here.
+ */
+const SHARED_STEPS = [
+  "prepare/Check out the agent code",
+  "prepare/Set up Node.js",
+  "prepare/Install the agent code",
+  "prepare/Mint app token",
+  "prepare/Record the failure reason",
+  "agent/Check out the agent code",
+  "agent/Set up Node.js",
+  "agent/Install the agent code",
+  "agent/Download the prepare files",
+  "agent/Install agent settings",
+  "agent/Install Claude Code and plugins",
+  "agent/Check out brain tools",
+  "agent/Install brain tools",
+  "agent/Check out the PR head",
+  "agent/Check out the default branch",
+  "agent/Project setup",
+  "agent/Drop sudo",
+  "agent/Remove repo-supplied agent settings",
+  "agent/Record usage",
+  "agent/Upload the agent output",
+  "publish/Check out the agent code",
+  "publish/Set up Node.js",
+  "publish/Install the agent code",
+  "publish/Mint app token",
+  "publish/Download the agent output",
+  "publish/Merge the outputs",
+  "publish/Check out the PR head",
+];
+
+/** Problems with the SHARED_STEPS copies across the called workflows, keyed by agent name. */
+export const checkSharedSteps = (texts: Record<string, string>): string[] => {
+  const docs = Object.entries(texts).map(([agent, text]) => [agent, parse(text) as Workflow] as const);
+  const problems: string[] = [];
+  for (const key of SHARED_STEPS) {
+    const [job, name] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
+    const variants = new Map<string, string[]>();
+    for (const [agent, doc] of docs) {
+      const step = doc.jobs?.[job]?.steps?.find((candidate) => candidate.name === name);
+      if (step) variants.set(JSON.stringify(step), [...(variants.get(JSON.stringify(step)) ?? []), agent]);
+    }
+    const holders = [...variants.values()].flat();
+    if (holders.length < 2) problems.push(`${key}: shared by fewer than two workflows; drop it from SHARED_STEPS`);
+    if (variants.size > 1) {
+      const groups = [...variants.values()].map((agents) => agents.join(", ")).join(" | ");
+      problems.push(`${key}: differs between workflows (each group is identical): ${groups}`);
+    }
+  }
+  return problems;
+};
+
+/**
+ * The known differences between implement.yaml and bug-fix.yaml, as bug-fix text -> implement
+ * text in the parsed document's JSON. Anything else that differs is drift.
+ */
+const BUG_FIX_TO_IMPLEMENT: [string, string][] = [
+  ['"name":"Bug fix agent"', '"name":"Implement agent"'],
+  ['"name":"Run bug fix agent"', '"name":"Run implementation agent"'],
+  ["Starting the bug fix agent.", "Starting the implementation agent."],
+  ["agents/bug-fix/bug-fix.ts", "agents/implement/implement.ts"],
+  ["publish-checks.ts outputs bug-fix", "publish-checks.ts outputs implement"],
+  ['"RUN_NAME":"bug-fix"', '"RUN_NAME":"implement"'],
+];
+
+/** The first path at which two parsed values differ, or null when they are equal. */
+const firstDifference = (a: unknown, b: unknown, at = ""): string | null => {
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return JSON.stringify(a) === JSON.stringify(b) ? null : at || "(root)";
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return at || "(root)";
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const step = Array.isArray(a) ? (a as { name?: string }[])[Number(key)]?.name : undefined;
+    const diff = firstDifference((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key],
+      `${at}${Array.isArray(a) ? `[${key}]${step ? `(${step})` : ""}` : `.${key}`}`);
+    if (diff) return diff;
+  }
+  return null;
+};
+
+/** implement.yaml and bug-fix.yaml stay separate files but must match apart from BUG_FIX_TO_IMPLEMENT. */
+export const checkImplementMatchesBugFix = (implementText: string, bugFixText: string): string[] => {
+  let bugFix = JSON.stringify(parse(bugFixText));
+  for (const [from, to] of BUG_FIX_TO_IMPLEMENT) bugFix = bugFix.split(from).join(to);
+  const diff = firstDifference(parse(implementText), JSON.parse(bugFix));
+  return diff ? [`implement.yaml and bug-fix.yaml differ at ${diff}`] : [];
+};
+
 const read = (file: string) => fs.readFileSync(path.join(WORKFLOWS, file), "utf8");
+const calledTexts = () => Object.fromEntries(Object.keys(EXPECTED).map((agent) => [agent, read(`${agent}.yaml`)]));
 
 describe("the repo's workflows", () => {
   const files = fs.readdirSync(WORKFLOWS).filter((file) => file.endsWith(".yaml"));
@@ -261,6 +381,34 @@ describe("the repo's workflows", () => {
       });
     }
   }
+
+  it("keeps the shared steps identical in every workflow", () => {
+    assert.deepEqual(checkSharedSteps(calledTexts()), []);
+  });
+
+  it("keeps implement.yaml and bug-fix.yaml the same apart from the agent", () => {
+    assert.deepEqual(checkImplementMatchesBugFix(read("implement.yaml"), read("bug-fix.yaml")), []);
+  });
+});
+
+describe("checkSharedSteps", () => {
+  it("flags a shared step that drifted in one workflow", () => {
+    const texts = calledTexts();
+    texts.explore = broken("claude-plugins@0.2.0", "claude-plugins@0.3.0", texts.explore);
+    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install Claude Code and plugins: differs between workflows \(each group is identical\): explore \| review,/);
+  });
+  it("flags a shared step that only one workflow has", () => {
+    const texts = calledTexts();
+    const only = Object.fromEntries(Object.entries(texts).slice(0, 1));
+    assert.match(checkSharedSteps(only).join("\n"), /fewer than two workflows/);
+  });
+});
+
+describe("checkImplementMatchesBugFix", () => {
+  it("flags a difference outside the known ones, naming its path", () => {
+    const bugFix = broken("      - name: Record usage\n        if: always()", "      - name: Record usage\n        if: success()", read("bug-fix.yaml"));
+    assert.match(checkImplementMatchesBugFix(read("implement.yaml"), bugFix).join("\n"), /differ at \.jobs\.agent\.steps\[\d+\]\(Record usage\)\.if/);
+  });
 });
 
 // ---------- each rule fires on a workflow that breaks it ----------
@@ -298,13 +446,20 @@ jobs:
         uses: actions/checkout@v7
         with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+        run: npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0
+      - name: Check out brain tools
+        uses: actions/checkout@v7
+        with: { repository: mindmuxai/brain.md, ref: 9577f728eee4990f0248ae0d675e11ede92d8149, path: .brain-src, persist-credentials: false }
       - name: Check out
         uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Project setup
         env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
         run: bash -c "$SETUP"
+      - name: Drop sudo
+        run: |
+          sudo find /etc/sudoers.d -type f -delete
+          if sudo -n true; then exit 1; fi
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude
       - name: Run
@@ -387,7 +542,21 @@ describe("checkCalledWorkflow", () => {
     fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
   it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
   it("flags Claude Code installed after setup", () =>
-    fires(broken("run: npm install -g @anthropic-ai/claude-code", "run: echo").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code"), /Claude Code before the setup/));
+    fires(broken("run: npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0", "run: echo").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
+  it("flags a global npm install without an exact version", () =>
+    fires(broken("claude-plugins@0.2.0", "claude-plugins"), /installs claude-plugins without an exact version/));
+  it("flags a global npm install of a version range", () =>
+    fires(broken("@anthropic-ai/claude-code@1.2.3 ", "@anthropic-ai/claude-code@^1.2.3 "), /installs @anthropic-ai\/claude-code@\^1\.2\.3 without an exact version/));
+  it("flags a third-party checkout at a branch", () =>
+    fires(broken("ref: 9577f728eee4990f0248ae0d675e11ede92d8149", "ref: main"), /checkout "Check out brain tools" of mindmuxai\/brain\.md must pin ref to a full commit SHA/));
+  it("flags a missing sudo drop", () =>
+    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", ""), /must drop sudo after the setup command/));
+  it("flags sudo dropped before the setup command", () =>
+    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", "")
+      .replace("      - name: Check out\n", "      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n      - name: Check out\n"),
+      /must drop sudo after the setup command/));
+  it("flags sudo used after it was dropped", () =>
+    fires(broken("run: rm -rf .sandcastle/.env .claude", "run: sudo rm -rf .sandcastle/.env .claude"), /"Remove repo-supplied agent settings" uses sudo after it was dropped/));
   it("flags the setup command in prepare", () =>
     fires(broken("run: agent-tsx agents/shared/resolve-config.ts", "env: { SETUP: \"${{ steps.config.outputs.setup }}\" }\n        run: bash -c \"$SETUP\""), /prepare: must not run the consumer setup/));
   it("flags consumer code in publish", () => fires(broken("run: /opt/agent-tools/finish-run.sh", "run: ./scripts/post.sh"), /publish: step "Finish" runs code from the consumer/));

@@ -84,6 +84,16 @@ describe("checkOutputs", () => {
     assert.deepEqual(checkOutputs("triage", ok), []);
   });
 
+  it("requires triage duplicateOf to be present, as null or an issue number", () => {
+    const result = { reformatted: false, labels: ["bug"], formatSummary: "ok", dedupeRationale: "" };
+    const missing = outputs({ "triage_result.json": JSON.stringify(result) });
+    assert.match(checkOutputs("triage", missing).join("\n"), /duplicateOf is missing/);
+    const none = outputs({ "triage_result.json": JSON.stringify({ ...result, duplicateOf: null }) });
+    assert.deepEqual(checkOutputs("triage", none), []);
+    const dup = outputs({ "triage_result.json": JSON.stringify({ ...result, duplicateOf: 12 }) });
+    assert.deepEqual(checkOutputs("triage", dup), []);
+  });
+
   it("rejects an oversized comment", () => {
     const dir = outputs({ "comment.md": "x".repeat(70_000) });
     assert.match(checkOutputs("explore", dir).join("\n"), /comment\.md is over/);

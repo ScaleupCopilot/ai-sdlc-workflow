@@ -95,8 +95,8 @@ finish success cancelled failure
 check "cancelled wins over failure" "$outcome" "cancelled"
 
 finish success skipped success false
-check "a refusal from prepare only removes in-progress" \
-  "$outcome/$( [ -e "$work/status.log" ] && echo status || echo none)/$(count 'labels/agent:in-progress' "$work/gh.log")" "skipped/none/1"
+check "a refusal from prepare posts nothing and leaves agent:in-progress to its owner" \
+  "$outcome/$( [ -e "$work/status.log" ] && echo status || echo none)/$(count 'labels/agent:in-progress' "$work/gh.log")" "skipped/none/0"
 
 RETRY_HINT="Edit the issue to retry." finish success failure success
 check "RETRY_HINT replaces the re-add text" "$(awk -F'|' '{print $2}' "$work/status.log")" \

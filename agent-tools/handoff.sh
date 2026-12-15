@@ -13,8 +13,10 @@
 #       <upload-dir>, and writes agent.bundle with the commits after BUNDLE_BASE when there are
 #       any. Run it from the consumer checkout.
 #   handoff.sh merge <prepare-dir> <agent-dir> <output-dir>
-#       Publish job: copies the agent's regular files into <output-dir>, then the prepare
-#       files over them, so the agent can never stand in for a file prepare wrote.
+#       Publish job: copies the agent's regular files into <output-dir> (5 MB cap, except
+#       agent.bundle), then prepare's regular files (no cap: the prepare job is trusted and its
+#       digest was verified). Invariant: any name present in <prepare-dir>, of any size or type,
+#       is reserved, so the agent's file of that name is never copied.
 set -euo pipefail
 
 max_bytes=$((5 * 1024 * 1024))
@@ -32,10 +34,14 @@ digest() {
   done | sha
 }
 
-copy_regular() { # copy_regular <from> <to>
+copy_regular() { # copy_regular <from> <to> [reserved-dir [uncapped]]
+  # Names that exist in <reserved-dir> (any type) are skipped. With "uncapped" there is no size cap.
   regular_files "$1" | while IFS= read -r name; do
+    if [ -n "${3:-}" ] && { [ -e "$3/$name" ] || [ -L "$3/$name" ]; }; then
+      continue
+    fi
     # The bundle is checked by push-bundle.sh and can be large (a merge from a far-ahead base).
-    if [ "$name" != agent.bundle ] && [ "$(wc -c <"$1/$name")" -gt "$max_bytes" ]; then
+    if [ "${4:-}" != uncapped ] && [ "$name" != agent.bundle ] && [ "$(wc -c <"$1/$name")" -gt "$max_bytes" ]; then
       echo "::warning::handoff: skipping $name (over $((max_bytes / 1024 / 1024)) MB)"
       continue
     fi
@@ -74,8 +80,9 @@ case "$cmd" in
     agent="${3:?usage: handoff.sh merge <prepare-dir> <agent-dir> <output-dir>}"
     out="${4:?usage: handoff.sh merge <prepare-dir> <agent-dir> <output-dir>}"
     mkdir -p "$out"
-    [ -d "$agent" ] && copy_regular "$agent" "$out"
-    [ -d "$prepare" ] && copy_regular "$prepare" "$out"
+    if [ -d "$prepare" ]; then reserved="$prepare"; else reserved=""; fi
+    [ -d "$agent" ] && copy_regular "$agent" "$out" "$reserved"
+    [ -d "$prepare" ] && copy_regular "$prepare" "$out" "" uncapped
     true ;;
   *)
     echo "handoff: unknown command $cmd" >&2

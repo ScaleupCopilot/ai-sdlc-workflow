@@ -202,6 +202,23 @@ Whatever the pin, the run uses the agent code, prompts, tools and skills from
 that exact commit (GitHub resolves it once per run as `job.workflow_sha`). It
 never uses code from the consumer's branch or from the PR.
 
+### Updating pinned tools
+
+The agent job installs Claude Code and `claude-plugins` at exact npm versions,
+and checks out the `mindmuxai/brain.md` brain tools at a full commit SHA with
+the tag in a comment. A release of this repo changes them; a consumer's pin
+never does. To update them:
+
+1. Pick the versions: `npm view @anthropic-ai/claude-code version`,
+   `npm view claude-plugins version`, and the commit of the brain tag
+   (`git ls-remote https://github.com/mindmuxai/brain.md 'refs/tags/v*'`).
+2. Change the `Install Claude Code and plugins` and `Check out brain tools`
+   steps in all nine called workflows to the same values. The workflow tests
+   fail if a copy differs, if a version isn't exact (`pkg@x.y.z`), or if a
+   third-party checkout isn't at a full SHA.
+3. Run `npm run test:agents`, then run an agent end to end after merging (see
+   `docs/VERIFY-WORKFLOWS.md`).
+
 ## How a run is split
 
 Each called workflow runs three jobs, each on a fresh runner:
@@ -214,9 +231,19 @@ Each called workflow runs three jobs, each on a fresh runner:
 
 A PR's code (its install scripts, and whatever the agent runs) only ever runs
 in the agent job. That job has no GitHub token and no App key, so PR code
-can't push, comment or read either, even with the runner's `sudo`. Before the
-agent starts, the agent job deletes `.sandcastle/.env` and `.claude/` from the
-working tree, so the repo can't change the agent's own settings.
+can't push, comment or read either. Before the agent starts, the agent job
+deletes `.sandcastle/.env` and `.claude/` from the working tree, so the repo
+can't change the agent's own settings.
+
+**`sudo` is for the setup command only.** The runner's passwordless `sudo` is
+there while the consumer's `setup` command runs, since it may need it (to
+`apt-get install` a package, say). The very next step deletes the grant in
+`/etc/sudoers.d/` and fails the job if `sudo -n true` still works. So whatever
+the agent runs, including PR code, can't use `sudo` to poison the runner's
+tool caches, change the root-owned agent code in `/opt`, or read other
+processes' memory. No step after that needs `sudo`, and the workflow tests
+fail if one uses it. On GitHub-hosted runners the runner user is still in the
+`docker` group, and the Docker socket gives root to anyone who can use it.
 
 The agent job's results go to publish as an artifact, which publish treats as
 untrusted:

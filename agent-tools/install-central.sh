@@ -13,8 +13,9 @@
 # Afterwards add $AGENT_TOOLS_DIR/bin to PATH. Every agent script then runs as
 # `agent-tsx agents/<agent>/<script>.ts`, which uses the installed tsx and tsconfig, never the
 # working directory's. In the prepare and publish jobs this keeps the consumer checkout from
-# changing the code that holds the App token. In the agent job it only keeps paths uniform: PR
-# code there can use sudo, and that job holds no GitHub credentials.
+# changing the code that holds the App token. In the agent job it only keeps paths uniform: that
+# job holds no GitHub credentials, and its output is checked again in publish. (The agent job
+# drops sudo after the setup command, but the runner user can still reach root via docker.)
 set -euo pipefail
 
 src="${1:?usage: install-central.sh <checkout-dir>}"
