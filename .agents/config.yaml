@@ -1,0 +1,2 @@
+# Settings for the agents that run on this repo (see docs/SETUP.md, "Per-repo settings").
+setup: npm ci

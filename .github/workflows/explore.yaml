@@ -1,0 +1,353 @@
+# Explore agent, called from a consumer's wrapper on `issues: labeled` (agent:explore). Reads the
+# issue and the code, and posts a comment that breaks the issue down into a spec.
+#
+# Three jobs on separate runners (see docs/SETUP.md, "How a run is split"):
+#   prepare  App token, central code only: labels, status, settings, issue context
+#   agent    no GitHub credentials: Claude Code, the consumer's setup command, the agent
+#   publish  App token, central code only: checks the agent's output, posts it, reports
+#
+# Every job runs the agent code from this repo at job.workflow_sha (the commit the caller's
+# pin resolved to), installed root-owned under /opt. Nothing runs from the consumer checkout
+# except the setup command and the agent, both in the agent job.
+name: Explore agent
+
+on:
+  workflow_call:
+    inputs:
+      app-client-id:
+        description: Client ID of the GitHub App the agents act as
+        type: string
+        required: true
+    secrets:
+      AGENT_APP_PRIVATE_KEY:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions: {}
+
+env:
+  ISSUE_NUMBER: ${{ github.event.issue.number }}
+  GH_REPO: ${{ github.repository }}
+  STATUS_NUMBER: ${{ github.event.issue.number }}
+  STATUS_LABEL: agent:explore
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.proceed.outputs.proceed }}
+      base_branch: ${{ steps.config.outputs.base_branch }}
+      base_sha: ${{ steps.base.outputs.sha }}
+      setup: ${{ steps.config.outputs.setup }}
+      plugins: ${{ steps.config.outputs.plugins }}
+      brain: ${{ steps.config.outputs.brain }}
+      digest: ${{ steps.pack.outputs.digest }}
+      failure_reason: ${{ steps.reason.outputs.failure_reason }}
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Transition labels
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:explore" || true
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:blocked" || true
+          gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
+          /opt/agent-tools/agent-status.sh running "Exploring the issue. Findings will be posted as a separate comment."
+
+      # Data only: prepare reads the default branch's git objects and never runs its code.
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Record the base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve agent settings
+        id: config
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          OUTPUT_DIR: ${{ runner.temp }}/prepare
+        run: agent-tsx agents/shared/resolve-config.ts
+
+      - name: Fetch issue context
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh issue view "$ISSUE_NUMBER" --comments > "$RUNNER_TEMP/prepare/issue_context.txt" || true
+
+      - name: Pack the prepare files
+        id: pack
+        run: echo "digest=$(/opt/agent-tools/handoff.sh digest "$RUNNER_TEMP/prepare")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the prepare files
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+          retention-days: 1
+
+      - name: Proceed
+        id: proceed
+        run: echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Record the failure reason
+        id: reason
+        if: failure()
+        env:
+          CONFIG_OUTCOME: ${{ steps.config.outcome }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          reason=$(head -c 1000 "$RUNNER_TEMP/prepare/failure_reason.txt" 2>/dev/null | tr '\r\n' '  ')
+          if [ "$CONFIG_OUTCOME" = "failure" ]; then
+            reason="Fix .agents/config.yaml on \`$DEFAULT_BRANCH\`: ${reason:-the settings could not be read}"
+          fi
+          echo "failure_reason=$reason" >> "$GITHUB_OUTPUT"
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      OUTPUT_DIR: ${{ runner.temp }}/out
+      AGENTS_CONFIG_DIR: /opt/agents-config
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+
+      - name: Download the prepare files
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/out
+
+      - name: Install agent settings
+        run: |
+          sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
+          for file in agents-config.json agents-coding-standards.md; do
+            if [ -f "$OUTPUT_DIR/$file" ]; then
+              sudo install -o root -g root -m 444 "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"
+            fi
+          done
+
+      # Claude Code, plugins and brain go in before any consumer code runs.
+      - name: Install Claude Code and plugins
+        working-directory: ${{ runner.temp }}
+        env:
+          PLUGINS: ${{ needs.prepare.outputs.plugins }}
+        run: |
+          npm install -g @anthropic-ai/claude-code claude-plugins
+          while IFS= read -r plugin; do
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+          done <<< "$PLUGINS"
+
+      - name: Check out brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: mindmuxai/brain.md
+          ref: main
+          path: .brain-src
+          persist-credentials: false
+
+      # Outside the workspace, so the agent never sees it as an untracked file.
+      - name: Install brain tools
+        if: needs.prepare.outputs.brain == 'true'
+        run: |
+          brain_dir="$RUNNER_TEMP/brain"
+          mv .brain-src "$brain_dir"
+          (cd "$brain_dir" && ./setup)
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\nexec node "%s/skills/brain-page/bin/brain.mjs" "$@"\n' "$brain_dir" > "$RUNNER_TEMP/bin/brain"
+          chmod +x "$RUNNER_TEMP/bin/brain"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Project setup
+        if: needs.prepare.outputs.setup != ''
+        env:
+          SETUP: ${{ needs.prepare.outputs.setup }}
+        run: bash -c "$SETUP"
+
+      # Claude Code and sandcastle would load these from the working tree.
+      - name: Remove repo-supplied agent settings
+        run: rm -rf .sandcastle/.env .claude
+
+      - name: Run explore agent
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: agent-tsx agents/explore/explore.ts
+
+      - name: Record usage
+        if: always()
+        run: /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
+
+      - name: Collect the agent output
+        if: always()
+        env:
+          BUNDLE_BASE: ${{ needs.prepare.outputs.base_sha }}
+        run: /opt/agent-tools/handoff.sh collect "$RUNNER_TEMP/upload"
+
+      - name: Upload the agent output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/upload
+          retention-days: 1
+          if-no-files-found: ignore
+
+  publish:
+    needs: [prepare, agent]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      OUTPUT_DIR: ${{ runner.temp }}/out
+    steps:
+      - name: Check out the agent code
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-central
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the agent code
+        run: |
+          bash .agent-central/agent-tools/install-central.sh "$GITHUB_WORKSPACE/.agent-central"
+          echo /opt/agent-tools/bin >> "$GITHUB_PATH"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Download the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: prepare
+          path: ${{ runner.temp }}/prepare
+
+      - name: Verify the prepare files
+        if: needs.prepare.outputs.proceed == 'true'
+        env:
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: /opt/agent-tools/handoff.sh verify "$RUNNER_TEMP/prepare" "$DIGEST"
+
+      # Untrusted: the agent job ran consumer code.
+      - name: Download the agent output
+        if: needs.agent.result == 'success' || needs.agent.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: agent-output
+          path: ${{ runner.temp }}/agent
+
+      - name: Merge the outputs
+        run: /opt/agent-tools/handoff.sh merge "$RUNNER_TEMP/prepare" "$RUNNER_TEMP/agent" "$OUTPUT_DIR"
+
+      - name: Check the agent output
+        if: needs.agent.result == 'success'
+        run: agent-tsx agents/shared/publish-checks.ts outputs explore
+
+      - name: Post exploration comment
+        if: needs.agent.result == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body-file "$OUTPUT_DIR/comment.md"
+          /opt/agent-tools/agent-status.sh running "Posted the exploration comment."
+
+      # Tick the open questions the agent settled from the docs.
+      - name: Tick answered open questions
+        if: needs.agent.result == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          result=$(agent-tsx agents/explore/publish.ts)
+          echo "$result"
+          /opt/agent-tools/agent-status.sh running "$result"
+
+      - name: Finish
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          PUBLISH_STATUS: ${{ job.status }}
+          PROCEED: ${{ needs.prepare.outputs.proceed }}
+          FAILURE_REASON: ${{ needs.prepare.outputs.failure_reason }}
+          FAILURE_FILES: ${{ runner.temp }}/out/failure_reason.txt
+          USAGE_FILE: ${{ runner.temp }}/out/usage.json
+        run: /opt/agent-tools/finish-run.sh
