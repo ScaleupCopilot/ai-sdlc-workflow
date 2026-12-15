@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [migration, roadmap]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-15T17:18:10"
+updated: "2026-12-15T17:45:10"
 ---
 
 <!-- compiled_truth -->
@@ -69,3 +69,9 @@ Hard-coded `main` (e.g. `git rev-list --count main..HEAD` in implement), the mod
   summary: "Nine reusable on: workflow_call workflows built (issue #4): prepare/agent/publish jobs, agent code from job.workflow_sha installed root-owned in /opt, explicit secrets plus app-client-id input; this repo dogfoods its own wrappers; end-to-end verification happens after merge via docs/VERIFY-WORKFLOWS.md."
   source: "issue #4 branch issue-4-reusable-agent-workflows"
   affects: [no-token-in-agent-step, public-central-repo]
+
+- time: 2026-12-15T17:45:10
+  kind: decision
+  summary: "Agent jobs pin Claude Code, claude-plugins (exact npm versions) and mindmuxai/brain.md (commit SHA); workflows.test enforces exact versions and SHA-pinned third-party checkouts. Updating them is a deliberate PR (docs/SETUP.md, Updating pinned tools)."
+  source: "PR #11 review residuals"
+  affects: [central-agents-repo-migration]
