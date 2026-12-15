@@ -165,11 +165,14 @@ than the called workflow asks for fails at startup with no status comment.
 | review, verify, implement-pr, update-branch | `review.yaml`, `verify.yaml`, `implement-pr.yaml`, `update-branch.yaml` | `contents: read` |
 | feature-map | `feature-map.yaml` | `contents: read` |
 
-**Triage only for trusted authors.** Triage runs on every issue a human opens.
-On a public repo, the dogfood wrapper's `if:` also requires
-`contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)`,
-so a stranger's issue doesn't spend Claude time. Keep that condition unless
-you want triage for everyone.
+**Triage only for trusted authors.** Triage's wrapper starts on every issue
+opened or edited, but `triage.yaml`'s gate job only lets the run go ahead when
+the issue's author has write, maintain or admin access to the repo. It asks the
+API with the job's read-only built-in token. So on a public repo, a stranger's
+issue never reaches the agent. The gate does not use `author_association`:
+GitHub fills that in from *public* org membership only, so an org member whose
+membership is private shows up as `CONTRIBUTOR` or `NONE` and would be
+skipped. The wrapper needs no `if:` of its own.
 
 **Fork PRs.** Review posts its review on a fork PR but never pushes to it.
 Implement-pr and update-branch refuse a fork PR with a status message. Verify
