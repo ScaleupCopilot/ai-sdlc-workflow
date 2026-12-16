@@ -206,7 +206,7 @@ docs/CONSUMER-SETUP.md          # user guide (R13)
 - `agents/shared/workflows.test.ts` (template ↔ dogfood equality, `checkWrapper` on rendered templates)
 
 **Approach:**
-- Manifest: the agent names, each with its prompt ids and workflow file; labels with name, colour and description (the twelve in the origin, taking colours from those GitHub already shows where they exist); `CENTRAL_REPO = ScaleupCopilot/ai-sdlc-workflow`.
+- Manifest: the agent names, each with its prompt ids and workflow file; labels with name, colour and description (the twelve in the origin, with these colours: `#c2e0c6` for every `agent-*` marker, `#5319e7` for every `agent:*` label except `agent:in-progress` (`#fbca04`) and `agent:blocked` (`#b60205`); `agent:in-progress` and `agent:blocked` are created explicitly like the rest); `CENTRAL_REPO = ScaleupCopilot/ai-sdlc-workflow`.
 - Templates: copy each dogfood wrapper body. Feature-map is taken from the SETUP.md example, adjusted to the same rules. Use a generated header comment that links the user guide.
 - `checkWrapper` today only matches local `uses:`. Extend it, or add a sibling, so it also matches the central `uses:` form for rendered templates.
 - Shim functions: render(agent, ref), hash, classify(existing text) → absent / managed-unchanged / edited / unmanaged, rewriteRef(text, ref).
