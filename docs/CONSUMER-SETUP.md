@@ -1,0 +1,160 @@
+# Setting up a repo with the `setup` command
+
+The `setup` command gets a repo ready to run the shared agents. Run it from inside the repo. It:
+
+- writes one wrapper workflow ("shim") per agent to `.github/workflows/`;
+- creates `.agents/` with starter files;
+- creates every label the agents use;
+- checks the GitHub App, the variable and the secrets the agents need, and can set the missing ones.
+
+Run it again after a release to bring the shims up to date. It keeps your own edits.
+
+For what the agents do and how a run works, see [SETUP.md](SETUP.md).
+
+## Before you start
+
+- Node 22 or later.
+- The GitHub CLI, logged in with `gh auth login`, with admin access to the repo. You need admin
+  access to read and set Actions secrets.
+- The `ai-sdlc-workflow` GitHub App created and installed on the repo. See
+  [SETUP.md, "One-time setup"](SETUP.md#one-time-setup).
+
+## Run it
+
+From the repo's root folder (or any folder inside it):
+
+```sh
+npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup
+```
+
+`#v1` runs the latest `v1` release of the command. Always run setup from a release tag. A run
+from `main` can write shims that call workflow features which are not released yet.
+
+To see what it would change without changing anything:
+
+```sh
+npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup --dry-run
+```
+
+npx can reuse a copy it fetched before. If a run doesn't seem to pick up a new release, clear
+npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Changes nothing: no files, no labels, no secrets, no questions. The summary says what would change. |
+| `--pin major` | The default. Shims call `@v1`, so they pick up every `v1.x.y` release. |
+| `--pin minor` | Shims call `@v1.1`, so they pick up only `v1.1.x` releases. |
+| `--ref <ref>` | Shims call this tag, branch or commit SHA instead. It overrides `--pin`. |
+| `--agents a,b` | Install only these agents. Use it only on the first run, before `.agents/config.yaml` exists. After that, edit `agents:` in that file. |
+| `--no-input` | Don't ask for missing secrets; only report them. |
+| `--help` | Show the options. |
+
+The agent names are `explore`, `implement`, `bug-fix`, `implement-pr`, `review`, `verify`,
+`update-branch`, `feature-map` and `triage`.
+
+## What it changes
+
+**Shims.** It writes `.github/workflows/agent-<agent>.yaml` for each agent you chose. Each one
+starts with a line like this:
+
+```yaml
+# ai-sdlc-workflow-shim: review sha256:3f1c…
+```
+
+The line marks the file as written by setup and holds a hash of the rest of the file. Leave it
+in place.
+
+**`.agents/`.** It creates these files only when they don't exist, and never changes them after:
+
+- `.agents/CODING_STANDARDS.md`: headings for your project's coding standards. Fill it in, or
+  delete it. While it exists, the agents are told to follow it.
+- `.agents/config.yaml`: every setting, commented out, with its default. See
+  [SETUP.md, "Per-repo settings"](SETUP.md#per-repo-settings-agents).
+- `.agents/prompts/README.md` and `.agents/prompts/<id>/README.md`: how to change an agent's
+  instructions with `append.md` or `prompt.md`. See
+  [SETUP.md, "Prompt overrides"](SETUP.md#prompt-overrides-agentsprompts).
+
+**Labels.** It creates every label the agents read or write, with a set colour and
+description. It doesn't change a label that already exists.
+
+**Variable and secrets.** It reports whether the App is installed on the repo, and whether
+these exist on the repo. It never prints their values.
+
+| Name | Kind |
+|---|---|
+| `AGENT_APP_CLIENT_ID` | variable |
+| `AGENT_APP_PRIVATE_KEY` | secret |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret |
+
+When one is missing and you run setup in a terminal, it asks for the value. Press Enter to skip
+it. For `AGENT_APP_PRIVATE_KEY`, give the path to the App's `.pem` file. For the token, what you
+type isn't shown.
+
+A check your `gh` login can't make is reported as **unknown**, not missing. The App check is
+usually unknown for a repo owned by a personal account, and for an App installed on selected
+repositories only: GitHub doesn't let a user's token see those. Setup only checks secrets and
+variables set on the repo itself. A value your organisation provides shows as missing, so skip
+it when asked.
+
+## The summary
+
+Setup ends with a summary of every file, label and check. Each line has one of these statuses:
+
+| Status | Meaning |
+|---|---|
+| created | Didn't exist; setup added it. |
+| updated | Setup changed it, for example to a new version. |
+| removed | A shim for an agent no longer in `agents:`. |
+| unchanged | Already as setup would write it. |
+| skipped | Setup left it alone. The line says why. |
+
+## Running it again
+
+Run setup again after a release, or after changing `agents:`.
+
+- **A shim you haven't edited** is rewritten in full from the current release.
+- **A shim you have edited** keeps your edits. Setup changes only the version in its `uses:`
+  line, and reports "edited locally; only the ref changed". If your edit was a mistake, delete
+  the file and run setup again to get a fresh copy.
+- **A wrapper you copied by hand** (no marker line) is treated like an edited shim.
+- **`.agents/` files and labels** are never changed.
+
+A major release (`v2`) may need changes a version bump can't make, such as a new input. The
+release notes say what to do. For an edited shim, make that change by hand, or delete the file
+and run setup again.
+
+## Choosing agents
+
+`agents:` in `.agents/config.yaml` lists the agents the repo uses. Without it, setup installs
+all of them.
+
+```yaml
+agents: [explore, implement, bug-fix, implement-pr, review, verify, update-branch, triage]
+```
+
+To add an agent, add its name and run setup. To remove one, delete its name and run setup.
+Setup removes the shim if you haven't edited it. Otherwise it tells you to delete the file
+yourself. It doesn't remove labels or `.agents/prompts/` folders.
+
+The `implement` agent runs on issues without the `bug` label, and `bug-fix` on issues with
+it. Both start from `agent:implement`, so keep both unless you never want one of them.
+`implement-pr` starts from `agent:implement` on a pull request.
+
+## Choosing a version
+
+- `@v1` (the default) follows every `v1` release. `@v1.1` follows only `v1.1.x` fixes.
+- For an exact pin, pass a commit SHA with `--ref`, and let Dependabot update it. See
+  [SETUP.md, "Pinning a version"](SETUP.md#pinning-a-version). A later run of setup without
+  `--ref` changes that pin back to the floating tag, so pass `--ref` every time.
+
+## Next steps
+
+1. Review the changes, commit them, and merge them into the default branch. The agents read
+   `.agents/` from the default branch only, and the shims run only once they are on it.
+2. Install the App and add any variable or secret the summary still lists as missing or
+   unknown. See [SETUP.md, "One-time setup"](SETUP.md#one-time-setup).
+3. In a public repo, allow `pull_request_target` for the PR shims. See step 5 of
+   [SETUP.md, "One-time setup"](SETUP.md#one-time-setup).
+4. Try an agent: add `agent:explore` to an issue.
