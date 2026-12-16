@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, security, consumers]
 created: "2026-12-16T12:11:28"
-updated: "2026-12-16T12:11:28"
+updated: "2026-12-16T12:22:01"
 ---
 
 <!-- compiled_truth -->
@@ -39,4 +39,10 @@ Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per
   kind: decision
   summary: initial decision
   source: "issue #6"
+  affects: [per-repo-prompt-overrides]
+
+- time: 2026-12-16T12:22:01
+  kind: decision
+  summary: "Overrides (prompt.md and append.md) may use only the central prompt's placeholders plus sandcastle's SOURCE_BRANCH/TARGET_BRANCH. resolvePrompt rejects any other name at agent start, naming the file, so triage's dedupe override can't fail after the format run has already run. Found in code review."
+  source: "issue #6 code review"
   affects: [per-repo-prompt-overrides]
