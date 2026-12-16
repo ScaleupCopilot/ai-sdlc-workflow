@@ -105,6 +105,11 @@ satisfied; that is verification's job.
 
 ## Adopting the workflows
 
+The quickest way is the `setup` command. From inside the repo, run
+`npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`. It writes the wrappers, creates `.agents/`
+and the labels, and checks the App, the variable and the secrets. See
+[CONSUMER-SETUP.md](CONSUMER-SETUP.md). The steps below do the same by hand.
+
 1. **Set up the App** for the repo (see "One-time setup" below).
 2. **Copy the wrappers** you want from this repo's `.github/workflows/agent-*.yaml`
    into your repo's `.github/workflows/`, and change each `uses:` from
@@ -425,6 +430,7 @@ can also hold prompt overrides (see "Prompt overrides" below).
   plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
     - "@EveryInc/every-marketplace/compound-engineering"
   brain: false           # whether to install and mention the brain tools
+  agents: [review, verify] # which wrappers the setup command installs
   ```
 
 | Key | Default when missing |
@@ -433,6 +439,7 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | `model` | `claude-opus-4-8` |
 | `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
 | `brain` | `true` |
+| `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
 
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
@@ -479,7 +486,8 @@ Rules:
   branch's git objects. A PR that adds or edits `.agents/prompts/` runs with the default
   branch's prompts. The change applies once it is merged.
 - **Mistakes in the folder fail every agent.** An unknown id (such as `implment/`), any other
-  file (such as `review/extraction.md`), a nested folder, a symlink, an empty file or a file
+  file (such as `review/extraction.md`; a `README.md` in `.agents/prompts/` or in an id's folder
+  is allowed and ignored), a nested folder, a symlink, an empty file or a file
   over 64 KiB fails the prepare step of every agent in the repo. The status comment names the
   entry. A replacement missing a required placeholder, or either file using a placeholder the
   agent doesn't supply, fails only that agent, when it starts, before any run. The error names

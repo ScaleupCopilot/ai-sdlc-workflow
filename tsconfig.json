@@ -9,7 +9,9 @@
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["agents/**/*.ts"]
+  "include": ["agents/**/*.ts", "setup/**/*.ts", "setup/**/*.mjs", "bin/**/*.mjs"]
 }

@@ -35,6 +35,7 @@ import {
 const CONFIG_PATH = ".agents/config.yaml";
 const STANDARDS_PATH = ".agents/CODING_STANDARDS.md";
 const PROMPTS_PATH = ".agents/prompts";
+const README = "README.md";
 
 export interface ResolveOptions {
   /** The consumer checkout. */
@@ -106,6 +107,11 @@ export const readPromptOverrides = (repoDir: string, ref: string): PromptOverrid
     const relative = entry.slice(tab + 1);
     const shown = `\`${PROMPTS_PATH}/${relative}\``;
     const parts = relative.split("/");
+    // README.md files explain the folder to people (the setup command writes them); agents
+    // never read them. One in an unknown folder still fails below, as that folder's name.
+    if (parts.at(-1) === README && (parts.length === 1 || (parts.length === 2 && isPromptId(parts[0])))) {
+      continue;
+    }
     if (parts.length !== 2) {
       problems.push(`${shown}: not at \`<id>/prompt.md\` or \`<id>/append.md\`. ${allowed}`);
       continue;

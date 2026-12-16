@@ -4,7 +4,23 @@ import { parse } from "yaml";
 import { defaultSettings, isNonEmptyString, type AgentsSettings } from "./agents-config";
 
 const FILE = "`.agents/config.yaml`";
-const KEYS = ["setup", "model", "plugins", "brain"] as const;
+const KEYS = ["setup", "model", "plugins", "brain", "agents"] as const;
+
+/**
+ * The agents a repo can choose in `agents:`, one per wrapper workflow. Only the setup command
+ * (`setup/`) acts on the list; the resolver just checks it, so a typo fails here too.
+ */
+export const AGENT_NAMES = [
+  "explore",
+  "implement",
+  "bug-fix",
+  "implement-pr",
+  "review",
+  "verify",
+  "update-branch",
+  "feature-map",
+  "triage",
+] as const;
 
 const invalid = (message: string): Error => new Error(`${FILE}: ${message}`);
 
@@ -49,6 +65,21 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
       throw invalid("`plugins` must be a list of plugin names");
     }
     plugins = record.plugins.map((entry, index) => nonEmptyString(entry, `plugins[${index}]`));
+  }
+
+  if ("agents" in record) {
+    if (!Array.isArray(record.agents)) {
+      throw invalid("`agents` must be a list of agent names");
+    }
+    const seen = new Set<string>();
+    record.agents.forEach((entry, index) => {
+      const name = nonEmptyString(entry, `agents[${index}]`);
+      if (!(AGENT_NAMES as readonly string[]).includes(name)) {
+        throw invalid(`\`agents[${index}]\`: \`${name}\` is not an agent (allowed: ${AGENT_NAMES.join(", ")})`);
+      }
+      if (seen.has(name)) throw invalid(`\`agents[${index}]\`: \`${name}\` is listed more than once`);
+      seen.add(name);
+    });
   }
 
   if ("brain" in record && typeof record.brain !== "boolean") {

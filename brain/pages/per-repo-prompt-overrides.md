@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, security, consumers]
 created: "2026-12-16T12:11:28"
-updated: "2026-12-16T12:22:01"
+updated: "2026-12-16T14:27:13"
 ---
 
 <!-- compiled_truth -->
@@ -46,3 +46,9 @@ Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per
   summary: "Overrides (prompt.md and append.md) may use only the central prompt's placeholders plus sandcastle's SOURCE_BRANCH/TARGET_BRANCH. resolvePrompt rejects any other name at agent start, naming the file, so triage's dedupe override can't fail after the format run has already run. Found in code review."
   source: "issue #6 code review"
   affects: [per-repo-prompt-overrides]
+
+- time: 2026-12-16T14:27:13
+  kind: decision
+  summary: "README.md at .agents/prompts/ and .agents/prompts/<id>/ is now skipped by the resolver instead of failing every agent, so the setup command can explain the folder in place. Any other extra file still fails."
+  source: "issue #7"
+  affects: [per-repo-prompt-overrides, consumer-setup-command]

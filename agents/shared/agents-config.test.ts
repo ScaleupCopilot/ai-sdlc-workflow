@@ -12,7 +12,7 @@ import {
   agentsConfigDir,
   readAgentsConfig,
 } from "./agents-config";
-import { parseAgentsConfig } from "./parse-agents-config";
+import { AGENT_NAMES, parseAgentsConfig } from "./parse-agents-config";
 
 describe("parseAgentsConfig", () => {
   const defaults = {
@@ -66,6 +66,19 @@ describe("parseAgentsConfig", () => {
     assert.throws(() => parseAgentsConfig('model: ""\n'), /`model` must be a non-empty string/);
     assert.throws(() => parseAgentsConfig("setup: 5\n"), /`setup` must be a non-empty string/);
     assert.throws(() => parseAgentsConfig("plugins: a/b/c\n"), /`plugins` must be a list/);
+  });
+
+  it("accepts an agents list and leaves the resolved settings unchanged", () => {
+    assert.deepEqual(parseAgentsConfig("agents: [review, verify]\n"), defaults);
+    assert.deepEqual(parseAgentsConfig("agents: []\n"), defaults);
+    assert.deepEqual(parseAgentsConfig(`agents: [${AGENT_NAMES.join(", ")}]\n`), defaults);
+  });
+
+  it("rejects a bad agents list, naming the entry and the allowed names", () => {
+    assert.throws(() => parseAgentsConfig("agents: [revew]\n"), /`agents\[0\]`.*`revew`.*explore/s);
+    assert.throws(() => parseAgentsConfig("agents: review\n"), /`agents` must be a list/);
+    assert.throws(() => parseAgentsConfig("agents: [review, review]\n"), /`agents\[1\]`.*more than once/);
+    assert.throws(() => parseAgentsConfig("agents: [3]\n"), /`agents\[0\]`/);
   });
 
   it("rejects a top level that is not a mapping", () => {

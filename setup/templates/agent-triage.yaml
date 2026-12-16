@@ -1,0 +1,23 @@
+# No if: here: every check (author has write access, bot author, already triaged, closed, empty
+# body) is in triage.yaml's gate job.
+name: Issue Triage Agent
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions: {}
+
+jobs:
+  triage:
+    concurrency:
+      group: agent-triage-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/triage.yaml@{{REF}}
+    with:
+      app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+    secrets:
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

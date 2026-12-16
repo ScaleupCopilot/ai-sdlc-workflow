@@ -273,6 +273,25 @@ describe("prompt overrides", () => {
     );
   });
 
+  it("ignores README.md at the root of .agents/prompts and inside an agent folder", () => {
+    const repo = makeClone("main", {
+      ".agents/prompts/README.md": "How overrides work.\n",
+      ".agents/prompts/review/README.md": "Review prompt notes.\n",
+      ".agents/prompts/review/append.md": "Be terse.\n",
+    });
+    const { outputDir } = run(repo, "main");
+    assert.deepEqual(overrideFiles(outputDir), [overrideFileName("review", "append.md")]);
+  });
+
+  it("still rejects a README.md in an unknown agent folder", () => {
+    rejects({ ".agents/prompts/revew/README.md": "x\n" }, /`revew` is not an agent prompt id/);
+  });
+
+  it("rejects other README spellings and nested READMEs", () => {
+    rejects({ ".agents/prompts/review/readme.txt": "x\n" }, /\.agents\/prompts\/review\/readme\.txt/);
+    rejects({ ".agents/prompts/review/extra/README.md": "x\n" }, /\.agents\/prompts\/review\/extra\/README\.md/);
+  });
+
   it("names every problem at once", () => {
     rejects(
       { ".agents/prompts/implment/append.md": "x\n", ".agents/prompts/review/extraction.md": "x\n" },

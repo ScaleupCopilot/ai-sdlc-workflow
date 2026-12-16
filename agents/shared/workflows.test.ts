@@ -9,6 +9,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { AGENTS } from "../../setup/manifest.mjs";
+import { renderShim } from "../../setup/shims.mjs";
 
 const WORKFLOWS = path.join(import.meta.dirname, "../../.github/workflows");
 
@@ -255,9 +257,12 @@ export const checkWrapper = (file: string, text: string): string[] => {
   const doc = parse(text) as Workflow;
   const problems: string[] = [];
   for (const [name, job] of Object.entries(doc.jobs ?? {})) {
-    const match = job.uses?.match(/^\.\/\.github\/workflows\/([\w-]+)\.yaml$/);
-    if (!match) continue;
-    const agent = match[1];
+    // A dogfood wrapper calls ./.github/workflows/<agent>.yaml; a consumer shim calls the
+    // central repo's copy at a ref.
+    const match = job.uses?.match(/^(\.\/|ScaleupCopilot\/ai-sdlc-workflow\/)\.github\/workflows\/([\w-]+)\.yaml(@\S+)?$/);
+    if (!match || (match[1] === "./") !== (match[3] === undefined)) continue;
+    const agent = match[2];
+    const expectedFile = match[1] === "./" ? rules(agent)?.wrapper : `agent-${agent}.yaml`;
     if (job.secrets === "inherit") problems.push(`${name}: must pass secrets by name, not inherit`);
     const secrets = Object.keys((job.secrets as Record<string, unknown>) ?? {}).sort().join();
     if (secrets !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") problems.push(`${name}: must pass exactly the two agent secrets`);
@@ -268,7 +273,7 @@ export const checkWrapper = (file: string, text: string): string[] => {
     if (JSON.stringify(job.permissions) !== JSON.stringify({ contents: "read" })) {
       problems.push(`${name}: permissions must be exactly contents: read`);
     }
-    if (rules(agent) && rules(agent).wrapper !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
+    if (rules(agent) && expectedFile !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
   }
   return problems;
 };
@@ -412,6 +417,29 @@ describe("the repo's workflows", () => {
       const setup = steps.findIndex((step) => step.name === "Project setup");
       if (setup >= 0) assert.ok(install < setup, "overrides must be installed before the project setup runs");
     });
+  }
+});
+
+// The consumer shims setup writes (setup/templates/) must stay the same as the dogfood wrappers
+// apart from the leading comment and the uses: line, so a consumer runs what this repo runs.
+describe("setup shim templates", () => {
+  const TEMPLATES = path.join(import.meta.dirname, "../../setup/templates");
+  const normalise = (text: string) =>
+    text
+      .replace(/^(#.*\n)+/, "")
+      .replace(/^(\s*uses:\s*)\S*\.github\/workflows\/([\w-]+)\.yaml\S*$/m, "$1<$2>");
+
+  for (const agent of AGENTS) {
+    it(`${agent.shim}, rendered, keeps the wrapper rules`, () => {
+      assert.deepEqual(checkWrapper(agent.shim, renderShim(agent, "v1")), []);
+    });
+    const wrapper = EXPECTED[agent.name]?.wrapper;
+    if (wrapper) {
+      it(`${agent.shim} matches the dogfood ${wrapper}`, () => {
+        const template = fs.readFileSync(path.join(TEMPLATES, agent.shim), "utf8");
+        assert.equal(normalise(template), normalise(read(wrapper)));
+      });
+    }
   }
 });
 
