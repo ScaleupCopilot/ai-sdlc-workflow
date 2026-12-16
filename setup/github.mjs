@@ -36,16 +36,55 @@ export const ghRunner = () => (args, opts = {}) => {
 /** @param {string} text */
 const firstLine = (text) => text.trim().split("\n")[0].trim() || "no error output";
 
+/** `owner/name`, the form `--repo` takes. */
+export const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
+
 /**
- * The GitHub repo for the current checkout.
+ * The distinct `owner/name` repos that `git remote -v` fetches from, lower-cased.
+ * @param {string} remoteOutput the output of `git remote -v`
+ * @returns {string[]}
+ */
+export const remoteRepos = (remoteOutput) => {
+  const repos = new Set();
+  for (const line of remoteOutput.split("\n")) {
+    const match = /\s(\S+)\s+\(fetch\)$/.exec(line.trim());
+    const repo = match && /[:/]([^/:\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(match[1]);
+    if (repo) repos.add(repo[1].toLowerCase());
+  }
+  return [...repos];
+};
+
+/**
+ * Which repo `gh repo view` should describe. With one remote repo, gh's own choice is safe. With
+ * several (a fork with an `upstream` remote), gh may pick the upstream, so use the gh default
+ * set with `gh repo set-default`, or stop and ask for --repo.
  * @param {GhRunner} gh
+ * @param {string} remoteOutput the output of `git remote -v`
+ * @returns {string | undefined} an `owner/name` to pass to `gh repo view`, or undefined for gh's choice
+ */
+const pickRepo = (gh, remoteOutput) => {
+  const repos = remoteRepos(remoteOutput);
+  if (repos.length <= 1) return undefined;
+  const chosen = gh(["repo", "set-default", "--view"]);
+  const name = chosen.code === 0 ? chosen.stdout.trim() : "";
+  if (REPO_NAME.test(name)) return name;
+  throw new Error(
+    `This checkout has remotes for several repos (${repos.join(", ")}). Pass --repo owner/name to choose the one to set up.`,
+  );
+};
+
+/**
+ * The GitHub repo to set up: `repo` when given, else the one this checkout points at.
+ * @param {GhRunner} gh
+ * @param {{ repo?: string, remoteOutput?: string }} [options]
  * @returns {Repo}
  */
-export const resolveRepo = (gh) => {
-  const run = gh(["repo", "view", "--json", "nameWithOwner,owner,isInOrganization,visibility,defaultBranchRef"]);
+export const resolveRepo = (gh, { repo, remoteOutput = "" } = {}) => {
+  const target = repo ?? pickRepo(gh, remoteOutput);
+  const run = gh(["repo", "view", ...(target ? [target] : []), "--json", "nameWithOwner,owner,isInOrganization,visibility,defaultBranchRef"]);
   if (run.code !== 0) {
     throw new Error(
-      `Could not find the GitHub repo for this checkout: ${firstLine(run.stderr)}. Run setup from inside a GitHub repo, with \`gh auth login\` done.`,
+      `Could not find the GitHub repo ${target ?? "for this checkout"}: ${firstLine(run.stderr)}. Run setup from inside a GitHub repo, with \`gh auth login\` done.`,
     );
   }
   const view = JSON.parse(run.stdout);

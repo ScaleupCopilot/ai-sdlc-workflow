@@ -1,12 +1,13 @@
 // Run: npx tsx --test setup/github.test.ts
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { askForMissing } from "./ask.mjs";
+import { InputClosed, askForMissing } from "./ask.mjs";
 import {
   checkReadiness,
   checkRef,
   createLabels,
   planLabels,
+  remoteRepos,
   resolveRepo,
   setSecret,
   setVariable,
@@ -82,6 +83,40 @@ describe("resolveRepo", () => {
         error.message ===
         "Could not find the GitHub repo for this checkout: no git remotes found. Run setup from inside a GitHub repo, with `gh auth login` done.",
     );
+  });
+});
+
+describe("resolveRepo: several remotes", () => {
+  const JSON_FIELDS = "--json nameWithOwner,owner,isInOrganization,visibility,defaultBranchRef";
+  const view = ok(JSON.stringify({ nameWithOwner: R, owner: { login: "acme" }, isInOrganization: true, visibility: "PRIVATE", defaultBranchRef: { name: "main" } }));
+  const forkRemotes = [
+    "origin\tgit@github.com:acme/widgets.git (fetch)",
+    "origin\tgit@github.com:acme/widgets.git (push)",
+    "upstream\thttps://github.com/upstream/widgets (fetch)",
+    "upstream\thttps://github.com/upstream/widgets (push)",
+  ].join("\n");
+
+  it("lists each fetched repo once, whatever the URL form", () => {
+    assert.deepEqual(remoteRepos(forkRemotes), ["acme/widgets", "upstream/widgets"]);
+    assert.deepEqual(remoteRepos("a\tssh://git@github.com/Acme/Widgets.git (fetch)\nb\tgit@github.com:acme/widgets (fetch)"), ["acme/widgets"]);
+    assert.deepEqual(remoteRepos(""), []);
+  });
+
+  it("uses --repo as given, without asking gh to choose", () => {
+    const gh = fakeGh({ [`repo view ${R} ${JSON_FIELDS}`]: view });
+    assert.equal(resolveRepo(gh, { repo: R, remoteOutput: forkRemotes }).nameWithOwner, R);
+    assert.equal(gh.calls.length, 1);
+  });
+
+  it("uses the gh default repo when remotes point at several repos", () => {
+    const gh = fakeGh({ "repo set-default --view": ok(`${R}\n`), [`repo view ${R} ${JSON_FIELDS}`]: view });
+    assert.equal(resolveRepo(gh, { remoteOutput: forkRemotes }).nameWithOwner, R);
+  });
+
+  it("stops and asks for --repo when there are several repos and no gh default", () => {
+    const gh = fakeGh({ "repo set-default --view": fail("no default repository has been set") });
+    assert.throws(() => resolveRepo(gh, { remoteOutput: forkRemotes }), /several repos \(acme\/widgets, upstream\/widgets\)\. Pass --repo owner\/name/);
+    assert.ok(!gh.calls.some((call) => call.args[1] === "view"));
   });
 });
 
@@ -325,6 +360,24 @@ describe("askForMissing", () => {
       ["skipped", "skipped", "skipped"],
     );
     assert.equal(gh.calls.length, 0);
+  });
+
+  it("stops asking once input closes, and reports the rest as skipped", async () => {
+    const gh = setAll();
+    const asked: string[] = [];
+    const ask = async (question: string) => {
+      asked.push(question);
+      if (question.includes("AGENT_APP_CLIENT_ID")) return "Iv1.abc";
+      throw new InputClosed("input closed");
+    };
+    const results = await askForMissing({ readiness: allMissing, gh, repo: orgRepo, ask });
+    assert.deepEqual(results, [
+      { name: "AGENT_APP_CLIENT_ID", result: "set" },
+      { name: "AGENT_APP_PRIVATE_KEY", result: "skipped", reason: "input closed" },
+      { name: "CLAUDE_CODE_OAUTH_TOKEN", result: "skipped", reason: "input closed" },
+    ]);
+    assert.equal(asked.length, 2);
+    assert.deepEqual(gh.calls.map((call) => call.args.slice(0, 3).join(" ")), ["variable set AGENT_APP_CLIENT_ID"]);
   });
 
   it("refuses a file that is not a private key, without echoing its contents", async () => {

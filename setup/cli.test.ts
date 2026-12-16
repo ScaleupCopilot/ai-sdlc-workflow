@@ -94,8 +94,8 @@ const snapshot = (dir: string): Record<string, string> => {
 
 describe("parseOptions", () => {
   it("reads every option", () => {
-    assert.deepEqual(parseOptions(["setup", "--dry-run", "--pin", "minor", "--ref", "v2", "--agents", "review, verify", "--no-input"]), {
-      help: false, dryRun: true, pin: "minor", ref: "v2", agents: ["review", "verify"], noInput: true,
+    assert.deepEqual(parseOptions(["setup", "--dry-run", "--pin", "minor", "--ref", "v2", "--repo", "acme/widgets", "--agents", "review, verify", "--no-input"]), {
+      help: false, dryRun: true, pin: "minor", ref: "v2", repo: "acme/widgets", agents: ["review", "verify"], noInput: true,
     });
   });
 
@@ -109,6 +109,7 @@ describe("parseOptions", () => {
     assert.throws(() => parseOptions(["install"]), /Unknown command `install`/);
     assert.throws(() => parseOptions(["setup", "--pin", "patch"]), /--pin must be major or minor/);
     assert.throws(() => parseOptions(["setup", "--ref", "v1 x"]), /not a valid git ref/);
+    assert.throws(() => parseOptions(["setup", "--repo", "widgets"]), /--repo must be owner\/name/);
   });
 });
 
@@ -145,6 +146,16 @@ describe("setup command", () => {
     assert.match(fs.readFileSync(path.join(repo, ".github/workflows/agent-review.yaml"), "utf8"), new RegExp(`@${sha}$`, "m"));
   });
 
+  it("keeps a SHA pin on a re-run without --ref", async () => {
+    const repo = tempRepo();
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    await run(repo, ["setup", "--ref", sha, "--agents", "review"], fakeGh({ refs: [sha] }));
+    const result = await run(repo, ["setup"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /skipped\s+\.github\/workflows\/agent-review\.yaml \(pinned to a commit; pass --ref to change it\)/);
+    assert.match(fs.readFileSync(path.join(repo, ".github/workflows/agent-review.yaml"), "utf8"), new RegExp(`@${sha}$`, "m"));
+  });
+
   it("writes nothing on a dry run", async () => {
     const repo = tempRepo();
     const gh = fakeGh();
@@ -164,6 +175,34 @@ describe("setup command", () => {
     assert.equal(result.code, 1);
     assert.match(result.output, /has no ref `v1`.*--ref/s);
     assert.deepEqual(snapshot(repo), {});
+  });
+
+  it("asks for --repo when remotes point at several repos", async () => {
+    const repo = tempRepo();
+    execFileSync("git", ["remote", "add", "origin", "git@github.com:acme/widgets.git"], { cwd: repo });
+    execFileSync("git", ["remote", "add", "upstream", "https://github.com/upstream/widgets.git"], { cwd: repo });
+    const gh = fakeGh();
+    const result = await run(repo, ["setup"], gh);
+    assert.equal(result.code, 1);
+    assert.match(result.output, /several repos .* Pass --repo owner\/name/);
+    assert.deepEqual(snapshot(repo), {});
+
+    const chosen = await run(repo, ["setup", "--repo", "acme/widgets", "--no-input"], fakeGh());
+    assert.equal(chosen.code, 0, chosen.output);
+  });
+
+  it("exits 1 when creating a label fails, after printing the summary", async () => {
+    const repo = tempRepo();
+    const gh = fakeGh();
+    const failing = Object.assign(
+      (args: string[], opts?: { input?: string }) =>
+        args[0] === "label" && args[1] === "create" && args[2] === "agent:review" ? fail("HTTP 403: forbidden") : gh(args, opts),
+      { calls: gh.calls, labels: gh.labels },
+    );
+    const result = await run(repo, ["setup"], failing);
+    assert.equal(result.code, 1);
+    assert.match(result.output, /failed\s+agent:review \(HTTP 403: forbidden\)/);
+    assert.match(result.output, /Next steps/);
   });
 
   it("refuses to run in the central repo", async () => {

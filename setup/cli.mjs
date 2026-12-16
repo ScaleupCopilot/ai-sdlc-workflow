@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { askForMissing, askLine } from "./ask.mjs";
 import { applyFiles, planFiles, readSelection } from "./files.mjs";
-import { checkReadiness, checkRef, createLabels, ghRunner, planLabels, resolveRepo } from "./github.mjs";
+import { REPO_NAME, checkReadiness, checkRef, createLabels, ghRunner, planLabels, resolveRepo } from "./github.mjs";
 import { AGENT_NAMES, CENTRAL_REPO } from "./manifest.mjs";
 import { isValidRef, refForVersion } from "./shims.mjs";
 
@@ -24,6 +24,7 @@ Options:
   --ref <ref>        shims call this tag, branch or SHA instead (overrides --pin)
   --agents a,b       install only these agents (first run only; later, edit agents: in
                      .agents/config.yaml). Names: ${AGENT_NAMES.join(", ")}
+  --repo owner/name  set up this GitHub repo (needed when remotes point at several repos)
   --no-input         don't ask for missing secrets; only report them
   --help             show this help
 `;
@@ -33,7 +34,7 @@ export class SetupError extends Error {}
 
 /**
  * @param {string[]} argv the arguments after the command name
- * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, agents?: string[], noInput: boolean }}
+ * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, repo?: string, agents?: string[], noInput: boolean }}
  */
 export const parseOptions = (argv) => {
   /** @type {ReturnType<typeof parseArgs>} */
@@ -45,6 +46,7 @@ export const parseOptions = (argv) => {
         "dry-run": { type: "boolean", default: false },
         pin: { type: "string", default: "major" },
         ref: { type: "string" },
+        repo: { type: "string" },
         agents: { type: "string" },
         "no-input": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
@@ -65,6 +67,9 @@ export const parseOptions = (argv) => {
   if (typeof values.ref === "string" && !isValidRef(values.ref)) {
     throw new SetupError(`--ref \`${values.ref}\` is not a valid git ref.`);
   }
+  if (typeof values.repo === "string" && !REPO_NAME.test(values.repo)) {
+    throw new SetupError(`--repo must be owner/name, not \`${values.repo}\`.`);
+  }
   const agents = typeof values.agents === "string"
     ? values.agents.split(",").map((name) => name.trim()).filter(Boolean)
     : undefined;
@@ -73,6 +78,7 @@ export const parseOptions = (argv) => {
     dryRun: values["dry-run"] === true,
     pin: values.pin,
     ref: typeof values.ref === "string" ? values.ref : undefined,
+    repo: typeof values.repo === "string" ? values.repo : undefined,
     agents,
     noInput: values["no-input"] === true,
   };
@@ -86,6 +92,15 @@ const messageOf = (error) => (error instanceof Error ? error.message : String(er
 /** This package's version, from its own package.json. */
 export const packageVersion = () =>
   JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8")).version;
+
+/** `git remote -v` in `cwd`, or "" when it fails. @param {string} cwd */
+const gitRemotes = (cwd) => {
+  try {
+    return execFileSync("git", ["remote", "-v"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return "";
+  }
+};
 
 /** @param {string} cwd */
 const gitTopLevel = (cwd) => {
@@ -139,7 +154,7 @@ export const main = async ({
     const repoDir = gitTopLevel(cwd);
     let repo;
     try {
-      repo = resolveRepo(gh);
+      repo = resolveRepo(gh, { repo: options.repo, remoteOutput: gitRemotes(repoDir) });
     } catch (error) {
       throw new SetupError(messageOf(error));
     }
@@ -154,7 +169,12 @@ export const main = async ({
       throw new SetupError(messageOf(error));
     }
 
-    const ref = options.ref ?? refForVersion(version, options.pin);
+    let ref;
+    try {
+      ref = options.ref ?? refForVersion(version, options.pin);
+    } catch (error) {
+      throw new SetupError(messageOf(error));
+    }
     const refState = checkRef(gh, ref);
     if (refState === "missing") {
       throw new SetupError(
@@ -163,7 +183,13 @@ export const main = async ({
       );
     }
 
-    const actions = planFiles({ repoDir, agents: selection.agents, ref, writeAgentsToConfig: selection.source === "flag" });
+    const actions = planFiles({
+      repoDir,
+      agents: selection.agents,
+      ref,
+      writeAgentsToConfig: selection.source === "flag",
+      keepShaPins: options.ref === undefined,
+    });
     const labels = planLabels(gh, repo);
     const readiness = checkReadiness(gh, repo);
 
@@ -221,7 +247,8 @@ export const main = async ({
     if (repo.visibility?.toLowerCase() === "public") {
       out("  3. This repo is public: allow pull_request_target for the PR shims (docs/SETUP.md, \"One-time setup\", step 5).");
     }
-    return 0;
+    // Exit 1 when something setup tried to do failed, so a script can tell; the summary says what.
+    return [...labelResults, ...asked].some((row) => row.result === "failed") ? 1 : 0;
   } catch (error) {
     if (error instanceof SetupError) {
       out(`Error: ${error.message}`);

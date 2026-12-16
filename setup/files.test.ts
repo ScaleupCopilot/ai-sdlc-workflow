@@ -191,6 +191,28 @@ describe("planFiles", () => {
     assert.equal(read(dir, ".agents/CODING_STANDARDS.md"), "# Ours\n");
   });
 
+  it("keeps shims pinned to a commit SHA unless --ref is given", () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const dir = tempRepo();
+    applyFiles(dir, planFiles({ repoDir: dir, agents: ["review", "verify"], ref: sha, writeAgentsToConfig: true }));
+    const handCopied = renderShim(agentByName("verify")!, sha).split("\n").slice(1).join("\n");
+    write(dir, shimPath("verify"), handCopied);
+
+    const kept = byPath(planFiles({ repoDir: dir, agents: ["review", "verify"], ref: "v1", writeAgentsToConfig: false }));
+    for (const name of ["review", "verify"]) {
+      assert.equal(kept[shimPath(name)].kind, "skip", name);
+      assert.match(kept[shimPath(name)].reason!, /pinned to a commit; pass --ref to change it/);
+    }
+
+    const sameSha = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: sha, writeAgentsToConfig: false }));
+    assert.equal(sameSha[shimPath("review")].kind, "unchanged");
+
+    const moved = byPath(planFiles({ repoDir: dir, agents: ["review", "verify"], ref: "v1", writeAgentsToConfig: false, keepShaPins: false }));
+    assert.equal(moved[shimPath("review")].kind, "update");
+    assert.equal(moved[shimPath("verify")].kind, "update");
+    assert.equal(moved[shimPath("verify")].content, handCopied.replace(`@${sha}`, "@v1"));
+  });
+
   it("reads CRLF checkouts like LF ones", () => {
     const dir = tempRepo();
     applyFiles(dir, planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: true }));

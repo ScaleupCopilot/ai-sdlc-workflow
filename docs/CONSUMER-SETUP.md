@@ -48,6 +48,7 @@ npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
 | `--pin minor` | Shims call `@v1.1`, so they pick up only `v1.1.x` releases. |
 | `--ref <ref>` | Shims call this tag, branch or commit SHA instead. It overrides `--pin`. |
 | `--agents a,b` | Install only these agents. Use it only on the first run, before `.agents/config.yaml` exists. After that, edit `agents:` in that file. |
+| `--repo owner/name` | Set up this GitHub repo. Needed when the checkout's remotes point at more than one repo (a fork with an `upstream` remote) and no `gh repo set-default` is set. |
 | `--no-input` | Don't ask for missing secrets; only report them. |
 | `--help` | Show the options. |
 
@@ -109,6 +110,11 @@ Setup ends with a summary of every file, label and check. Each line has one of t
 | removed | A shim for an agent no longer in `agents:`. |
 | unchanged | Already as setup would write it. |
 | skipped | Setup left it alone. The line says why. |
+| failed | Setup tried and GitHub refused. The line gives the reason. |
+
+Setup exits with code 1 when anything failed, and 0 otherwise. If input closes at a question
+(Ctrl-D or Ctrl-C), setup stops asking, marks the rest "skipped (input closed)", and still
+prints the summary.
 
 ## Running it again
 
@@ -119,6 +125,8 @@ Run setup again after a release, or after changing `agents:`.
   line, and reports "edited locally; only the ref changed". If your edit was a mistake, delete
   the file and run setup again to get a fresh copy.
 - **A wrapper you copied by hand** (no marker line) is treated like an edited shim.
+- **A shim pinned to a commit SHA** keeps its pin, and reports "pinned to a commit; pass
+  --ref to change it". Pass `--ref` to move it.
 - **`.agents/` files and labels** are never changed.
 
 A major release (`v2`) may need changes a version bump can't make, such as a new input. The
@@ -147,7 +155,7 @@ it. Both start from `agent:implement`, so keep both unless you never want one of
 - `@v1` (the default) follows every `v1` release. `@v1.1` follows only `v1.1.x` fixes.
 - For an exact pin, pass a commit SHA with `--ref`, and let Dependabot update it. See
   [SETUP.md, "Pinning a version"](SETUP.md#pinning-a-version). A later run of setup without
-  `--ref` changes that pin back to the floating tag, so pass `--ref` every time.
+  `--ref` keeps the pin; run it with `--ref <new-sha>` to move it.
 
 ## Next steps
 

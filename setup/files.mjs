@@ -11,7 +11,7 @@ import {
   readConfiguredAgents,
 } from "./agents-dir.mjs";
 import { AGENTS, AGENT_NAMES } from "./manifest.mjs";
-import { classifyShim, renderShim, rewriteRef } from "./shims.mjs";
+import { centralRefs, classifyShim, renderShim, rewriteRef } from "./shims.mjs";
 
 const CONFIG = ".agents/config.yaml";
 
@@ -22,6 +22,8 @@ const CONFIG = ".agents/config.yaml";
  * @property {string} [reason]
  * @property {string} [content] the text to write, for create and update
  */
+
+const SHA = /^[0-9a-f]{40}$/i;
 
 /**
  * @param {string} repoDir
@@ -67,14 +69,16 @@ export const readSelection = ({ repoDir, agentsFlag }) => {
 
 /**
  * What to do with one agent's shim: a managed shim is regenerated (or removed when deselected);
- * an edited or unmanaged one only has its central ref rewritten and is never removed.
+ * an edited or unmanaged one only has its central ref rewritten and is never removed. A shim
+ * pinned to a commit SHA keeps its pin unless `keepShaPins` is off (the user passed --ref).
  * @param {string} repoDir
  * @param {import("./manifest.mjs").AgentSpec} agent
  * @param {boolean} selected
  * @param {string} ref
+ * @param {boolean} keepShaPins
  * @returns {Action | null}
  */
-const planShim = (repoDir, agent, selected, ref) => {
+const planShim = (repoDir, agent, selected, ref, keepShaPins) => {
   const rel = `.github/workflows/${agent.shim}`;
   const existing = readText(repoDir, rel);
   if (existing === null) {
@@ -89,6 +93,11 @@ const planShim = (repoDir, agent, selected, ref) => {
         ? "not in agents:, but edited; delete it by hand"
         : "not in agents:, and not written by setup; left as is";
     return { path: rel, kind: "skip", reason };
+  }
+
+  const refs = centralRefs(existing);
+  if (keepShaPins && refs.length > 0 && refs.every((pinned) => SHA.test(pinned)) && !refs.includes(ref)) {
+    return { path: rel, kind: "skip", reason: "pinned to a commit; pass --ref to change it" };
   }
 
   if (state === "managed") {
@@ -117,14 +126,15 @@ const planStarter = (repoDir, rel, content) => {
 
 /**
  * Every file action for this run. Reads the repo, writes nothing.
- * @param {{ repoDir: string, agents: readonly string[], ref: string, writeAgentsToConfig: boolean }} options
+ * `keepShaPins` leaves shims pinned to a commit SHA alone; the CLI turns it off for --ref.
+ * @param {{ repoDir: string, agents: readonly string[], ref: string, writeAgentsToConfig: boolean, keepShaPins?: boolean }} options
  * @returns {Action[]}
  */
-export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig }) => {
+export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig, keepShaPins = true }) => {
   /** @type {Action[]} */
   const actions = [];
   for (const agent of AGENTS) {
-    const action = planShim(repoDir, agent, agents.includes(agent.name), ref);
+    const action = planShim(repoDir, agent, agents.includes(agent.name), ref, keepShaPins);
     if (action) actions.push(action);
   }
 

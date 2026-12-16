@@ -14,12 +14,16 @@ import { setSecret, setVariable } from "./github.mjs";
  * @typedef {{ name: string, result: "set" | "skipped" | "failed", reason?: string }} AskResult
  */
 
+/** Input ended (Ctrl-D, Ctrl-C or a closed stdin) before an answer. */
+export class InputClosed extends Error {}
+
 /**
- * Read one line from the terminal. With `hidden`, typed characters are not echoed.
+ * Read one line from the terminal. With `hidden`, typed characters are not echoed. Rejects with
+ * InputClosed when input ends first, so the caller can stop asking and still report.
  * @type {Ask}
  */
 export const askLine = (question, { hidden = false } = {}) =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     let muted = false;
     const output = new Writable({
       write(chunk, _encoding, done) {
@@ -28,7 +32,15 @@ export const askLine = (question, { hidden = false } = {}) =>
       },
     });
     const rl = readline.createInterface({ input: process.stdin, output, terminal: true });
+    let answered = false;
+    rl.on("SIGINT", () => rl.close());
+    rl.on("close", () => {
+      if (answered) return;
+      process.stdout.write("\n");
+      reject(new InputClosed("input closed"));
+    });
     rl.question(question, (answer) => {
+      answered = true;
       rl.close();
       if (hidden) process.stdout.write("\n");
       resolve(answer.trim());
@@ -56,9 +68,25 @@ const expandHome = (file) => (file === "~" || file.startsWith("~/") ? os.homedir
  * @param {(file: string) => string} [options.readFile]
  * @returns {Promise<AskResult[]>}
  */
-export const askForMissing = async ({ readiness, gh, repo, ask = askLine, readFile = readRegularFile }) => {
+export const askForMissing = async ({ readiness, gh, repo, ask: askUser = askLine, readFile = readRegularFile }) => {
   /** @type {AskResult[]} */
   const results = [];
+  let closed = false;
+  /**
+   * The answer, or "" once input has closed: every later item is skipped without asking.
+   * @param {string} question @param {{ hidden?: boolean }} [opts]
+   */
+  const ask = async (question, opts) => {
+    if (closed) return "";
+    try {
+      return await askUser(question, opts);
+    } catch (error) {
+      if (!(error instanceof InputClosed)) throw error;
+      closed = true;
+      return "";
+    }
+  };
+  const skipped = () => (closed ? { result: /** @type {const} */ ("skipped"), reason: "input closed" } : { result: /** @type {const} */ ("skipped") });
   /** @param {string} name @param {{ ok: boolean, reason?: string }} set */
   const record = (name, set) =>
     results.push(set.ok ? { name, result: "set" } : { name, result: "failed", reason: set.reason });
@@ -66,14 +94,14 @@ export const askForMissing = async ({ readiness, gh, repo, ask = askLine, readFi
   if (readiness.variables.AGENT_APP_CLIENT_ID === "missing") {
     const name = "AGENT_APP_CLIENT_ID";
     const value = await ask(`${name} (the App's client ID; empty to skip): `);
-    if (!value) results.push({ name, result: "skipped" });
+    if (!value) results.push({ name, ...skipped() });
     else record(name, setVariable(gh, repo, name, value));
   }
 
   if (readiness.secrets.AGENT_APP_PRIVATE_KEY === "missing") {
     const name = "AGENT_APP_PRIVATE_KEY";
     const file = expandHome(await ask(`${name}: path to the App's .pem private key file (empty to skip): `));
-    if (!file) results.push({ name, result: "skipped" });
+    if (!file) results.push({ name, ...skipped() });
     else {
       /** @type {string | null} */
       let key = null;
@@ -93,7 +121,7 @@ export const askForMissing = async ({ readiness, gh, repo, ask = askLine, readFi
   if (readiness.secrets.CLAUDE_CODE_OAUTH_TOKEN === "missing") {
     const name = "CLAUDE_CODE_OAUTH_TOKEN";
     const value = await ask(`${name} (from \`claude setup-token\`; input hidden, empty to skip): `, { hidden: true });
-    if (!value) results.push({ name, result: "skipped" });
+    if (!value) results.push({ name, ...skipped() });
     else record(name, setSecret(gh, repo, name, value));
   }
 
