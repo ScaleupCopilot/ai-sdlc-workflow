@@ -284,14 +284,9 @@ jobs:
           git config user.name "$BOT_NAME"
           git config user.email "$BOT_EMAIL"
 
-      - name: Project setup
-        if: needs.prepare.outputs.setup != ''
-        env:
-          SETUP: ${{ needs.prepare.outputs.setup }}
-        run: bash -c "$SETUP"
-
-      # The setup command may need sudo (apt, say); nothing after it does. Without sudo, PR code
-      # and the agent can't poison the runner's tool caches or read other processes' memory.
+      # Dropped before the setup command, which runs PR code under pull_request_target (an npm
+      # postinstall, say). Without sudo, nothing after this can change the root-owned agent code in
+      # /opt, poison the runner's tool caches or read other processes' memory.
       - name: Drop sudo
         run: |
           sudo find /etc/sudoers.d -type f -delete
@@ -300,6 +295,12 @@ jobs:
             echo "::error::sudo still works after removing /etc/sudoers.d"
             exit 1
           fi
+
+      - name: Project setup
+        if: needs.prepare.outputs.setup != ''
+        env:
+          SETUP: ${{ needs.prepare.outputs.setup }}
+        run: bash -c "$SETUP"
 
       # Claude Code and sandcastle would load these from the working tree.
       - name: Remove repo-supplied agent settings

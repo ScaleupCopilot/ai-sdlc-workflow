@@ -238,14 +238,16 @@ can't push, comment or read either. Before the agent starts, the agent job
 deletes `.sandcastle/.env` and `.claude/` from the working tree, so the repo
 can't change the agent's own settings.
 
-**`sudo` is for the setup command only.** The runner's passwordless `sudo` is
-there while the consumer's `setup` command runs, since it may need it (to
-`apt-get install` a package, say). The very next step deletes the grant in
-`/etc/sudoers.d/` and fails the job if `sudo -n true` still works. So whatever
-the agent runs, including PR code, can't use `sudo` to poison the runner's
-tool caches, change the root-owned agent code in `/opt`, or read other
-processes' memory. No step after that needs `sudo`, and the workflow tests
-fail if one uses it. On GitHub-hosted runners the runner user is still in the
+**No `sudo` from the setup command on.** The agent job deletes the runner's
+passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`
+still works, *before* the consumer's `setup` command runs. Under
+`pull_request_target` that command runs PR code (an npm `postinstall`, say), so
+neither it nor the agent can use `sudo` to change the root-owned agent code in
+`/opt`, poison the runner's tool caches, or read other processes' memory. A
+`setup` command that needs root (`apt-get install`, say) fails; install what
+you need without `sudo`, or use a container. No step after the drop uses
+`sudo`, and the workflow tests fail if one does. On GitHub-hosted runners the
+runner user is still in the
 `docker` group, and the Docker socket gives root to anyone who can use it.
 That is a known, accepted risk: Docker stays available so agents can run tests
 that need it. Code steered by the PR or a prompt could use it to reach root and,

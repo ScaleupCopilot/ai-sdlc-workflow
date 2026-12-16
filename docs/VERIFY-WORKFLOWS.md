@@ -51,8 +51,8 @@ prepare creates and publish finishes.
       `postinstall` script runs in the agent job. Open a PR whose `package.json` adds a
       `postinstall` that writes `LD_PRELOAD=/tmp/x.so` to `$GITHUB_ENV`, starts `sleep 3600 &`,
       runs `sudo touch /opt/agent-tools/pwned`, and prints `env | grep -c TOKEN`. Add
-      `agent:review`. Only the agent job is affected: the count it prints is 0, and publish
-      runs on a fresh runner and pushes normally.
+      `agent:review`. Only the agent job is affected: the count it prints is 0, `sudo touch`
+      fails (sudo is gone before setup), and publish runs on a fresh runner and pushes normally.
       Close the PR without merging.
 - [ ] **Fork PRs (AE4).** From a fork, open a PR and add `agent:update-branch`. The status
       comment says ⛔ refused, and nothing is pushed.
