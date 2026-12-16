@@ -50,6 +50,35 @@ describe("setup manifest", () => {
     }
   });
 
+  it("uses the same colour and description as the workflows and agents that create labels", () => {
+    // Each place outside setup that creates a label with `--color`, and the label it creates.
+    const sites: Record<string, string> = {
+      ".github/workflows/implement-pr.yaml": "agent:verify",
+      "agents/verify/github.ts": "agent-verified",
+      "agents/triage/publish.ts": "agent-triaged",
+    };
+    const sources = [
+      ...filesUnder(WORKFLOWS, (name) => name.endsWith(".yaml")),
+      ...filesUnder(path.join(ROOT, "agents"), (name) => name.endsWith(".ts") && !name.endsWith(".test.ts")),
+      ...filesUnder(path.join(ROOT, "agent-tools"), (name) => name.endsWith(".sh") && !name.startsWith("test-")),
+    ];
+    const creating = sources
+      .filter((file) => fs.readFileSync(file, "utf8").includes("--color"))
+      .map((file) => path.relative(ROOT, file))
+      .sort();
+    assert.deepEqual(creating, Object.keys(sites).sort(), "a new place creates a label; add it to this table");
+
+    for (const [file, name] of Object.entries(sites)) {
+      const text = fs.readFileSync(path.join(ROOT, file), "utf8");
+      const match = text.match(/--color"?,?\s+"?([0-9A-Fa-f]{6})"?,?\s+"?--description"?,?\s+"([^"]+)"/);
+      assert.ok(match, `${file}: no --color/--description pair`);
+      const label = LABELS.find((spec) => spec.name === name);
+      assert.ok(label, name);
+      assert.equal(match[1].toLowerCase(), label.color, `${file}: ${name} colour`);
+      assert.equal(match[2], label.description, `${file}: ${name} description`);
+    }
+  });
+
   it("includes every agent:* label the workflows, agents and tools use", () => {
     const sources = [
       ...filesUnder(WORKFLOWS, (name) => name.endsWith(".yaml")),
