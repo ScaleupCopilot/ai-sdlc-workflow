@@ -24,8 +24,8 @@ import { parseAgentsConfig } from "./parse-agents-config";
 import {
   MAX_OVERRIDE_BYTES,
   OVERRIDE_FILE_PREFIX,
-  OVERRIDE_FILES,
   PROMPT_IDS,
+  isOverrideFile,
   isPromptId,
   overrideFileName,
   type OverrideFile,
@@ -57,6 +57,10 @@ const gitSucceeds = (repoDir: string, args: string[]): boolean => {
   }
 };
 
+/** A git command's stdout as text; a failure throws with git's stderr. */
+const gitText = (repoDir: string, args: string[]): string =>
+  execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
 /**
  * A file's content at `ref`, or null when the ref has no such file. Existence is checked
  * first, so any other git failure (a broken object, an oversized file) throws instead of
@@ -78,9 +82,6 @@ export interface PromptOverride {
   readonly content: string;
 }
 
-const isOverrideFile = (value: string): value is OverrideFile =>
-  (OVERRIDE_FILES as readonly string[]).includes(value);
-
 /**
  * The prompt overrides under `.agents/prompts/` at `ref`. Each must be a regular file at
  * `<id>/prompt.md` or `<id>/append.md` for a known prompt id, non-empty UTF-8 text, and at most
@@ -89,21 +90,13 @@ const isOverrideFile = (value: string): value is OverrideFile =>
  */
 export const readPromptOverrides = (repoDir: string, ref: string): PromptOverride[] => {
   if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${PROMPTS_PATH}`])) return [];
-  const type = execFileSync("git", ["cat-file", "-t", `${ref}:${PROMPTS_PATH}`], {
-    cwd: repoDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  const type = gitText(repoDir, ["cat-file", "-t", `${ref}:${PROMPTS_PATH}`]).trim();
   if (type !== "tree") {
     throw new Error(`\`${PROMPTS_PATH}\` must be a folder, but it is a ${type === "blob" ? "file or symlink" : type}`);
   }
 
   // -z: paths come back unquoted, NUL-separated. Each entry: "<mode> <type> <object>\t<path>".
-  const listing = execFileSync("git", ["ls-tree", "-r", "-z", `${ref}:${PROMPTS_PATH}`], {
-    cwd: repoDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const listing = gitText(repoDir, ["ls-tree", "-r", "-z", `${ref}:${PROMPTS_PATH}`]);
   const problems: string[] = [];
   const overrides: PromptOverride[] = [];
   const allowed = `Only \`<id>/prompt.md\` and \`<id>/append.md\` are allowed (extraction prompts can't be overridden); valid ids: ${PROMPT_IDS.join(", ")}`;

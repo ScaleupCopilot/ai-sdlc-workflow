@@ -13,6 +13,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { agentsConfigDir } from "./agents-config";
 
+/** The agents/ folder, which the central prompt paths are relative to. */
+const AGENTS_DIR = path.join(import.meta.dirname, "..");
+
 /** Each overridable task prompt, by the folder name a consumer uses under `.agents/prompts/`. */
 const CENTRAL_PROMPTS = {
   implement: "implement/prompt.md",
@@ -48,6 +51,9 @@ export const APPEND_HEADING = "## Project-specific instructions";
 export const isPromptId = (value: string): value is PromptId =>
   Object.hasOwn(CENTRAL_PROMPTS, value);
 
+export const isOverrideFile = (value: string): value is OverrideFile =>
+  (OVERRIDE_FILES as readonly string[]).includes(value);
+
 /**
  * The flat name an override is stored under, in the resolver's output and in AGENTS_CONFIG_DIR.
  * Flat because the job handoff (handoff.sh) carries only top-level files.
@@ -64,7 +70,7 @@ export const centralPromptPath = (id: PromptId): string => {
   if (!isPromptId(id)) {
     throw new Error(`Unknown prompt id \`${id}\`. Valid ids: ${PROMPT_IDS.join(", ")}`);
   }
-  return path.join(import.meta.dirname, "..", CENTRAL_PROMPTS[id]);
+  return path.join(AGENTS_DIR, CENTRAL_PROMPTS[id]);
 };
 
 /** The placeholder names in a prompt, matched the way sandcastle matches them. */
@@ -83,7 +89,10 @@ const readIfPresent = (file: string): string | null => {
 export interface ResolvePromptOptions {
   /** Placeholders the prompt must contain. A replacement prompt missing one fails the run. */
   readonly required: readonly string[];
-  /** Where the installed overrides live; defaults to AGENTS_CONFIG_DIR. */
+  /**
+   * Where the installed overrides live; defaults to AGENTS_CONFIG_DIR when the key is absent.
+   * Passing `undefined` explicitly means no config dir, so only the central prompt is used.
+   */
   readonly configDir?: string | undefined;
 }
 
@@ -108,13 +117,13 @@ export const resolvePrompt = (
     : null;
 
   const base = replacement ?? fs.readFileSync(centralFile, "utf8");
-  const source =
-    replacement === null
-      ? `The central prompt ${path.relative(path.join(import.meta.dirname, ".."), centralFile)}`
-      : `${consumerOverridePath(id, "prompt.md")} on the default branch`;
   const present = placeholdersIn(base);
   const missing = options.required.filter((name) => !present.has(name));
   if (missing.length > 0) {
+    const source =
+      replacement === null
+        ? `The central prompt ${CENTRAL_PROMPTS[id]}`
+        : `${consumerOverridePath(id, "prompt.md")} on the default branch`;
     throw new Error(
       `${source} is missing required placeholder(s): ${missing.map((name) => `{{${name}}}`).join(", ")}`,
     );
