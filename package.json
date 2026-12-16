@@ -9,7 +9,8 @@
     "test": "npm run test:agents && npm run test:agent-tools",
     "test:agents": "tsx --test 'agents/**/*.test.ts'",
     "test:agent-tools": "for t in agent-tools/test-*.sh; do bash \"$t\" || exit 1; done",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "bash drill-ae2.sh"
   },
   "dependencies": {
     "@ai-hero/sandcastle": "^0.12.0",
