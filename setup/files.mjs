@@ -1,0 +1,158 @@
+// The files setup writes: one shim per selected agent in `.github/workflows/`, and the starter
+// `.agents/` files. planFiles only reads; applyFiles writes. A dry run plans and never applies.
+import * as fs from "node:fs";
+import * as path from "node:path";
+import {
+  checkAgentNames,
+  codingStandardsStarter,
+  configStarter,
+  promptIdReadme,
+  promptsReadme,
+  readConfiguredAgents,
+} from "./agents-dir.mjs";
+import { AGENTS, AGENT_NAMES } from "./manifest.mjs";
+import { classifyShim, renderShim, rewriteRef } from "./shims.mjs";
+
+const CONFIG = ".agents/config.yaml";
+
+/**
+ * @typedef {object} Action
+ * @property {string} path repo-relative, with `/` separators
+ * @property {"create" | "update" | "remove" | "skip" | "unchanged"} kind
+ * @property {string} [reason]
+ * @property {string} [content] the text to write, for create and update
+ */
+
+/**
+ * @param {string} repoDir
+ * @param {string} rel
+ * @returns {string | null}
+ */
+const readText = (repoDir, rel) => {
+  try {
+    return fs.readFileSync(path.join(repoDir, rel), "utf8");
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+/** @param {readonly string[]} names */
+const inManifestOrder = (names) => AGENT_NAMES.filter((name) => names.includes(name));
+
+/**
+ * Which agents to install. An existing `.agents/config.yaml` decides (its `agents:`, else all);
+ * `--agents` applies only when setup will create that file (KTD5).
+ * @param {{ repoDir: string, agentsFlag: string[] | undefined }} options
+ * @returns {{ agents: string[], source: "config" | "flag" | "default" }}
+ */
+export const readSelection = ({ repoDir, agentsFlag }) => {
+  const config = readText(repoDir, CONFIG);
+  if (config !== null) {
+    if (agentsFlag) {
+      throw new Error(
+        `\`${CONFIG}\` already exists, so setup won't use --agents: edit \`agents:\` in \`${CONFIG}\` instead`,
+      );
+    }
+    const listed = readConfiguredAgents(config);
+    return { agents: listed ? inManifestOrder(listed) : [...AGENT_NAMES], source: "config" };
+  }
+  if (agentsFlag) {
+    const names = checkAgentNames(agentsFlag, "--agents", (message) => new Error(message));
+    return { agents: inManifestOrder(names), source: "flag" };
+  }
+  return { agents: [...AGENT_NAMES], source: "default" };
+};
+
+/**
+ * What to do with one agent's shim (KTD3).
+ * @param {string} repoDir
+ * @param {import("./manifest.mjs").AgentSpec} agent
+ * @param {boolean} selected
+ * @param {string} ref
+ * @returns {Action | null}
+ */
+const planShim = (repoDir, agent, selected, ref) => {
+  const rel = `.github/workflows/${agent.shim}`;
+  const existing = readText(repoDir, rel);
+  if (existing === null) {
+    return selected ? { path: rel, kind: "create", content: renderShim(agent, ref) } : null;
+  }
+  const { state } = classifyShim(existing);
+
+  if (!selected) {
+    if (state === "managed") return { path: rel, kind: "remove" };
+    const reason =
+      state === "edited"
+        ? "not in agents:, but edited; delete it by hand"
+        : "not in agents:, and not written by setup; left as is";
+    return { path: rel, kind: "skip", reason };
+  }
+
+  if (state === "managed") {
+    const content = renderShim(agent, ref);
+    return content === existing ? { path: rel, kind: "unchanged" } : { path: rel, kind: "update", content };
+  }
+  const rewritten = rewriteRef(existing, ref);
+  if (!rewritten.found) return { path: rel, kind: "skip", reason: "no central `uses:` line to update" };
+  if (!rewritten.changed) return { path: rel, kind: "unchanged" };
+  return { path: rel, kind: "update", reason: "edited locally; only the ref changed", content: rewritten.text };
+};
+
+/**
+ * A starter `.agents/` file: created when missing, never changed once it exists (R6).
+ * @param {string} repoDir
+ * @param {string} rel
+ * @param {string} content
+ * @returns {Action}
+ */
+const planStarter = (repoDir, rel, content) => {
+  const existing = readText(repoDir, rel);
+  if (existing === null) return { path: rel, kind: "create", content };
+  if (existing === content) return { path: rel, kind: "unchanged" };
+  return { path: rel, kind: "skip", reason: "already exists; left as is" };
+};
+
+/**
+ * Every file action for this run. Reads the repo, writes nothing.
+ * @param {{ repoDir: string, agents: readonly string[], ref: string, writeAgentsToConfig: boolean }} options
+ * @returns {Action[]}
+ */
+export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig }) => {
+  /** @type {Action[]} */
+  const actions = [];
+  for (const agent of AGENTS) {
+    const action = planShim(repoDir, agent, agents.includes(agent.name), ref);
+    if (action) actions.push(action);
+  }
+
+  const selected = AGENTS.filter((agent) => agents.includes(agent.name));
+  const config = configStarter(writeAgentsToConfig ? { agents: inManifestOrder(agents) } : {});
+  actions.push(
+    planStarter(repoDir, ".agents/CODING_STANDARDS.md", codingStandardsStarter()),
+    planStarter(repoDir, CONFIG, config),
+    planStarter(repoDir, ".agents/prompts/README.md", promptsReadme()),
+    ...selected.flatMap((agent) =>
+      agent.promptIds.map((id) => planStarter(repoDir, `.agents/prompts/${id}/README.md`, promptIdReadme(id))),
+    ),
+  );
+  return actions;
+};
+
+/**
+ * Writes creates and updates, deletes removes, and ignores skipped and unchanged files.
+ * @param {string} repoDir
+ * @param {readonly Action[]} actions
+ */
+export const applyFiles = (repoDir, actions) => {
+  for (const action of actions) {
+    const file = path.join(repoDir, ...action.path.split("/"));
+    if (action.kind === "create" || action.kind === "update") {
+      if (action.content === undefined) throw new Error(`no content to write for ${action.path}`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, action.content);
+    } else if (action.kind === "remove") {
+      fs.rmSync(file);
+    }
+  }
+};
