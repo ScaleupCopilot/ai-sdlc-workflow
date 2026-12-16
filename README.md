@@ -14,7 +14,9 @@ This code and the tickets were moved from `roughley/startup-sourcing` (`.sandcas
 
 ## Development
 
-Needs Node 22+, plus bash and `jq` 1.6+ for the agent-tools tests.
+Requires **Node 22 or newer** to run the agents and tests locally.
+
+The agent-tools tests additionally need bash and `jq` 1.6+.
 
 ```sh
 npm ci
