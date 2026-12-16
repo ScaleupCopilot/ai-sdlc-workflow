@@ -19,9 +19,6 @@ import { CENTRAL_REPO, LABELS } from "./manifest.mjs";
  * @property {{ AGENT_APP_PRIVATE_KEY: Presence, CLAUDE_CODE_OAUTH_TOKEN: Presence }} secrets
  */
 
-export const VARIABLE_NAMES = /** @type {const} */ (["AGENT_APP_CLIENT_ID"]);
-export const SECRET_NAMES = /** @type {const} */ (["AGENT_APP_PRIVATE_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);
-
 /** The real runner: `gh` with argv and optional stdin. @returns {GhRunner} */
 export const ghRunner = () => (args, opts = {}) => {
   const run = spawnSync("gh", args, { input: opts.input, encoding: "utf8" });
@@ -70,18 +67,19 @@ export const checkRef = (gh, ref) => {
 };
 
 /**
- * Names from a `--json name` listing, or null when the call failed.
+ * Names from a `--json name` listing, or why they couldn't be read.
  * @param {GhRunner} gh
  * @param {string[]} args
- * @returns {string[] | null}
+ * @param {string} what the listing's subject, for the parse-failure reason
+ * @returns {{ ok: true, names: string[] } | { ok: false, reason: string }}
  */
-const listNames = (gh, args) => {
+const listNames = (gh, args, what) => {
   const run = gh(args);
-  if (run.code !== 0) return null;
+  if (run.code !== 0) return { ok: false, reason: firstLine(run.stderr) };
   try {
-    return JSON.parse(run.stdout).map((/** @type {{ name: string }} */ item) => item.name);
+    return { ok: true, names: JSON.parse(run.stdout).map((/** @type {{ name: string }} */ item) => item.name) };
   } catch {
-    return null;
+    return { ok: false, reason: `could not read the ${what} list` };
   }
 };
 
@@ -92,16 +90,9 @@ const listNames = (gh, args) => {
  * @returns {{ status: "ok", toCreate: LabelSpec[], existing: string[] } | { status: "unknown", reason: string }}
  */
 export const planLabels = (gh, repo) => {
-  const args = ["label", "list", "--repo", repo.nameWithOwner, "--limit", "1000", "--json", "name"];
-  const run = gh(args);
-  if (run.code !== 0) return { status: "unknown", reason: firstLine(run.stderr) };
-  /** @type {string[]} */
-  let have;
-  try {
-    have = JSON.parse(run.stdout).map((/** @type {{ name: string }} */ item) => item.name.toLowerCase());
-  } catch {
-    return { status: "unknown", reason: "could not read the label list" };
-  }
+  const listed = listNames(gh, ["label", "list", "--repo", repo.nameWithOwner, "--limit", "1000", "--json", "name"], "label");
+  if (!listed.ok) return { status: "unknown", reason: listed.reason };
+  const have = listed.names.map((name) => name.toLowerCase());
   const existing = LABELS.filter((label) => have.includes(label.name.toLowerCase())).map((label) => label.name);
   const toCreate = LABELS.filter((label) => !existing.includes(label.name));
   return { status: "ok", toCreate, existing };
@@ -126,11 +117,14 @@ export const createLabels = (gh, repo, labels) =>
   });
 
 /**
- * @param {string[] | null} have
+ * @param {ReturnType<typeof listNames>} listed
  * @param {string} name
  * @returns {Presence}
  */
-const presence = (have, name) => (have === null ? "unknown" : have.includes(name) ? "present" : "missing");
+const presence = (listed, name) => {
+  if (!listed.ok) return "unknown";
+  return listed.names.includes(name) ? "present" : "missing";
+};
 
 /**
  * Whether the App is installed on the repo. A user's token can't call `/user/installations`
@@ -166,8 +160,8 @@ const checkApp = (gh, repo) => {
  * @returns {Readiness}
  */
 export const checkReadiness = (gh, repo) => {
-  const variables = listNames(gh, ["variable", "list", "--repo", repo.nameWithOwner, "--json", "name"]);
-  const secrets = listNames(gh, ["secret", "list", "--repo", repo.nameWithOwner, "--json", "name"]);
+  const variables = listNames(gh, ["variable", "list", "--repo", repo.nameWithOwner, "--json", "name"], "variable");
+  const secrets = listNames(gh, ["secret", "list", "--repo", repo.nameWithOwner, "--json", "name"], "secret");
   return {
     app: checkApp(gh, repo),
     variables: { AGENT_APP_CLIENT_ID: presence(variables, "AGENT_APP_CLIENT_ID") },

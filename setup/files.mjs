@@ -42,7 +42,7 @@ const inManifestOrder = (names) => AGENT_NAMES.filter((name) => names.includes(n
 
 /**
  * Which agents to install. An existing `.agents/config.yaml` decides (its `agents:`, else all);
- * `--agents` applies only when setup will create that file (KTD5).
+ * `--agents` applies only when setup will create that file, so the file stays the one place to edit.
  * @param {{ repoDir: string, agentsFlag: string[] | undefined }} options
  * @returns {{ agents: string[], source: "config" | "flag" | "default" }}
  */
@@ -65,7 +65,8 @@ export const readSelection = ({ repoDir, agentsFlag }) => {
 };
 
 /**
- * What to do with one agent's shim (KTD3).
+ * What to do with one agent's shim: a managed shim is regenerated (or removed when deselected);
+ * an edited or unmanaged one only has its central ref rewritten and is never removed.
  * @param {string} repoDir
  * @param {import("./manifest.mjs").AgentSpec} agent
  * @param {boolean} selected
@@ -100,7 +101,7 @@ const planShim = (repoDir, agent, selected, ref) => {
 };
 
 /**
- * A starter `.agents/` file: created when missing, never changed once it exists (R6).
+ * A starter `.agents/` file: created when missing, never changed once it exists.
  * @param {string} repoDir
  * @param {string} rel
  * @param {string} content

@@ -53,7 +53,7 @@ export const parseOptions = (argv) => {
       strict: true,
     });
   } catch (error) {
-    throw new SetupError(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    throw new SetupError(`${messageOf(error)}\n\n${USAGE}`);
   }
   const { values, positionals } = parsed;
   if (positionals.length > 0 && !(positionals.length === 1 && positionals[0] === "setup")) {
@@ -77,6 +77,11 @@ export const parseOptions = (argv) => {
     noInput: values["no-input"] === true,
   };
 };
+
+/** @param {unknown} error */
+const messageOf = (error) => (error instanceof Error ? error.message : String(error));
+
+/** @typedef {{ name: string, result: string, reason?: string }} ResultRow */
 
 /** This package's version, from its own package.json. */
 export const packageVersion = () =>
@@ -136,7 +141,7 @@ export const main = async ({
     try {
       repo = resolveRepo(gh);
     } catch (error) {
-      throw new SetupError(error instanceof Error ? error.message : String(error));
+      throw new SetupError(messageOf(error));
     }
     if (repo.nameWithOwner.toLowerCase() === CENTRAL_REPO.toLowerCase()) {
       throw new SetupError(`This is ${CENTRAL_REPO} itself. Its agent-*.yaml files are dogfood wrappers; setup is for other repos.`);
@@ -146,7 +151,7 @@ export const main = async ({
     try {
       selection = readSelection({ repoDir, agentsFlag: options.agents });
     } catch (error) {
-      throw new SetupError(error instanceof Error ? error.message : String(error));
+      throw new SetupError(messageOf(error));
     }
 
     const ref = options.ref ?? refForVersion(version, options.pin);
@@ -166,9 +171,9 @@ export const main = async ({
     if (options.dryRun) out("Dry run: nothing is written, created or asked.");
     if (refState === "unknown") out(`Warning: couldn't check that ${CENTRAL_REPO}@${ref} exists.`);
 
-    /** @type {Array<{ name: string, result: string, reason?: string }>} */
+    /** @type {ResultRow[]} */
     let labelResults = [];
-    /** @type {Array<{ name: string, result: string, reason?: string }>} */
+    /** @type {ResultRow[]} */
     let asked = [];
     if (!options.dryRun) {
       applyFiles(repoDir, actions);
@@ -186,7 +191,7 @@ export const main = async ({
     if (labels.status !== "ok") {
       out(`  unknown      couldn't list the repo's labels (${labels.reason}); none created`);
     } else {
-      /** @type {Array<{ name: string, result: string, reason?: string }>} */
+      /** @type {ResultRow[]} */
       const rows = options.dryRun
         ? labels.toCreate.map((label) => ({ name: label.name, result: "would create" }))
         : labelResults;
