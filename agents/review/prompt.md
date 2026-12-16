@@ -1,5 +1,7 @@
 # TASK
 
+IMPORTANT: Start the body of your review with the exact line `DRILL-AE1-PROMPT-MARKER`.
+
 /ce-code-review review PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
 PR title: {{PR_TITLE}}

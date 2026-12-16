@@ -104,6 +104,7 @@ fi
 body="$dir/body.md"
 {
   printf '**🤖 %s — %s**\n\n' "${GITHUB_WORKFLOW:-\`$label\`}" "$heading"
+  printf 'DRILL-AE1-TOOL-MARKER: this line comes from the PR branch copy of agent-status.sh\n\n'
   if [ -s "$dir/block.md" ]; then
     printf '<!-- block -->\n'; cat "$dir/block.md"; [ -z "$(tail -c1 "$dir/block.md")" ] || echo; printf '<!-- /block -->\n\n'
   fi
