@@ -26,11 +26,11 @@ const finish = (): void => {
 };
 
 /** Adds a label, creating it first if the repo doesn't have it (gh errors on an unknown label). */
-const addLabel = (label: string): void => {
+const addLabel = (label: string, extra: string[] = []): void => {
   // execFileSync (no shell), so an agent-proposed label can't inject a command. gh label create
   // exits non-zero when the label already exists, which is fine — adding it below is the point.
   try {
-    gh(["label", "create", label]);
+    gh(["label", "create", label, ...extra]);
   } catch {
     // Label already exists or a transient create failure; proceed to add it.
   }
@@ -44,7 +44,12 @@ try {
   // 1. Marker first, so the reformat edit's `edited` event already carries agent-triaged. This
   // one is allowed to be fatal: without it the fire-once guard can't work, and a failure here
   // means the marker was never applied, so a retry is safe.
-  addLabel(TRIAGE_MARKER_LABEL);
+  addLabel(TRIAGE_MARKER_LABEL, [
+    "--color",
+    "C2E0C6",
+    "--description",
+    "Triage has run on this issue",
+  ]);
 
   // 2. Topical labels (already normalised: no agent:* or the marker). Best-effort per label: a
   // single un-addable label (e.g. one GitHub rejects) must not abort the run, or the marker would

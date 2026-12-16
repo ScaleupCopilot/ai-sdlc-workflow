@@ -105,6 +105,11 @@ satisfied; that is verification's job.
 
 ## Adopting the workflows
 
+The quickest way is the `setup` command. From inside the repo, run
+`npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`. It writes the wrappers, creates `.agents/`
+and the labels, and checks the App, the variable and the secrets. See
+[CONSUMER-SETUP.md](CONSUMER-SETUP.md). The steps below do the same by hand.
+
 1. **Set up the App** for the repo (see "One-time setup" below).
 2. **Copy the wrappers** you want from this repo's `.github/workflows/agent-*.yaml`
    into your repo's `.github/workflows/`, and change each `uses:` from
@@ -238,14 +243,16 @@ can't push, comment or read either. Before the agent starts, the agent job
 deletes `.sandcastle/.env` and `.claude/` from the working tree, so the repo
 can't change the agent's own settings.
 
-**`sudo` is for the setup command only.** The runner's passwordless `sudo` is
-there while the consumer's `setup` command runs, since it may need it (to
-`apt-get install` a package, say). The very next step deletes the grant in
-`/etc/sudoers.d/` and fails the job if `sudo -n true` still works. So whatever
-the agent runs, including PR code, can't use `sudo` to poison the runner's
-tool caches, change the root-owned agent code in `/opt`, or read other
-processes' memory. No step after that needs `sudo`, and the workflow tests
-fail if one uses it. On GitHub-hosted runners the runner user is still in the
+**No `sudo` from the setup command on.** The agent job deletes the runner's
+passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`
+still works, *before* the consumer's `setup` command runs. Under
+`pull_request_target` that command runs PR code (an npm `postinstall`, say), so
+neither it nor the agent can use `sudo` to change the root-owned agent code in
+`/opt`, poison the runner's tool caches, or read other processes' memory. A
+`setup` command that needs root (`apt-get install`, say) fails; install what
+you need without `sudo`, or use a container. No step after the drop uses
+`sudo`, and the workflow tests fail if one does. On GitHub-hosted runners the
+runner user is still in the
 `docker` group, and the Docker socket gives root to anyone who can use it.
 That is a known, accepted risk: Docker stays available so agents can run tests
 that need it. Code steered by the PR or a prompt could use it to reach root and,
@@ -409,7 +416,8 @@ map update or fails.
 
 ## Per-repo settings (`.agents/`)
 
-Each repo that uses the agents can keep a `.agents/` folder. Both files in it are optional:
+Each repo that uses the agents can keep a `.agents/` folder. Everything in it is optional. It
+can also hold prompt overrides (see "Prompt overrides" below).
 
 - `.agents/CODING_STANDARDS.md`: the project's coding standards. When it exists, the
   implement, bug-fix, explore, review, verify and update-branch prompts point the agent at it.
@@ -422,6 +430,7 @@ Each repo that uses the agents can keep a `.agents/` folder. Both files in it ar
   plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
     - "@EveryInc/every-marketplace/compound-engineering"
   brain: false           # whether to install and mention the brain tools
+  agents: [review, verify] # which wrappers the setup command installs
   ```
 
 | Key | Default when missing |
@@ -430,17 +439,69 @@ Each repo that uses the agents can keep a `.agents/` folder. Both files in it ar
 | `model` | `claude-opus-4-8` |
 | `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
 | `brain` | `true` |
+| `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
 
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
 
-**Read from the default branch only.** Both files are read from the default branch's git
-objects, never from the PR branch or the working tree. A PR that edits `.agents/` doesn't change
+**Read from the default branch only.** Everything in `.agents/` is read from the default
+branch's git objects, never from the PR branch or the working tree. A PR that edits `.agents/` doesn't change
 the settings its own run uses. The change takes effect once it is merged.
 
 The agents' base branch is the repo's default branch
 (`github.event.repository.default_branch`), not a hard-coded `main`. They count commits and
 diff PRs against `origin/<default branch>`.
+
+### Prompt overrides (`.agents/prompts/`)
+
+A repo can fit an agent's instructions to its own stack. Each agent's task prompt has an id,
+and `.agents/prompts/<id>/` may hold either or both of these files:
+
+- `append.md`: added after the central prompt, under a `## Project-specific instructions`
+  heading. This is the usual choice.
+- `prompt.md`: replaces the central prompt. It must keep the agent's required placeholders
+  (table below); the run fails naming any that are missing. With both files, `append.md` follows
+  the replacement.
+
+| Id | Agent | Required placeholders in a replacement `prompt.md` |
+|---|---|---|
+| `implement` | implement | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `bug-fix` | bug-fix | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `explore` | explore | `{{ISSUE_CONTEXT}}` |
+| `review` | review | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
+| `implement-pr` | implement-pr | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
+| `verify` | verify | `{{DIFF_TO_MAIN}}`, `{{CRITERIA}}`, `{{LINKED_ISSUE}}` |
+| `update-branch` | update-branch | `{{PR_VIEW}}`, `{{BASE_REF}}` |
+| `feature-map` | feature-map | `{{FEATURE_MAP_PREFIX}}`, `{{BRANCH}}` |
+| `triage-format` | triage, format-and-label run | `{{ISSUE_BODY}}`, `{{EXISTING_LABELS}}` |
+| `triage-dedupe` | triage, duplicate-check run | `{{ISSUE_BODY}}`, `{{CANDIDATES}}` |
+
+A replacement or `append.md` may also use any other placeholder the central prompt uses (see
+`agents/<agent>/prompt.md`), plus `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}`. The extraction prompts (`extraction.md`) can't be overridden or
+appended to, because they are tied to the agents' output schemas.
+
+Rules:
+
+- **Default branch only.** Like the rest of `.agents/`, overrides are read from the default
+  branch's git objects. A PR that adds or edits `.agents/prompts/` runs with the default
+  branch's prompts. The change applies once it is merged.
+- **Mistakes in the folder fail every agent.** An unknown id (such as `implment/`), any other
+  file (such as `review/extraction.md`; a `README.md` in `.agents/prompts/` or in an id's folder
+  is allowed and ignored), a nested folder, a symlink, an empty file or a file
+  over 64 KiB fails the prepare step of every agent in the repo. The status comment names the
+  entry. A replacement missing a required placeholder, or either file using a placeholder the
+  agent doesn't supply, fails only that agent, when it starts, before any run. The error names
+  the file and lists the allowed placeholders.
+- **Every `{{ name }}` is a placeholder.** Sandcastle fills `{{ name }}` in both files, with
+  no escape, so an unknown name fails the agent as above. Reword template examples (Vue, Handlebars), for
+  example as `{ { message } }`.
+- **Shell blocks run, and their output is untrusted.** Like the central prompts, an override
+  may use sandcastle shell blocks (`` !`command` ``). They run in the agent step, which has no
+  GitHub token but does have `CLAUDE_CODE_OAUTH_TOKEN`. The command text comes from the default
+  branch, but it runs in the PR's checkout, so its **output** is PR-controlled. Don't `cat`
+  working-tree files or run repo scripts there. To pull a file into the prompt, read it from the
+  default branch (use your default branch's name in place of `main`):
+  `` !`git show origin/main:docs/agent-guidelines.md` ``.
 
 ### How the workflows apply it
 
@@ -450,13 +511,15 @@ diff PRs against `origin/<default branch>`.
    repository) with `fetch-depth: 0`, so `origin/<default branch>` exists, and
    runs the resolver from `/opt/agent-code`. The resolver fails if that ref is
    missing, rather than silently using the defaults. When the settings can't be
-   read, the status comment says to fix `.agents/config.yaml` on the default
-   branch. Re-adding the label alone won't help.
+   read, the status comment says to fix `.agents/` on the default branch.
+   Re-adding the label alone won't help.
 2. The resolver writes `agents-config.json` (and `agents-coding-standards.md`
-   when the repo has standards) into the prepare artifact. Its outputs
+   when the repo has standards) into the prepare artifact, plus one
+   `agent-prompt.<id>.<file>.md` per prompt override. Its outputs
    (`base_branch`, `setup`, `plugins`, `brain`) become prepare's job outputs.
-3. The agent job copies the settings files into a root-owned, read-only
-   `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for its steps.
+3. The agent job copies the settings files and prompt overrides into a
+   root-owned, read-only `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for
+   its steps.
 4. It installs Claude Code, then each configured plugin, then the brain tools
    when `brain` is on. Only then does it check out the consumer code and run the
    `setup` command (skipped when empty). Values reach `run:` scripts only through
@@ -469,7 +532,9 @@ diff PRs against `origin/<default branch>`.
 Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent starts. If
 `AGENTS_CONFIG_DIR` is set but holds no `agents-config.json`, the agent fails. If it is unset
 (only when running an agent script by hand), the agents use the defaults with base branch
-`BASE_BRANCH`, else `main`, and their prompts don't mention coding standards.
+`BASE_BRANCH`, else `main`, and their prompts don't mention coding standards. Each agent builds
+its prompt with `resolvePrompt()` (`agents/shared/prompts.ts`), which reads overrides only from
+`AGENTS_CONFIG_DIR` and uses the central prompt when it is unset.
 
 ## Troubleshooting
 

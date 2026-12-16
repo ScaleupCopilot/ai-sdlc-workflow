@@ -10,6 +10,7 @@ import {
   writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { resolvePrompt } from "../shared/prompts";
 import { loadPullRequestContext } from "../shared/review-context";
 import {
   filterInlineComments,
@@ -30,7 +31,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "prompt.md"),
+    promptFile: resolvePrompt("implement-pr", { required: ["DIFF_TO_MAIN", "PR_COMMENTS_JSON", "LINKED_ISSUE"] }),
     promptArgs: {
       PR_NUMBER,
       BRANCH,

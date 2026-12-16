@@ -12,6 +12,7 @@ import {
   required,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { resolvePrompt } from "../shared/prompts";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -28,7 +29,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "prompt.md"),
+    promptFile: resolvePrompt("bug-fix", { required: ["ISSUE_CONTEXT", "BRANCH", "PR_BODY_FILE"] }),
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE,

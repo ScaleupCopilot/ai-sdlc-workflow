@@ -21,9 +21,21 @@ import {
   type ResolvedAgentsConfig,
 } from "./agents-config";
 import { parseAgentsConfig } from "./parse-agents-config";
+import {
+  MAX_OVERRIDE_BYTES,
+  OVERRIDE_FILE_PREFIX,
+  PROMPT_IDS,
+  isOverrideFile,
+  isPromptId,
+  overrideFileName,
+  type OverrideFile,
+  type PromptId,
+} from "./prompts";
 
 const CONFIG_PATH = ".agents/config.yaml";
 const STANDARDS_PATH = ".agents/CODING_STANDARDS.md";
+const PROMPTS_PATH = ".agents/prompts";
+const README = "README.md";
 
 export interface ResolveOptions {
   /** The consumer checkout. */
@@ -46,6 +58,10 @@ const gitSucceeds = (repoDir: string, args: string[]): boolean => {
   }
 };
 
+/** A git command's stdout as text; a failure throws with git's stderr. */
+const gitText = (repoDir: string, args: string[]): string =>
+  execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
 /**
  * A file's content at `ref`, or null when the ref has no such file. Existence is checked
  * first, so any other git failure (a broken object, an oversized file) throws instead of
@@ -59,6 +75,86 @@ const readAtRef = (repoDir: string, ref: string, file: string): string | null =>
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 16 * 1024 * 1024,
   });
+};
+
+export interface PromptOverride {
+  readonly id: PromptId;
+  readonly file: OverrideFile;
+  readonly content: string;
+}
+
+/**
+ * The prompt overrides under `.agents/prompts/` at `ref`. Each must be a regular file at
+ * `<id>/prompt.md` or `<id>/append.md` for a known prompt id, non-empty UTF-8 text, and at most
+ * MAX_OVERRIDE_BYTES. Anything else fails, naming every bad entry, so a typo can't silently run
+ * the central prompts. Extraction prompts are never overridable.
+ */
+export const readPromptOverrides = (repoDir: string, ref: string): PromptOverride[] => {
+  if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${PROMPTS_PATH}`])) return [];
+  const type = gitText(repoDir, ["cat-file", "-t", `${ref}:${PROMPTS_PATH}`]).trim();
+  if (type !== "tree") {
+    throw new Error(`\`${PROMPTS_PATH}\` must be a folder, but it is a ${type === "blob" ? "file or symlink" : type}`);
+  }
+
+  // -z: paths come back unquoted, NUL-separated. Each entry: "<mode> <type> <object>\t<path>".
+  const listing = gitText(repoDir, ["ls-tree", "-r", "-z", `${ref}:${PROMPTS_PATH}`]);
+  const problems: string[] = [];
+  const overrides: PromptOverride[] = [];
+  const allowed = `Only \`<id>/prompt.md\` and \`<id>/append.md\` are allowed (extraction prompts can't be overridden); valid ids: ${PROMPT_IDS.join(", ")}`;
+  for (const entry of listing.split("\0").filter(Boolean)) {
+    const tab = entry.indexOf("\t");
+    const [mode, objectType, object] = entry.slice(0, tab).split(" ");
+    const relative = entry.slice(tab + 1);
+    const shown = `\`${PROMPTS_PATH}/${relative}\``;
+    const parts = relative.split("/");
+    // README.md files explain the folder to people (the setup command writes them); agents
+    // never read them. One in an unknown folder still fails below, as that folder's name.
+    if (parts.at(-1) === README && (parts.length === 1 || (parts.length === 2 && isPromptId(parts[0])))) {
+      continue;
+    }
+    if (parts.length !== 2) {
+      problems.push(`${shown}: not at \`<id>/prompt.md\` or \`<id>/append.md\`. ${allowed}`);
+      continue;
+    }
+    const [id, file] = parts;
+    if (!isPromptId(id)) {
+      problems.push(`${shown}: \`${id}\` is not an agent prompt id. ${allowed}`);
+      continue;
+    }
+    if (!isOverrideFile(file)) {
+      problems.push(`${shown}: only prompt.md or append.md may go in an agent folder. ${allowed}`);
+      continue;
+    }
+    if (objectType !== "blob" || (mode !== "100644" && mode !== "100755")) {
+      problems.push(`${shown}: must be a regular file, not a symlink or submodule`);
+      continue;
+    }
+    const bytes = execFileSync("git", ["cat-file", "blob", object], {
+      cwd: repoDir,
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    if (bytes.length > MAX_OVERRIDE_BYTES) {
+      problems.push(`${shown}: is over the ${MAX_OVERRIDE_BYTES / 1024} KiB limit`);
+      continue;
+    }
+    let content: string;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      problems.push(`${shown}: is not UTF-8 text`);
+      continue;
+    }
+    if (content.trim().length === 0) {
+      problems.push(`${shown}: is empty; delete it to use the central prompt`);
+      continue;
+    }
+    overrides.push({ id, file, content });
+  }
+  if (problems.length > 0) {
+    throw new Error(`Invalid prompt overrides: ${problems.join("; ")}`);
+  }
+  return overrides;
 };
 
 /**
@@ -110,8 +206,16 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   const settings = parseAgentsConfig(readAtRef(repoDir, ref, CONFIG_PATH));
   const standards = readAtRef(repoDir, ref, STANDARDS_PATH);
   const hasStandards = standards !== null;
+  const overrides = readPromptOverrides(repoDir, ref);
 
   fs.mkdirSync(outputDir, { recursive: true });
+  // Flat names only (handoff.sh carries top-level files), built from validated ids, never raw paths.
+  for (const name of fs.readdirSync(outputDir)) {
+    if (name.startsWith(OVERRIDE_FILE_PREFIX)) fs.rmSync(path.join(outputDir, name), { force: true });
+  }
+  for (const { id, file, content } of overrides) {
+    fs.writeFileSync(path.join(outputDir, overrideFileName(id, file)), content);
+  }
   const copyPath = path.join(outputDir, CODING_STANDARDS_COPY);
   if (hasStandards) {
     fs.writeFileSync(copyPath, standards);
@@ -163,10 +267,14 @@ if (isCli) {
       ref: process.env.AGENTS_CONFIG_REF,
       githubOutput: process.env.GITHUB_OUTPUT,
     });
+    const overrides = fs
+      .readdirSync(outputDir())
+      .filter((name) => name.startsWith(OVERRIDE_FILE_PREFIX)).length;
     console.log(
       `Agent settings from ${config.baseBranch}: model ${config.model}, ` +
         `${config.plugins.length} plugin(s), brain ${config.brain ? "on" : "off"}, ` +
-        `setup ${config.setup ? "set" : "none"}, coding standards ${config.codingStandardsFile ? "found" : "none"}.`,
+        `setup ${config.setup ? "set" : "none"}, coding standards ${config.codingStandardsFile ? "found" : "none"}, ` +
+        `${overrides} prompt override file(s).`,
     );
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));

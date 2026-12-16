@@ -16,6 +16,7 @@ import {
   writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { resolvePrompt } from "../shared/prompts";
 import { runWithExtraction } from "../shared/run-with-extraction";
 
 /** One open question the agent settled from the docs; publish.ts ticks the matching checkbox. */
@@ -59,7 +60,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "prompt.md"),
+    promptFile: resolvePrompt("explore", { required: ["ISSUE_CONTEXT"] }),
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE,

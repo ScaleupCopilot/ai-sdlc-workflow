@@ -1,0 +1,27 @@
+name: Resolve Branch Conflicts Branch
+
+on:
+  # pull_request_target rather than pull_request: the standard pull_request
+  # trigger depends on a generated merge commit, which GitHub fails to
+  # produce when the PR is out-of-date or conflicting — exactly when this
+  # workflow needs to run. pull_request_target runs in the base context and
+  # does not need the merge commit, so the labeled event fires reliably.
+  pull_request_target:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  update-branch:
+    if: github.event.label.name == 'agent:update-branch'
+    concurrency:
+      group: agent-mutate-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/update-branch.yaml@{{REF}}
+    with:
+      app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+    secrets:
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

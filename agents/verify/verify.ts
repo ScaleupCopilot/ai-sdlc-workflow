@@ -16,6 +16,7 @@ import {
   writeJson,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { resolvePrompt } from "../shared/prompts";
 import { loadPullRequestContext } from "../shared/review-context";
 import { runWithExtraction } from "../shared/run-with-extraction";
 import type { GapFix } from "../shared/verify-comments";
@@ -142,7 +143,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "prompt.md"),
+    promptFile: resolvePrompt("verify", { required: ["DIFF_TO_MAIN", "CRITERIA", "LINKED_ISSUE"] }),
     promptArgs: {
       PR_NUMBER,
       BRANCH,

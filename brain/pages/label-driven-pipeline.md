@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [agents, github]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-15T10:13:54"
+updated: "2026-12-16T14:26:13"
 ---
 
 <!-- compiled_truth -->
@@ -17,6 +17,13 @@ Agents start when GitHub labels are added: `agent:explore`, `agent:implement`, `
 - **`agent-<state>` (hyphen)**: a marker that **starts nothing**: `agent-verified`, `agent-triaged`. This lets the bot's own edits (ticking checkboxes, reformatting a body) avoid re-triggering runs.
 - State: `agent:in-progress`, `agent:blocked` (set on failures; verify never touches these).
 - Labels are created on demand when missing.
+
+## Colours
+Wherever a label is created (code or the setup command):
+- every `agent-*` marker: `#c2e0c6`
+- every `agent:*` label: `#5319e7`, except `agent:in-progress`: `#fbca04` and `agent:blocked`: `#b60205`
+- `agent:in-progress` and `agent:blocked` are never created by a workflow, so the setup command must create them explicitly
+`gh label create` never recolours an existing label, so repos that already have these labels keep their old colours until someone changes them.
 
 ## Boundaries
 - Triage fires once per issue (gated by `agent-triaged`), skips bot-authored, closed and near-empty issues, never closes issues, and only overwrites a body still unchanged since prepare.
@@ -37,3 +44,27 @@ Agents start when GitHub labels are added: `agent:explore`, `agent:implement`, `
   summary: captured from project history at bootstrap
   source: docs/SETUP.md
   affects: [label-driven-pipeline]
+
+- time: 2026-12-16T13:58:47
+  kind: decision
+  summary: Added label colour rule
+  source: "user, 2026-12-16"
+  affects: [label-driven-pipeline]
+
+- time: 2026-12-16T13:58:47
+  kind: decision
+  summary: "Label colours: agent-* #c2e0c6; agent:* #5319e7 except agent:in-progress #fbca04"
+  source: "user, 2026-12-16"
+  affects: [label-driven-pipeline]
+
+- time: 2026-12-16T14:26:13
+  kind: decision
+  summary: "agent:blocked colour; setup creates in-progress/blocked explicitly"
+  source: "user, 2026-12-16"
+  affects: [label-driven-pipeline]
+
+- time: 2026-12-16T14:26:13
+  kind: decision
+  summary: "agent:blocked is #b60205; setup command creates agent:in-progress and agent:blocked explicitly"
+  source: "user, 2026-12-16"
+  affects: [label-driven-pipeline, consumer-setup-command]

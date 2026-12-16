@@ -9,6 +9,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { AGENTS } from "../../setup/manifest.mjs";
+import { renderShim } from "../../setup/shims.mjs";
 
 const WORKFLOWS = path.join(import.meta.dirname, "../../.github/workflows");
 
@@ -51,7 +53,7 @@ const CENTRAL_REF = "${{ job.workflow_sha }}";
 const FIRST_PARTY_REPOSITORIES = new Set([CENTRAL_REPOSITORY, "${{ github.repository }}"]);
 const EXACT_NPM_PACKAGE = /^(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
-/** The step that removes the runner's passwordless sudo once the setup command has run. */
+/** The step that removes the runner's passwordless sudo before the setup command runs PR code. */
 const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.test(run);
 
 type Step = {
@@ -212,8 +214,8 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
       problems.push("agent: must install Claude Code before the setup command");
     }
     const dropIndex = steps.findIndex((step) => DROPS_SUDO(step.run ?? ""));
-    if (dropIndex < 0 || dropIndex < setupIndex || dropIndex > runIndex) {
-      problems.push("agent: must drop sudo after the setup command and before the agent runs");
+    if (dropIndex < 0 || (setupIndex >= 0 && dropIndex > setupIndex) || dropIndex > runIndex) {
+      problems.push("agent: must drop sudo before the setup command");
     }
     if (dropIndex >= 0) {
       for (const step of steps.slice(dropIndex + 1)) {
@@ -255,9 +257,12 @@ export const checkWrapper = (file: string, text: string): string[] => {
   const doc = parse(text) as Workflow;
   const problems: string[] = [];
   for (const [name, job] of Object.entries(doc.jobs ?? {})) {
-    const match = job.uses?.match(/^\.\/\.github\/workflows\/([\w-]+)\.yaml$/);
-    if (!match) continue;
-    const agent = match[1];
+    // A dogfood wrapper calls ./.github/workflows/<agent>.yaml; a consumer shim calls the
+    // central repo's copy at a ref.
+    const match = job.uses?.match(/^(\.\/|ScaleupCopilot\/ai-sdlc-workflow\/)\.github\/workflows\/([\w-]+)\.yaml(@\S+)?$/);
+    if (!match || (match[1] === "./") !== (match[3] === undefined)) continue;
+    const agent = match[2];
+    const expectedFile = match[1] === "./" ? rules(agent)?.wrapper : `agent-${agent}.yaml`;
     if (job.secrets === "inherit") problems.push(`${name}: must pass secrets by name, not inherit`);
     const secrets = Object.keys((job.secrets as Record<string, unknown>) ?? {}).sort().join();
     if (secrets !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") problems.push(`${name}: must pass exactly the two agent secrets`);
@@ -268,7 +273,7 @@ export const checkWrapper = (file: string, text: string): string[] => {
     if (JSON.stringify(job.permissions) !== JSON.stringify({ contents: "read" })) {
       problems.push(`${name}: permissions must be exactly contents: read`);
     }
-    if (rules(agent) && rules(agent).wrapper !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
+    if (rules(agent) && expectedFile !== file) problems.push(`${name}: ${file} is not the expected wrapper for ${agent}`);
   }
   return problems;
 };
@@ -397,6 +402,45 @@ describe("the repo's workflows", () => {
   it("keeps implement.yaml and bug-fix.yaml the same apart from the agent", () => {
     assert.deepEqual(checkImplementMatchesBugFix(read("implement.yaml"), read("bug-fix.yaml")), []);
   });
+
+  // The resolver writes default-branch prompt overrides as agent-prompt.<id>.<file>.md; the agent
+  // job must copy them, root-owned and read-only, into AGENTS_CONFIG_DIR before PR code runs.
+  for (const agent of Object.keys(EXPECTED)) {
+    it(`${agent}.yaml installs prompt overrides into the root-owned settings dir`, () => {
+      const doc = parse(read(`${agent}.yaml`)) as Workflow;
+      const steps = doc.jobs.agent?.steps ?? [];
+      const install = steps.findIndex((step) => step.name === "Install agent settings");
+      assert.ok(install >= 0, "no Install agent settings step");
+      const run = steps[install].run ?? "";
+      assert.match(run, /"\$OUTPUT_DIR"\/agent-prompt\.\*\.md/);
+      assert.match(run, /sudo install -o root -g root -m 444 "\$override" "\$AGENTS_CONFIG_DIR\//);
+      const setup = steps.findIndex((step) => step.name === "Project setup");
+      if (setup >= 0) assert.ok(install < setup, "overrides must be installed before the project setup runs");
+    });
+  }
+});
+
+// The consumer shims setup writes (setup/templates/) must stay the same as the dogfood wrappers
+// apart from the leading comment and the uses: line, so a consumer runs what this repo runs.
+describe("setup shim templates", () => {
+  const TEMPLATES = path.join(import.meta.dirname, "../../setup/templates");
+  const normalise = (text: string) =>
+    text
+      .replace(/^(#.*\n)+/, "")
+      .replace(/^(\s*uses:\s*)\S*\.github\/workflows\/([\w-]+)\.yaml\S*$/m, "$1<$2>");
+
+  for (const agent of AGENTS) {
+    it(`${agent.shim}, rendered, keeps the wrapper rules`, () => {
+      assert.deepEqual(checkWrapper(agent.shim, renderShim(agent, "v1")), []);
+    });
+    const wrapper = EXPECTED[agent.name]?.wrapper;
+    if (wrapper) {
+      it(`${agent.shim} matches the dogfood ${wrapper}`, () => {
+        const template = fs.readFileSync(path.join(TEMPLATES, agent.shim), "utf8");
+        assert.equal(normalise(template), normalise(read(wrapper)));
+      });
+    }
+  }
 });
 
 describe("checkSharedSteps", () => {
@@ -463,13 +507,13 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: Project setup
-        env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
-        run: bash -c "$SETUP"
       - name: Drop sudo
         run: |
           sudo find /etc/sudoers.d -type f -delete
           if sudo -n true; then exit 1; fi
+      - name: Project setup
+        env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
+        run: bash -c "$SETUP"
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude
       - name: Run
@@ -560,11 +604,11 @@ describe("checkCalledWorkflow", () => {
   it("flags a third-party checkout at a branch", () =>
     fires(broken("ref: 9577f728eee4990f0248ae0d675e11ede92d8149", "ref: main"), /checkout "Check out brain tools" of mindmuxai\/brain\.md must pin ref to a full commit SHA/));
   it("flags a missing sudo drop", () =>
-    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", ""), /must drop sudo after the setup command/));
-  it("flags sudo dropped before the setup command", () =>
+    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", ""), /must drop sudo before the setup command/));
+  it("flags sudo dropped after the setup command", () =>
     fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", "")
-      .replace("      - name: Check out\n", "      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n      - name: Check out\n"),
-      /must drop sudo after the setup command/));
+      .replace("      - name: Remove repo-supplied agent settings\n", "      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n      - name: Remove repo-supplied agent settings\n"),
+      /must drop sudo before the setup command/));
   it("flags sudo used after it was dropped", () =>
     fires(broken("run: rm -rf .sandcastle/.env .claude", "run: sudo rm -rf .sandcastle/.env .claude"), /"Remove repo-supplied agent settings" uses sudo after it was dropped/));
   it("flags the setup command in prepare", () =>

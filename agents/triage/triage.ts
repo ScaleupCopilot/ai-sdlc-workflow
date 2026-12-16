@@ -17,6 +17,7 @@ import {
   standardSchema,
   writeJson,
 } from "../shared/common";
+import { resolvePrompt } from "../shared/prompts";
 import { normalizeLabels } from "../shared/triage-comments";
 import { runWithExtraction } from "../shared/run-with-extraction";
 import {
@@ -91,12 +92,16 @@ try {
   const candidates = readCandidates();
   const existingLabels = readExistingLabels();
 
+  // Build both prompts first, so a broken dedupe override fails before the format run, not after.
+  const formatPrompt = resolvePrompt("triage-format", { required: ["ISSUE_BODY", "EXISTING_LABELS"] });
+  const dedupePrompt = resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY", "CANDIDATES"] });
+
   const format = await runWithExtraction({
     name: `triage-format-#${ISSUE_NUMBER}`,
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "format.prompt.md"),
+    promptFile: formatPrompt,
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE: issue.title,
@@ -120,7 +125,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "dedupe.prompt.md"),
+    promptFile: dedupePrompt,
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE: issue.title,
