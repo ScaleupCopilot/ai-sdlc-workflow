@@ -191,6 +191,18 @@ describe("planFiles", () => {
     assert.equal(read(dir, ".agents/CODING_STANDARDS.md"), "# Ours\n");
   });
 
+  it("reads CRLF checkouts like LF ones", () => {
+    const dir = tempRepo();
+    applyFiles(dir, planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: true }));
+    write(dir, shimPath("review"), read(dir, shimPath("review")).replaceAll("\n", "\r\n"));
+
+    const same = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: false }));
+    assert.equal(same[shimPath("review")].kind, "unchanged");
+    const next = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v1.1", writeAgentsToConfig: false }));
+    assert.equal(next[shimPath("review")].kind, "update");
+    assert.equal(next[shimPath("review")].content, renderShim(agentByName("review")!, "v1.1"));
+  });
+
   it("on a new ref, regenerates managed shims and changes only the ref in edited ones", () => {
     const dir = tempRepo();
     applyFiles(dir, planFiles({ repoDir: dir, agents: ["review", "verify"], ref: "v1", writeAgentsToConfig: true }));

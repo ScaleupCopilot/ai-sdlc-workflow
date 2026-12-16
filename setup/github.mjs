@@ -19,12 +19,16 @@ import { CENTRAL_REPO, LABELS } from "./manifest.mjs";
  * @property {{ AGENT_APP_PRIVATE_KEY: Presence, CLAUDE_CODE_OAUTH_TOKEN: Presence }} secrets
  */
 
+const GH_TIMEOUT_MS = 120_000;
+
 /** The real runner: `gh` with argv and optional stdin. @returns {GhRunner} */
 export const ghRunner = () => (args, opts = {}) => {
-  const run = spawnSync("gh", args, { input: opts.input, encoding: "utf8" });
+  const run = spawnSync("gh", args, { input: opts.input, encoding: "utf8", timeout: GH_TIMEOUT_MS });
   if (run.error) {
-    const missing = /** @type {NodeJS.ErrnoException} */ (run.error).code === "ENOENT";
-    return { code: 127, stdout: "", stderr: missing ? "gh (GitHub CLI) is not installed or not on PATH" : run.error.message };
+    const code = /** @type {NodeJS.ErrnoException} */ (run.error).code;
+    if (code === "ENOENT") return { code: 127, stdout: "", stderr: "gh (GitHub CLI) is not installed or not on PATH" };
+    if (code === "ETIMEDOUT") return { code: 124, stdout: "", stderr: `gh ${args[0]} timed out after ${GH_TIMEOUT_MS / 1000}s` };
+    return { code: 1, stdout: "", stderr: run.error.message };
   }
   return { code: run.status ?? 1, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
 };

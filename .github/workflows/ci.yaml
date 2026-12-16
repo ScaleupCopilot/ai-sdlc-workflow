@@ -29,6 +29,8 @@ jobs:
         run: npm run typecheck
       - name: Agent unit tests
         run: npm run test:agents
+      - name: Setup command tests
+        run: npm run test:setup
       - name: Agent tools tests
         run: npm run test:agent-tools
       # The setup command pins shims from package.json's version, so a release tag must match it.

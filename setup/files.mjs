@@ -30,7 +30,8 @@ const CONFIG = ".agents/config.yaml";
  */
 const readText = (repoDir, rel) => {
   try {
-    return fs.readFileSync(path.join(repoDir, rel), "utf8");
+    // A CRLF checkout (core.autocrlf on Windows) would otherwise hide the shim marker and `uses:` line.
+    return fs.readFileSync(path.join(repoDir, rel), "utf8").replaceAll("\r\n", "\n");
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return null;
     throw error;
