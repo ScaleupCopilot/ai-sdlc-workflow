@@ -186,7 +186,7 @@ export const setVerifiedLabel = (
         "create",
         VERIFIED_LABEL,
         "--color",
-        "0E8A16",
+        "C2E0C6",
         "--description",
         "Every acceptance criterion of the linked issue is verified",
       ]);

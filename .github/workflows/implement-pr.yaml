@@ -516,7 +516,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh label create "agent:verify" --color BFD4F2 --description "Request the Ticket Verification agent" 2>/dev/null || true
+          gh label create "agent:verify" --color 5319E7 --description "Request the Ticket Verification agent" 2>/dev/null || true
           gh pr edit "$PR_NUMBER" --add-label "agent:verify"
           /opt/agent-tools/agent-status.sh running "Requested \`agent:verify\` on the PR."
 
