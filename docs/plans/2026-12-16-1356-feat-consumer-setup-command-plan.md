@@ -57,7 +57,7 @@ Adopting the agents today means copying nine wrapper workflows, creating `.agent
 
 **Run behaviour**
 
-- R11. A summary lists every shim, `.agents/` file and label as created, updated, removed or skipped, with the reason for each skip.
+- R11. A summary lists every shim, `.agents/` file and label as created, updated, removed, unchanged, skipped or failed, with the reason for each skip or failure. A dry run says "would create", "would update" or "would remove" instead. The command exits 1 when anything failed.
 - R12. `--dry-run` writes nothing, creates no labels, asks nothing, and the summary shows what would change.
 - R13. A user guide explains how to run the command, its flags, what it changes, re-runs, agent selection, and the next steps (commit and merge, App and secrets, the public-repo policy).
 
@@ -128,21 +128,26 @@ Shim decision per agent (directional):
 | absent | create | nothing |
 | marker, hash matches | regenerate (`updated` or `unchanged`) | remove |
 | marker, hash differs, or no marker | rewrite ref lines only (`updated (edited locally, ref only)`), or skip when no ref line | skip (`edited; delete by hand`), and leave files without a marker alone |
+| any of the above, every central ref a commit SHA, no `--ref` | skip (`pinned to a commit; pass --ref to change it`) | as above |
 
 ### Output Structure
 
 ```
-bin/ai-sdlc-workflow.mjs        # npx entry: dispatches `setup`
+bin/ai-sdlc-workflow.mjs        # npx entry: runs setup/cli.mjs main()
 setup/
-  manifest.mjs                  # agents, prompt ids, labels, central repo (KTD7)
-  shims.mjs                     # render, hash, classify, ref rewrite (KTD3)
+  manifest.mjs                  # agents, prompt ids, labels with colours, central repo (KTD7)
+  shims.mjs                     # render, hash, classify, ref rewrite, refForVersion (KTD3)
   agents-dir.mjs                # starter .agents/ files and config reading (KTD5)
-  github.mjs                    # gh runner, repo, ref check, labels, readiness, set values (KTD6)
-  ask.mjs                       # TTY prompts, hidden input
-  cli.mjs                       # flags, orchestration, summary
+  files.mjs                     # selection, plan and apply for shims and .agents/ files
+  github.mjs                    # gh runner, repo (with --repo / several remotes), ref check, labels, readiness, set values (KTD6)
+  ask.mjs                       # TTY prompts, hidden input, stop on closed input
+  cli.mjs                       # flags, orchestration, summary, exit code
   templates/agent-<agent>.yaml  # nine shim templates (KTD2)
-  *.test.ts                     # unit tests
+  *.test.ts                     # unit, drift and CLI tests (npm run test:setup, run in CI)
 docs/CONSUMER-SETUP.md          # user guide (R13)
+docs/SETUP.md, docs/RELEASING.md, README.md   # point at setup; floating-tag release steps
+.github/workflows/ci.yaml       # setup tests; release tag must match package.json
+agents/shared/parse-agents-config.ts, resolve-config.ts   # agents: key; README.md in prompts (U1)
 ```
 
 ### Assumptions
