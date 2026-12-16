@@ -18,7 +18,7 @@
     "test": "npm run test:agents && npm run test:setup && npm run test:agent-tools",
     "test:agents": "tsx --test 'agents/**/*.test.ts'",
     "test:setup": "tsx --test 'setup/**/*.test.ts'",
-    "test:agent-tools": "for t in agent-tools/test-*.sh; do bash \"$t\" || exit 1; done",
+    "test:agent-tools": "bash agent-tools/run-tests.sh",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

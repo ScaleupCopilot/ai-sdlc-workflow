@@ -43,7 +43,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/tools/bin" "$stage/code"
 cp "$src"/agent-tools/*.sh "$stage/tools/"
-rm -f "$stage"/tools/test-*.sh
+rm -f "$stage"/tools/test-*.sh "$stage/tools/run-tests.sh"
 cp -R "$src/agents" "$src/skills" "$src/node_modules" "$stage/code/"
 cp "$src/package.json" "$src/tsconfig.json" "$stage/code/"
 
