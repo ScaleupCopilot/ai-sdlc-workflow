@@ -51,7 +51,7 @@ const CENTRAL_REF = "${{ job.workflow_sha }}";
 const FIRST_PARTY_REPOSITORIES = new Set([CENTRAL_REPOSITORY, "${{ github.repository }}"]);
 const EXACT_NPM_PACKAGE = /^(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
-/** The step that removes the runner's passwordless sudo once the setup command has run. */
+/** The step that removes the runner's passwordless sudo before the setup command runs PR code. */
 const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.test(run);
 
 type Step = {
@@ -212,8 +212,8 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
       problems.push("agent: must install Claude Code before the setup command");
     }
     const dropIndex = steps.findIndex((step) => DROPS_SUDO(step.run ?? ""));
-    if (dropIndex < 0 || dropIndex < setupIndex || dropIndex > runIndex) {
-      problems.push("agent: must drop sudo after the setup command and before the agent runs");
+    if (dropIndex < 0 || (setupIndex >= 0 && dropIndex > setupIndex) || dropIndex > runIndex) {
+      problems.push("agent: must drop sudo before the setup command");
     }
     if (dropIndex >= 0) {
       for (const step of steps.slice(dropIndex + 1)) {
@@ -463,13 +463,13 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: Project setup
-        env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
-        run: bash -c "$SETUP"
       - name: Drop sudo
         run: |
           sudo find /etc/sudoers.d -type f -delete
           if sudo -n true; then exit 1; fi
+      - name: Project setup
+        env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
+        run: bash -c "$SETUP"
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude
       - name: Run
@@ -560,11 +560,11 @@ describe("checkCalledWorkflow", () => {
   it("flags a third-party checkout at a branch", () =>
     fires(broken("ref: 9577f728eee4990f0248ae0d675e11ede92d8149", "ref: main"), /checkout "Check out brain tools" of mindmuxai\/brain\.md must pin ref to a full commit SHA/));
   it("flags a missing sudo drop", () =>
-    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", ""), /must drop sudo after the setup command/));
-  it("flags sudo dropped before the setup command", () =>
+    fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", ""), /must drop sudo before the setup command/));
+  it("flags sudo dropped after the setup command", () =>
     fires(broken("      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n", "")
-      .replace("      - name: Check out\n", "      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n      - name: Check out\n"),
-      /must drop sudo after the setup command/));
+      .replace("      - name: Remove repo-supplied agent settings\n", "      - name: Drop sudo\n        run: |\n          sudo find /etc/sudoers.d -type f -delete\n          if sudo -n true; then exit 1; fi\n      - name: Remove repo-supplied agent settings\n"),
+      /must drop sudo before the setup command/));
   it("flags sudo used after it was dropped", () =>
     fires(broken("run: rm -rf .sandcastle/.env .claude", "run: sudo rm -rf .sandcastle/.env .claude"), /"Remove repo-supplied agent settings" uses sudo after it was dropped/));
   it("flags the setup command in prepare", () =>

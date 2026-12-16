@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, architecture]
 created: "2026-12-15T10:13:53"
-updated: "2026-12-15T17:47:14"
+updated: "2026-12-15T19:20:38"
 ---
 
 <!-- compiled_truth -->
@@ -28,6 +28,7 @@ The agent runs arbitrary model-driven commands on content that PR authors can in
 - Nothing can update GitHub live while the agent runs. For example, verify's per-criterion progress shows only in the run log; the status comment updates before and after.
 - File names the YAML and the scripts share (such as `ISSUE_CONTEXT_FILE`, `PR_VIEW_FILE`) are a hidden contract. Change both together.
 - This must survive [[central-agents-repo-migration]] (an acceptance criterion of `reusable-agent-workflows`).
+- The agent job drops passwordless `sudo` *before* the consumer `setup` command, because under `pull_request_target` that command runs PR code. A `setup` that needs root fails. Docker group membership remains an accepted root path (see docs/SETUP.md).
 - Related: [[agent-tools-from-trusted-ref]], [[github-app-identity]].
 
 
@@ -61,4 +62,16 @@ The agent runs arbitrary model-driven commands on content that PR authors can in
   kind: decision
   summary: "Accepted risk (user decision): Docker stays available in the agent job, so the runner user's docker group can still reach root after sudo is dropped. Revisit if a consumer can't accept it."
   source: "PR #11, user decision 2026-12-15"
+  affects: [no-token-in-agent-step]
+
+- time: 2026-12-15T19:20:29
+  kind: reversal
+  summary: "Sudo is now dropped before the setup command, not after. Drill AE2 (PR #20, run 49680002854) showed the setup command, which runs PR code under pull_request_target (an npm postinstall), could still sudo and rewrite the root-owned /opt agent code for that agent job. Cost: a consumer setup that needs root (apt-get) fails. Docker remains the accepted root path."
+  source: "fix/drop-sudo-before-setup, drill AE2, 2026-12-16"
+  affects: [no-token-in-agent-step]
+
+- time: 2026-12-15T19:20:38
+  kind: decision
+  summary: "Sudo dropped before setup, not after"
+  source: "fix/drop-sudo-before-setup, drill AE2, 2026-12-16"
   affects: [no-token-in-agent-step]
