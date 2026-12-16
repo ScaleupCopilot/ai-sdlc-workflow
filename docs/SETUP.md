@@ -469,8 +469,8 @@ and `.agents/prompts/<id>/` may hold either or both of these files:
 | `triage-format` | triage, format-and-label run | `{{ISSUE_BODY}}`, `{{EXISTING_LABELS}}` |
 | `triage-dedupe` | triage, duplicate-check run | `{{ISSUE_BODY}}`, `{{CANDIDATES}}` |
 
-A replacement may also use any other placeholder the central prompt uses (see
-`agents/<agent>/prompt.md`). The extraction prompts (`extraction.md`) can't be overridden or
+A replacement or `append.md` may also use any other placeholder the central prompt uses (see
+`agents/<agent>/prompt.md`), plus `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}`. The extraction prompts (`extraction.md`) can't be overridden or
 appended to, because they are tied to the agents' output schemas.
 
 Rules:
@@ -481,16 +481,19 @@ Rules:
 - **Mistakes in the folder fail every agent.** An unknown id (such as `implment/`), any other
   file (such as `review/extraction.md`), a nested folder, a symlink, an empty file or a file
   over 64 KiB fails the prepare step of every agent in the repo. The status comment names the
-  entry. A replacement missing a required placeholder fails only that agent, when it starts.
+  entry. A replacement missing a required placeholder, or either file using a placeholder the
+  agent doesn't supply, fails only that agent, when it starts, before any run. The error names
+  the file and lists the allowed placeholders.
 - **Every `{{ name }}` is a placeholder.** Sandcastle fills `{{ name }}` in both files, with
-  no escape. An unknown name fails the run. Reword template examples (Vue, Handlebars), for
+  no escape, so an unknown name fails the agent as above. Reword template examples (Vue, Handlebars), for
   example as `{ { message } }`.
 - **Shell blocks run, and their output is untrusted.** Like the central prompts, an override
   may use sandcastle shell blocks (`` !`command` ``). They run in the agent step, which has no
   GitHub token but does have `CLAUDE_CODE_OAUTH_TOKEN`. The command text comes from the default
   branch, but it runs in the PR's checkout, so its **output** is PR-controlled. Don't `cat`
   working-tree files or run repo scripts there. To pull a file into the prompt, read it from the
-  default branch: `` !`git show origin/main:docs/agent-guidelines.md` ``.
+  default branch (use your default branch's name in place of `main`):
+  `` !`git show origin/main:docs/agent-guidelines.md` ``.
 
 ### How the workflows apply it
 

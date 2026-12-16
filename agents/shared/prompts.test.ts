@@ -116,6 +116,37 @@ describe("resolvePrompt", () => {
     );
   });
 
+  it("fails naming a placeholder in prompt.md the agent does not supply", () => {
+    const dir = configDir({
+      [overrideFileName("triage-dedupe", "prompt.md")]: "{{ISSUE_BODY}} {{CANDIDATES}} {{EXISTING_LABELS}}",
+    });
+    assert.throws(
+      () => resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY", "CANDIDATES"], configDir: dir }),
+      (error: Error) =>
+        /\.agents\/prompts\/triage-dedupe\/prompt\.md/.test(error.message) &&
+        /\{\{EXISTING_LABELS\}\}/.test(error.message),
+    );
+  });
+
+  it("fails naming a placeholder in append.md the agent does not supply", () => {
+    const dir = configDir({ [overrideFileName("explore", "append.md")]: "See {{DOCS_URL}}." });
+    assert.throws(
+      () => resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      (error: Error) =>
+        /\.agents\/prompts\/explore\/append\.md/.test(error.message) &&
+        /\{\{DOCS_URL\}\}/.test(error.message),
+    );
+  });
+
+  it("allows the central prompt's placeholders and sandcastle's built-ins in overrides", () => {
+    const dir = configDir({
+      [overrideFileName("explore", "append.md")]: "{{ISSUE_CONTEXT}} {{SOURCE_BRANCH}} {{TARGET_BRANCH}}",
+    });
+    assert.doesNotThrow(() =>
+      resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+    );
+  });
+
   it("rejects an unknown prompt id", () => {
     assert.throws(
       () => resolvePrompt("nope" as never, { required: [], configDir: undefined }),

@@ -73,6 +73,9 @@ export const centralPromptPath = (id: PromptId): string => {
   return path.join(AGENTS_DIR, CENTRAL_PROMPTS[id]);
 };
 
+/** Placeholders sandcastle fills itself, whatever promptArgs the agent passes. */
+const SANDCASTLE_BUILT_INS = ["SOURCE_BRANCH", "TARGET_BRANCH"] as const;
+
 /** The placeholder names in a prompt, matched the way sandcastle matches them. */
 export const placeholdersIn = (text: string): Set<string> =>
   new Set([...text.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].map((match) => match[1]));
@@ -116,7 +119,9 @@ export const resolvePrompt = (
     ? readIfPresent(path.join(configDir, overrideFileName(id, "append.md")))
     : null;
 
-  const base = replacement ?? fs.readFileSync(centralFile, "utf8");
+  let centralText: string | undefined;
+  const central = (): string => (centralText ??= fs.readFileSync(centralFile, "utf8"));
+  const base = replacement ?? central();
   const present = placeholdersIn(base);
   const missing = options.required.filter((name) => !present.has(name));
   if (missing.length > 0) {
@@ -126,6 +131,28 @@ export const resolvePrompt = (
         : `${consumerOverridePath(id, "prompt.md")} on the default branch`;
     throw new Error(
       `${source} is missing required placeholder(s): ${missing.map((name) => `{{${name}}}`).join(", ")}`,
+    );
+  }
+
+  // An override may use only placeholders the agent supplies: the central prompt's (every agent
+  // passes all of those) and sandcastle's built-ins. Checked here, so the error names the file
+  // and comes before any run starts, rather than from sandcastle mid-job.
+  const allowed = new Set([...placeholdersIn(central()), ...SANDCASTLE_BUILT_INS]);
+  const unknown = (
+    [
+      ["prompt.md", replacement],
+      ["append.md", append],
+    ] as const
+  ).flatMap(([file, content]) => {
+    const names = content === null ? [] : [...placeholdersIn(content)].filter((name) => !allowed.has(name));
+    return names.length === 0
+      ? []
+      : [`${consumerOverridePath(id, file)} uses ${names.map((name) => `{{${name}}}`).join(", ")}`];
+  });
+  if (unknown.length > 0) {
+    throw new Error(
+      `Prompt override uses placeholder(s) the agent does not supply: ${unknown.join("; ")}. ` +
+        `Allowed: ${[...allowed].map((name) => `{{${name}}}`).join(", ")}`,
     );
   }
 
