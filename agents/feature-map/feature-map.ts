@@ -1,8 +1,8 @@
-import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import { claudeAgent, fail, required, sh, writeText } from "../shared/common";
 import { brainNote, loadAgentsConfig } from "../shared/agents-config";
+import { resolvePrompt } from "../shared/prompts";
 import {
   fenceViolations,
   FEATURE_MAP_PREFIX,
@@ -22,7 +22,7 @@ try {
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: path.join(import.meta.dirname, "prompt.md"),
+    promptFile: resolvePrompt("feature-map", { required: ["FEATURE_MAP_PREFIX", "BRANCH"] }),
     promptArgs: {
       PR_NUMBER,
       BRANCH,
