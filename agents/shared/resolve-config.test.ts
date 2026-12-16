@@ -14,6 +14,7 @@ import {
   DEFAULT_PLUGINS,
   readAgentsConfig,
 } from "./agents-config";
+import { MAX_OVERRIDE_BYTES, OVERRIDE_FILE_PREFIX, overrideFileName } from "./prompts";
 import { parseGithubOutput, resolveAgentsConfig } from "./resolve-config";
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -25,7 +26,11 @@ const tempDir = (prefix: string) => fs.mkdtempSync(path.join(os.tmpdir(), prefix
  * Makes an upstream repo whose default branch `branch` holds `files`, and returns a clone of
  * it (so `origin/<branch>` exists), checked out on that branch.
  */
-const makeClone = (branch: string, files: Record<string, string>): string => {
+const makeClone = (
+  branch: string,
+  files: Record<string, string>,
+  setup?: (upstream: string) => void,
+): string => {
   const upstream = tempDir("resolve-upstream-");
   git(upstream, "init", "-q", "-b", branch);
   git(upstream, "config", "user.email", "t@example.com");
@@ -35,6 +40,7 @@ const makeClone = (branch: string, files: Record<string, string>): string => {
     fs.mkdirSync(path.dirname(path.join(upstream, file)), { recursive: true });
     fs.writeFileSync(path.join(upstream, file), content);
   }
+  setup?.(upstream);
   git(upstream, "add", "-A");
   git(upstream, "commit", "-q", "-m", "init");
   const clone = tempDir("resolve-clone-");
@@ -157,6 +163,121 @@ describe("resolveAgentsConfig", () => {
     const outputs = parseGithubOutput(fs.readFileSync(githubOutput, "utf8"));
     assert.equal(outputs.base_branch, "main");
     assert.equal(outputs.setup, "make deps\nbase_branch=evil");
+  });
+});
+
+describe("prompt overrides", () => {
+  const overrideFiles = (outputDir: string) =>
+    fs.readdirSync(outputDir).filter((name) => name.startsWith(OVERRIDE_FILE_PREFIX)).sort();
+  const read = (outputDir: string, name: string) =>
+    fs.readFileSync(path.join(outputDir, name), "utf8");
+
+  it("copies the default branch's overrides under their flat names", () => {
+    const repo = makeClone("main", {
+      ".agents/prompts/implement/append.md": "Use pnpm.\n",
+      ".agents/prompts/review/prompt.md": "Review {{DIFF_TO_MAIN}}.\n",
+      ".agents/prompts/review/append.md": "Be terse.\n",
+    });
+    const { outputDir } = run(repo, "main");
+    assert.deepEqual(overrideFiles(outputDir), [
+      overrideFileName("implement", "append.md"),
+      overrideFileName("review", "append.md"),
+      overrideFileName("review", "prompt.md"),
+    ]);
+    assert.equal(read(outputDir, overrideFileName("implement", "append.md")), "Use pnpm.\n");
+    assert.equal(read(outputDir, overrideFileName("review", "prompt.md")), "Review {{DIFF_TO_MAIN}}.\n");
+  });
+
+  it("ignores the PR's edits and additions to .agents/prompts", () => {
+    const repo = makeClone("main", { ".agents/prompts/review/prompt.md": "from default\n" });
+    git(repo, "checkout", "-q", "-b", "pr");
+    fs.writeFileSync(path.join(repo, ".agents/prompts/review/prompt.md"), "from the PR\n");
+    fs.mkdirSync(path.join(repo, ".agents/prompts/verify"));
+    fs.writeFileSync(path.join(repo, ".agents/prompts/verify/append.md"), "added by the PR\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "pr edits prompts");
+    fs.writeFileSync(path.join(repo, ".agents/prompts/review/prompt.md"), "uncommitted\n");
+
+    const { outputDir } = run(repo, "main");
+    assert.deepEqual(overrideFiles(outputDir), [overrideFileName("review", "prompt.md")]);
+    assert.equal(read(outputDir, overrideFileName("review", "prompt.md")), "from default\n");
+  });
+
+  it("writes none, and removes stale ones, when the default branch has no overrides", () => {
+    const repo = makeClone("main", {});
+    const outputDir = tempDir("resolve-out-");
+    fs.writeFileSync(path.join(outputDir, overrideFileName("review", "prompt.md")), "stale\n");
+    resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" });
+    assert.deepEqual(overrideFiles(outputDir), []);
+  });
+
+  const rejects = (
+    files: Record<string, string>,
+    pattern: RegExp,
+    setup?: (upstream: string) => void,
+  ) => {
+    const repo = makeClone("main", files, setup);
+    const outputDir = tempDir("resolve-out-");
+    assert.throws(
+      () => resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" }),
+      pattern,
+    );
+    // Nothing is written when the overrides are invalid.
+    assert.deepEqual(fs.readdirSync(outputDir), []);
+  };
+
+  it("rejects an extraction prompt override", () => {
+    rejects(
+      { ".agents/prompts/review/extraction.md": "x\n" },
+      /\.agents\/prompts\/review\/extraction\.md.*prompt\.md or append\.md/s,
+    );
+  });
+
+  it("rejects an unknown agent folder and lists the valid ids", () => {
+    rejects(
+      { ".agents/prompts/implment/append.md": "x\n" },
+      /\.agents\/prompts\/implment\/append\.md.*`implment`.*implement, bug-fix/s,
+    );
+  });
+
+  it("rejects a file directly under .agents/prompts", () => {
+    rejects({ ".agents/prompts/append.md": "x\n" }, /\.agents\/prompts\/append\.md/);
+  });
+
+  it("rejects a file nested below an agent folder", () => {
+    rejects({ ".agents/prompts/review/extra/prompt.md": "x\n" }, /\.agents\/prompts\/review\/extra\/prompt\.md/);
+  });
+
+  it("rejects a symlink inside .agents/prompts", () => {
+    rejects({ "elsewhere.md": "x\n" }, /\.agents\/prompts\/review\/prompt\.md.*regular file/s, (upstream) => {
+      fs.mkdirSync(path.join(upstream, ".agents/prompts/review"), { recursive: true });
+      fs.symlinkSync("../../../elsewhere.md", path.join(upstream, ".agents/prompts/review/prompt.md"));
+    });
+  });
+
+  it("rejects .agents/prompts itself as a symlink rather than treating it as absent", () => {
+    rejects({ "shared/review/append.md": "x\n" }, /\.agents\/prompts.*folder/s, (upstream) => {
+      fs.mkdirSync(path.join(upstream, ".agents"), { recursive: true });
+      fs.symlinkSync("../shared", path.join(upstream, ".agents/prompts"));
+    });
+  });
+
+  it("rejects an empty override", () => {
+    rejects({ ".agents/prompts/review/append.md": "  \n" }, /\.agents\/prompts\/review\/append\.md.*empty/s);
+  });
+
+  it("rejects an override over the size cap", () => {
+    rejects(
+      { ".agents/prompts/review/append.md": "x".repeat(MAX_OVERRIDE_BYTES + 1) },
+      /\.agents\/prompts\/review\/append\.md.*KiB/s,
+    );
+  });
+
+  it("names every problem at once", () => {
+    rejects(
+      { ".agents/prompts/implment/append.md": "x\n", ".agents/prompts/review/extraction.md": "x\n" },
+      /implment.*extraction\.md/s,
+    );
   });
 });
 
