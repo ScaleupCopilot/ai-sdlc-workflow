@@ -411,7 +411,8 @@ map update or fails.
 
 ## Per-repo settings (`.agents/`)
 
-Each repo that uses the agents can keep a `.agents/` folder. Both files in it are optional:
+Each repo that uses the agents can keep a `.agents/` folder. Everything in it is optional. It
+can also hold prompt overrides (see "Prompt overrides" below).
 
 - `.agents/CODING_STANDARDS.md`: the project's coding standards. When it exists, the
   implement, bug-fix, explore, review, verify and update-branch prompts point the agent at it.
@@ -436,13 +437,63 @@ Each repo that uses the agents can keep a `.agents/` folder. Both files in it ar
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
 
-**Read from the default branch only.** Both files are read from the default branch's git
-objects, never from the PR branch or the working tree. A PR that edits `.agents/` doesn't change
+**Read from the default branch only.** Everything in `.agents/` is read from the default
+branch's git objects, never from the PR branch or the working tree. A PR that edits `.agents/` doesn't change
 the settings its own run uses. The change takes effect once it is merged.
 
 The agents' base branch is the repo's default branch
 (`github.event.repository.default_branch`), not a hard-coded `main`. They count commits and
 diff PRs against `origin/<default branch>`.
+
+### Prompt overrides (`.agents/prompts/`)
+
+A repo can fit an agent's instructions to its own stack. Each agent's task prompt has an id,
+and `.agents/prompts/<id>/` may hold either or both of these files:
+
+- `append.md`: added after the central prompt, under a `## Project-specific instructions`
+  heading. This is the usual choice.
+- `prompt.md`: replaces the central prompt. It must keep the agent's required placeholders
+  (table below); the run fails naming any that are missing. With both files, `append.md` follows
+  the replacement.
+
+| Id | Agent | Required placeholders in a replacement `prompt.md` |
+|---|---|---|
+| `implement` | implement | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `bug-fix` | bug-fix | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `explore` | explore | `{{ISSUE_CONTEXT}}` |
+| `review` | review | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
+| `implement-pr` | implement-pr | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
+| `verify` | verify | `{{DIFF_TO_MAIN}}`, `{{CRITERIA}}`, `{{LINKED_ISSUE}}` |
+| `update-branch` | update-branch | `{{PR_VIEW}}`, `{{BASE_REF}}` |
+| `feature-map` | feature-map | `{{FEATURE_MAP_PREFIX}}`, `{{BRANCH}}` |
+| `triage-format` | triage, format-and-label run | `{{ISSUE_BODY}}`, `{{EXISTING_LABELS}}` |
+| `triage-dedupe` | triage, duplicate-check run | `{{ISSUE_BODY}}`, `{{CANDIDATES}}` |
+
+A replacement or `append.md` may also use any other placeholder the central prompt uses (see
+`agents/<agent>/prompt.md`), plus `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}`. The extraction prompts (`extraction.md`) can't be overridden or
+appended to, because they are tied to the agents' output schemas.
+
+Rules:
+
+- **Default branch only.** Like the rest of `.agents/`, overrides are read from the default
+  branch's git objects. A PR that adds or edits `.agents/prompts/` runs with the default
+  branch's prompts. The change applies once it is merged.
+- **Mistakes in the folder fail every agent.** An unknown id (such as `implment/`), any other
+  file (such as `review/extraction.md`), a nested folder, a symlink, an empty file or a file
+  over 64 KiB fails the prepare step of every agent in the repo. The status comment names the
+  entry. A replacement missing a required placeholder, or either file using a placeholder the
+  agent doesn't supply, fails only that agent, when it starts, before any run. The error names
+  the file and lists the allowed placeholders.
+- **Every `{{ name }}` is a placeholder.** Sandcastle fills `{{ name }}` in both files, with
+  no escape, so an unknown name fails the agent as above. Reword template examples (Vue, Handlebars), for
+  example as `{ { message } }`.
+- **Shell blocks run, and their output is untrusted.** Like the central prompts, an override
+  may use sandcastle shell blocks (`` !`command` ``). They run in the agent step, which has no
+  GitHub token but does have `CLAUDE_CODE_OAUTH_TOKEN`. The command text comes from the default
+  branch, but it runs in the PR's checkout, so its **output** is PR-controlled. Don't `cat`
+  working-tree files or run repo scripts there. To pull a file into the prompt, read it from the
+  default branch (use your default branch's name in place of `main`):
+  `` !`git show origin/main:docs/agent-guidelines.md` ``.
 
 ### How the workflows apply it
 
@@ -452,13 +503,15 @@ diff PRs against `origin/<default branch>`.
    repository) with `fetch-depth: 0`, so `origin/<default branch>` exists, and
    runs the resolver from `/opt/agent-code`. The resolver fails if that ref is
    missing, rather than silently using the defaults. When the settings can't be
-   read, the status comment says to fix `.agents/config.yaml` on the default
-   branch. Re-adding the label alone won't help.
+   read, the status comment says to fix `.agents/` on the default branch.
+   Re-adding the label alone won't help.
 2. The resolver writes `agents-config.json` (and `agents-coding-standards.md`
-   when the repo has standards) into the prepare artifact. Its outputs
+   when the repo has standards) into the prepare artifact, plus one
+   `agent-prompt.<id>.<file>.md` per prompt override. Its outputs
    (`base_branch`, `setup`, `plugins`, `brain`) become prepare's job outputs.
-3. The agent job copies the settings files into a root-owned, read-only
-   `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for its steps.
+3. The agent job copies the settings files and prompt overrides into a
+   root-owned, read-only `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for
+   its steps.
 4. It installs Claude Code, then each configured plugin, then the brain tools
    when `brain` is on. Only then does it check out the consumer code and run the
    `setup` command (skipped when empty). Values reach `run:` scripts only through
@@ -471,7 +524,9 @@ diff PRs against `origin/<default branch>`.
 Agent scripts read the settings from `AGENTS_CONFIG_DIR` once, before the agent starts. If
 `AGENTS_CONFIG_DIR` is set but holds no `agents-config.json`, the agent fails. If it is unset
 (only when running an agent script by hand), the agents use the defaults with base branch
-`BASE_BRANCH`, else `main`, and their prompts don't mention coding standards.
+`BASE_BRANCH`, else `main`, and their prompts don't mention coding standards. Each agent builds
+its prompt with `resolvePrompt()` (`agents/shared/prompts.ts`), which reads overrides only from
+`AGENTS_CONFIG_DIR` and uses the central prompt when it is unset.
 
 ## Troubleshooting
 

@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { brainNote, projectDocs, type ResolvedAgentsConfig } from "./agents-config";
+import { PROMPT_IDS, centralPromptPath, isPromptId, placeholdersIn } from "./prompts";
 
 const config = (overrides: Partial<ResolvedAgentsConfig> = {}): ResolvedAgentsConfig => ({
   setup: null,
@@ -60,12 +61,29 @@ describe("prompt placeholders", () => {
         .map((file) => path.join(agentsDir, entry.name, file)),
     );
 
-  /** Each promptFile a script names, with the keys of the promptArgs literal after it. */
+  /** Each resolvePrompt() call in a script: its prompt id and required placeholders. */
+  const resolveCalls = (source: string) =>
+    [...source.matchAll(/resolvePrompt\(\s*"([^"]+)",\s*\{\s*required:\s*\[([^\]]*)\]/g)].map((match) => ({
+      id: match[1],
+      required: [...match[2].matchAll(/"([^"]+)"/g)].map((key) => key[1]),
+    }));
+
+  /**
+   * Each promptFile a script passes, resolved to its prompt id, with the keys of the promptArgs
+   * literal after it. promptFile is either a resolvePrompt() call or a const holding one.
+   */
   const promptUses = (source: string) =>
-    [...source.matchAll(/promptFile:\s*path\.join\([^)]*"([^"]+\.md)"\)/g)].map((match) => {
+    [...source.matchAll(/promptFile:\s*(.+),\s*$/gm)].map((match) => {
+      const expr = match[1].trim();
+      const inline = /^resolvePrompt\(\s*"([^"]+)"/.exec(expr);
+      const viaConst = /^[A-Za-z_$][\w$]*$/.test(expr)
+        ? new RegExp(`const ${expr}\\s*=\\s*resolvePrompt\\(\\s*"([^"]+)"`).exec(source)
+        : null;
+      const id = (inline ?? viaConst)?.[1];
+      assert.ok(id, `promptFile \`${expr}\` is not built by resolvePrompt()`);
       const rest = source.slice(match.index);
       const argsStart = rest.indexOf("promptArgs: {");
-      assert.ok(argsStart >= 0, `no promptArgs after ${match[1]}`);
+      assert.ok(argsStart >= 0, `no promptArgs after ${expr}`);
       let depth = 0;
       let end = argsStart + "promptArgs: ".length;
       for (; end < rest.length; end++) {
@@ -79,23 +97,45 @@ describe("prompt placeholders", () => {
         const key = /^\s{6}([A-Z_][A-Z0-9_]*)\s*[:,]/.exec(line);
         if (key) keys.add(key[1]);
       }
-      return { promptFile: match[1], keys };
+      return { id, keys };
     });
 
   const usedPrompts = new Set<string>();
+  const idUses = new Map<string, number>();
   for (const script of scripts) {
-    for (const { promptFile, keys } of promptUses(fs.readFileSync(script, "utf8"))) {
-      const promptPath = path.join(path.dirname(script), promptFile);
+    const source = fs.readFileSync(script, "utf8");
+    const label = path.relative(agentsDir, script);
+    const calls = resolveCalls(source);
+    for (const { id, keys } of promptUses(source)) {
+      assert.ok(isPromptId(id), `${label}: unknown prompt id ${id}`);
+      const promptPath = centralPromptPath(id);
       usedPrompts.add(promptPath);
-      it(`${path.relative(agentsDir, script)} supplies every placeholder in ${promptFile}`, () => {
-        const placeholders = [...fs.readFileSync(promptPath, "utf8").matchAll(/\{\{([A-Z_][A-Z0-9_]*)\}\}/g)]
-          .map((match) => match[1])
-          .filter((key) => !BUILT_IN.has(key));
-        const missing = [...new Set(placeholders)].filter((key) => !keys.has(key));
-        assert.deepEqual(missing, []);
+      idUses.set(id, (idUses.get(id) ?? 0) + 1);
+      const placeholders = [...placeholdersIn(fs.readFileSync(promptPath, "utf8"))].filter(
+        (key) => !BUILT_IN.has(key),
+      );
+      it(`${label} supplies every placeholder in the ${id} prompt`, () => {
+        assert.deepEqual(placeholders.filter((key) => !keys.has(key)), []);
+      });
+      const call = calls.find((candidate) => candidate.id === id);
+      it(`${label} requires only placeholders the ${id} prompt has and promptArgs supplies`, () => {
+        assert.ok(call, `no resolvePrompt("${id}", { required: [...] }) call`);
+        assert.ok(call.required.length > 0, `${id} declares no required placeholders`);
+        assert.deepEqual(call.required.filter((key) => !placeholders.includes(key) || !keys.has(key)), []);
       });
     }
+    it(`${label} never builds an extraction prompt through resolvePrompt()`, () => {
+      assert.doesNotMatch(source, /resolvePrompt\([^)]*extraction/);
+    });
   }
+
+  it("uses every prompt id exactly once", () => {
+    assert.deepEqual(
+      PROMPT_IDS.filter((id) => idUses.get(id) !== 1),
+      [],
+      JSON.stringify(Object.fromEntries(idUses)),
+    );
+  });
 
   it("found the agents' prompts", () => {
     assert.ok(usedPrompts.size >= 9, `only found ${usedPrompts.size} prompt files`);

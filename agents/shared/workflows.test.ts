@@ -397,6 +397,22 @@ describe("the repo's workflows", () => {
   it("keeps implement.yaml and bug-fix.yaml the same apart from the agent", () => {
     assert.deepEqual(checkImplementMatchesBugFix(read("implement.yaml"), read("bug-fix.yaml")), []);
   });
+
+  // The resolver writes default-branch prompt overrides as agent-prompt.<id>.<file>.md; the agent
+  // job must copy them, root-owned and read-only, into AGENTS_CONFIG_DIR before PR code runs.
+  for (const agent of Object.keys(EXPECTED)) {
+    it(`${agent}.yaml installs prompt overrides into the root-owned settings dir`, () => {
+      const doc = parse(read(`${agent}.yaml`)) as Workflow;
+      const steps = doc.jobs.agent?.steps ?? [];
+      const install = steps.findIndex((step) => step.name === "Install agent settings");
+      assert.ok(install >= 0, "no Install agent settings step");
+      const run = steps[install].run ?? "";
+      assert.match(run, /"\$OUTPUT_DIR"\/agent-prompt\.\*\.md/);
+      assert.match(run, /sudo install -o root -g root -m 444 "\$override" "\$AGENTS_CONFIG_DIR\//);
+      const setup = steps.findIndex((step) => step.name === "Project setup");
+      if (setup >= 0) assert.ok(install < setup, "overrides must be installed before the project setup runs");
+    });
+  }
 });
 
 describe("checkSharedSteps", () => {

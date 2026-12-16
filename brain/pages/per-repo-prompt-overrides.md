@@ -1,0 +1,48 @@
+---
+id: per-repo-prompt-overrides
+title: "Consumers override task prompts from .agents/prompts on the default branch, through the settings path"
+category: decision
+status: active
+tags: [prompts, security, consumers]
+created: "2026-12-16T12:11:28"
+updated: "2026-12-16T12:22:01"
+---
+
+<!-- compiled_truth -->
+## Decision
+A consumer repo may add `.agents/prompts/<id>/append.md` (added after the central task prompt under "Project-specific instructions") and/or `prompt.md` (replaces it). Ids are one per task prompt: `implement`, `bug-fix`, `review`, `verify`, `implement-pr`, `update-branch`, `explore`, `feature-map`, `triage-format`, `triage-dedupe`. Extraction prompts are never overridable (tied to the output schemas).
+
+Overrides ride the existing settings path, not a separate `/opt/agent-prompts` + `PROMPT_OVERRIDES_DIR` (the issue's first design): `resolve-config.ts` reads them from `origin/<default>` git objects and writes flat `agent-prompt.<id>.<file>.md` files (flat because `handoff.sh` only carries top-level files); the agent job installs them root-owned into `AGENTS_CONFIG_DIR`. `resolvePrompt()` in `agents/shared/prompts.ts` builds each run's prompt into a temp file.
+
+## Why
+- Same trust properties as [[consumer-agents-config]]: a PR can't pick its own prompts, and the copy is root-owned before PR code runs. One path instead of two.
+- Structural mistakes (unknown id, extra file, symlink, empty, > 64 KiB) fail prepare for every agent, like an unknown config key, so a typo never silently runs the central prompts. A replacement missing a script's required placeholders fails only that agent at start, so one bad override doesn't stop the others.
+
+## Rules worth remembering
+- Shell blocks (`` !`cmd` ``) are allowed in overrides, like the central prompts. The command text is trusted (default branch) but it runs in the PR-head checkout, so its **output** is PR-controlled. Docs tell consumers to read files with `git show origin/<default>:path`, never the working tree.
+- Sandcastle treats every `{{ name }}` as a placeholder with no escape.
+- Each script declares its required placeholders next to `promptArgs`; `prompt-args.test.ts` checks them against the central prompts.
+
+## Open follow-up
+Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per [[agents-never-push-github-dir]]). A steered agent could land a lasting override through a merged bot PR; merge review is the control today.
+
+
+## Timeline
+
+- time: 2026-12-16T12:11:28
+  kind: decision
+  summary: "Created this page: Consumers override task prompts from .agents/prompts on the default branch, through the settings path"
+  source: "issue #6; docs/plans/2026-12-16-1149-feat-per-repo-prompt-overrides-plan.md"
+  affects: [per-repo-prompt-overrides]
+
+- time: 2026-12-16T12:11:28
+  kind: decision
+  summary: initial decision
+  source: "issue #6"
+  affects: [per-repo-prompt-overrides]
+
+- time: 2026-12-16T12:22:01
+  kind: decision
+  summary: "Overrides (prompt.md and append.md) may use only the central prompt's placeholders plus sandcastle's SOURCE_BRANCH/TARGET_BRANCH. resolvePrompt rejects any other name at agent start, naming the file, so triage's dedupe override can't fail after the format run has already run. Found in code review."
+  source: "issue #6 code review"
+  affects: [per-repo-prompt-overrides]

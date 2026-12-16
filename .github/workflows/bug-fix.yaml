@@ -272,7 +272,7 @@ jobs:
         run: |
           reason=$(head -c 1000 "$RUNNER_TEMP/prepare/failure_reason.txt" 2>/dev/null | tr '\r\n' '  ')
           if [ "$CONFIG_OUTCOME" = "failure" ]; then
-            reason="Fix .agents/config.yaml on \`$DEFAULT_BRANCH\`: ${reason:-the settings could not be read}"
+            reason="Fix .agents/ on \`$DEFAULT_BRANCH\`: ${reason:-the settings could not be read}"
           fi
           echo "failure_reason=$reason" >> "$GITHUB_OUTPUT"
 
@@ -317,6 +317,12 @@ jobs:
           for file in agents-config.json agents-coding-standards.md; do
             if [ -f "$OUTPUT_DIR/$file" ]; then
               sudo install -o root -g root -m 444 "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"
+            fi
+          done
+          # Prompt overrides the resolver read from the default branch (agent-prompt.<id>.<file>.md).
+          for override in "$OUTPUT_DIR"/agent-prompt.*.md; do
+            if [ -f "$override" ] && [ ! -L "$override" ]; then
+              sudo install -o root -g root -m 444 "$override" "$AGENTS_CONFIG_DIR/$(basename "$override")"
             fi
           done
 
