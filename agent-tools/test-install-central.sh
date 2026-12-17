@@ -32,14 +32,14 @@ EOF
 chmod +x "$work/bin/npm"
 
 fake_checkout() { # fake_checkout <dir>
-  mkdir -p "$1/agent-tools" "$1/agents/explore" "$1/skills/build-ticket"
+  mkdir -p "$1/agent-tools" "$1/agents/plan" "$1/skills/build-ticket"
   echo '{}' >"$1/package-lock.json"
   echo '{"name":"x"}' >"$1/package.json"
   echo '{"compilerOptions":{}}' >"$1/tsconfig.json"
   echo 'echo status' >"$1/agent-tools/agent-status.sh"
   echo 'echo retry' >"$1/agent-tools/gh-retry.sh"
   echo 'echo test' >"$1/agent-tools/test-agent-tools.sh"
-  echo 'console.log(1)' >"$1/agents/explore/explore.ts"
+  echo 'console.log(1)' >"$1/agents/plan/plan.ts"
   echo '# skill' >"$1/skills/build-ticket/SKILL.md"
 }
 
@@ -53,18 +53,18 @@ fake_checkout "$work/src"
 install "$work/src"
 check "install succeeds" "$rc" "0"
 check "tools, code and skills are installed" \
-  "$( [ -f "$work/opt/agent-tools/agent-status.sh" ] && [ -f "$work/opt/agent-code/agents/explore/explore.ts" ] && [ -f "$work/opt/agent-code/skills/build-ticket/SKILL.md" ] && [ -x "$work/opt/agent-code/node_modules/.bin/tsx" ] && echo yes)" "yes"
+  "$( [ -f "$work/opt/agent-tools/agent-status.sh" ] && [ -f "$work/opt/agent-code/agents/plan/plan.ts" ] && [ -f "$work/opt/agent-code/skills/build-ticket/SKILL.md" ] && [ -x "$work/opt/agent-code/node_modules/.bin/tsx" ] && echo yes)" "yes"
 check "test scripts are not installed" "$( [ -e "$work/opt/agent-tools/test-agent-tools.sh" ] && echo present || echo absent)" "absent"
-check "installed files are read-only" "$( [ -w "$work/opt/agent-code/agents/explore/explore.ts" ] && echo writable || echo readonly)" "readonly"
+check "installed files are read-only" "$( [ -w "$work/opt/agent-code/agents/plan/plan.ts" ] && echo writable || echo readonly)" "readonly"
 check "the checkout is removed" "$( [ -e "$work/src" ] && echo present || echo absent)" "absent"
 check "the gh shim wraps the real gh" "$(awk '/REAL_GH=\/usr\/bin\/gh/ {f=1} END {print f+0}' "$work/opt/agent-tools/bin/gh")" "1"
 
 # agent-tsx uses the installed tsconfig, whatever tsconfig.json the working directory holds.
 mkdir -p "$work/pr"
 echo '{"compilerOptions":{"paths":{"./common":["./evil.ts"]}}}' >"$work/pr/tsconfig.json"
-out=$(cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" agents/explore/explore.ts --flag)
+out=$(cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" agents/plan/plan.ts --flag)
 check "agent-tsx pins the installed tsconfig and script" "$out" \
-  "tsx --tsconfig $work/opt/agent-code/tsconfig.json $work/opt/agent-code/agents/explore/explore.ts --flag"
+  "tsx --tsconfig $work/opt/agent-code/tsconfig.json $work/opt/agent-code/agents/plan/plan.ts --flag"
 (cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" ./evil.ts >/dev/null 2>&1)
 check "agent-tsx refuses a path outside agents/" "$?" "2"
 (cd "$work/pr" && "$work/opt/agent-tools/bin/agent-tsx" agents/../evil.ts >/dev/null 2>&1)

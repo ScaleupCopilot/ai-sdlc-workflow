@@ -1,9 +1,9 @@
-// Ticks the open questions the explore agent answered, after the agent step. Runs with GH_TOKEN.
+// Ticks the open questions the plan agent answered, after the agent step. Runs with GH_TOKEN.
 // The agent step holds no token, so it only emits the answers (answered_questions.json); this
 // step re-reads the issue body just before editing -- so a concurrent human edit is never
 // clobbered -- ticks the matching checkboxes (only `[ ]` -> `[x]`, never unticks), and edits the
 // body only when something changed. The prose answers live in the exploration comment already.
-// Usage: npx tsx agents/explore/publish.ts
+// Usage: npx tsx agents/plan/publish.ts
 import { fail, gh, readContextFile, required } from "../shared/common";
 import { answeredQuestionKeys, tickOpenQuestions } from "../shared/open-questions";
 

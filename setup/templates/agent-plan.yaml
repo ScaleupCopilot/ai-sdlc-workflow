@@ -7,14 +7,14 @@ on:
 permissions: {}
 
 jobs:
-  explore:
-    if: github.event.label.name == 'agent:explore'
+  plan:
+    if: github.event.label.name == 'agent:plan'
     concurrency:
-      group: agent-explore-issue-${{ github.event.issue.number }}
+      group: agent-plan-issue-${{ github.event.issue.number }}
       cancel-in-progress: false
     permissions:
       contents: read
-    uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/explore.yaml@{{REF}}
+    uses: ScaleupCopilot/ai-sdlc-workflow/.github/workflows/plan.yaml@{{REF}}
     with:
       app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
     secrets:

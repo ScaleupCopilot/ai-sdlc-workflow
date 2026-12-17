@@ -11,7 +11,7 @@ const KEYS = ["setup", "model", "plugins", "brain", "agents"] as const;
  * (`setup/`) acts on the list; the resolver just checks it, so a typo fails here too.
  */
 export const AGENT_NAMES = [
-  "explore",
+  "plan",
   "implement",
   "bug-fix",
   "implement-pr",

@@ -92,7 +92,7 @@ const trueFalse = flag("true", "false");
 
 /** The files each agent's publish steps read from OUTPUT_DIR. */
 export const AGENT_OUTPUTS: Record<string, Record<string, FileSpec>> = {
-  explore: {
+  plan: {
     "comment.md": markdown,
     "answered_questions.json": json(array(object({ question: text, answer: text }))),
   },

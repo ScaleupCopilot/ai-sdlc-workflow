@@ -26,7 +26,7 @@ describe("normalizeLabels", () => {
     assert.deepEqual(
       normalizeLabels([
         "agent:implement",
-        "agent:explore",
+        "agent:plan",
         TRIAGE_MARKER_LABEL,
         "bug",
       ]),

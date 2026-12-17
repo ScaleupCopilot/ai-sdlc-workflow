@@ -7,7 +7,7 @@
 //   - [ ] **Agent:** Where to add the test — default: tests/test_export.py
 //   - [ ] Should the export button show a spinner while running?
 // A checkbox carrying a User:/Agent: tag counts as an open question wherever it sits, even
-// outside that section. The explore agent answers the ones the docs settle (all tags, per the
+// outside that section. The plan agent answers the ones the docs settle (all tags, per the
 // owner) in its comment,
 // and a publish step ticks the matching boxes here. The sibling of acceptance-criteria.ts:
 // acceptance criteria are checkboxes too, but they are not open questions.

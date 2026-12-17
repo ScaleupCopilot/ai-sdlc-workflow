@@ -1,5 +1,5 @@
-# Dogfood wrapper: this repo runs its own explore agent. A consumer copies this file and changes
-# `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/explore.yaml@v1 (see docs/SETUP.md).
+# Dogfood wrapper: this repo runs its own plan agent. A consumer copies this file and changes
+# `uses:` to ScaleupCopilot/ai-sdlc-workflow/.github/workflows/plan.yaml@v1 (see docs/SETUP.md).
 name: Build Spec Agent
 
 on:
@@ -9,14 +9,14 @@ on:
 permissions: {}
 
 jobs:
-  explore:
-    if: github.event.label.name == 'agent:explore'
+  plan:
+    if: github.event.label.name == 'agent:plan'
     concurrency:
-      group: agent-explore-issue-${{ github.event.issue.number }}
+      group: agent-plan-issue-${{ github.event.issue.number }}
       cancel-in-progress: false
     permissions:
       contents: read
-    uses: ./.github/workflows/explore.yaml
+    uses: ./.github/workflows/plan.yaml
     with:
       app-client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
     secrets:

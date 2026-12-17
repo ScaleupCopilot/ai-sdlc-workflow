@@ -25,7 +25,7 @@ const EXPECTED: Record<string, {
   fence?: string;
   baseSha?: boolean;
 }> = {
-  explore: { wrapper: "agent-explore.yaml" },
+  plan: { wrapper: "agent-plan.yaml" },
   review: { wrapper: "agent-review.yaml" },
   verify: { wrapper: "agent-verify.yaml", forkGate: true },
   "implement-pr": { wrapper: "agent-implement-pr.yaml" },
@@ -446,8 +446,8 @@ describe("setup shim templates", () => {
 describe("checkSharedSteps", () => {
   it("flags a shared step that drifted in one workflow", () => {
     const texts = calledTexts();
-    texts.explore = broken("claude-plugins@0.2.0", "claude-plugins@0.3.0", texts.explore);
-    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install Claude Code and plugins: differs between workflows \(each group is identical\): explore \| review,/);
+    texts.plan = broken("claude-plugins@0.2.0", "claude-plugins@0.3.0", texts.plan);
+    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install Claude Code and plugins: differs between workflows \(each group is identical\): plan \| review,/);
   });
   it("flags a shared step that only one workflow has", () => {
     const texts = calledTexts();

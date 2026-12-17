@@ -25,13 +25,13 @@ interface AnsweredQuestion {
   readonly answer: string;
 }
 
-interface ExploreOutput {
+interface PlanOutput {
   readonly comment: string;
   readonly answeredQuestions: readonly AnsweredQuestion[];
 }
 
-const exploreOutputSchema = standardSchema<ExploreOutput>((value) => {
-  const record = asRecord(value, "explore output");
+const planOutputSchema = standardSchema<PlanOutput>((value) => {
+  const record = asRecord(value, "plan output");
   return {
     comment: asString(record.comment, "comment"),
     answeredQuestions: asArray(
@@ -56,11 +56,11 @@ try {
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const result = await runWithExtraction({
-    name: `explore-#${ISSUE_NUMBER}`,
+    name: `plan-#${ISSUE_NUMBER}`,
     agent: claudeAgent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: resolvePrompt("explore", { required: ["ISSUE_CONTEXT"] }),
+    promptFile: resolvePrompt("plan", { required: ["ISSUE_CONTEXT"] }),
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE,
@@ -69,7 +69,7 @@ try {
     },
     output: sandcastle.Output.object({
       tag: "output",
-      schema: exploreOutputSchema,
+      schema: planOutputSchema,
     }),
     extractionPrompt: fs.readFileSync(
       path.join(import.meta.dirname, "extraction.md"),

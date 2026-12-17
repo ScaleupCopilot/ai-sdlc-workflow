@@ -246,16 +246,16 @@ describe("planFiles", () => {
 
   it("removes deselected managed shims and leaves edited or hand-copied ones", () => {
     const dir = tempRepo();
-    applyFiles(dir, planFiles({ repoDir: dir, agents: ["review", "verify", "explore"], ref: "v1", writeAgentsToConfig: false }));
-    write(dir, shimPath("explore"), read(dir, shimPath("explore")).replace("cancel-in-progress", "cancel-in-progress "));
+    applyFiles(dir, planFiles({ repoDir: dir, agents: ["review", "verify", "plan"], ref: "v1", writeAgentsToConfig: false }));
+    write(dir, shimPath("plan"), read(dir, shimPath("plan")).replace("cancel-in-progress", "cancel-in-progress "));
 
     let plan = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: false }));
     assert.equal(plan[shimPath("verify")].kind, "remove");
-    assert.equal(plan[shimPath("explore")].kind, "skip");
-    assert.match(plan[shimPath("explore")].reason!, /delete it by hand/);
+    assert.equal(plan[shimPath("plan")].kind, "skip");
+    assert.match(plan[shimPath("plan")].reason!, /delete it by hand/);
     applyFiles(dir, Object.values(plan));
     assert.equal(fs.existsSync(path.join(dir, shimPath("verify"))), false);
-    assert.equal(fs.existsSync(path.join(dir, shimPath("explore"))), true);
+    assert.equal(fs.existsSync(path.join(dir, shimPath("plan"))), true);
 
     const handCopied = renderShim(agentByName("verify")!, "v1").split("\n").slice(1).join("\n");
     write(dir, shimPath("verify"), handCopied);
