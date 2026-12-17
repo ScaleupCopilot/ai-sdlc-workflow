@@ -2,7 +2,7 @@
 slug: architecture
 title: System architecture
 role: system architecture
-updated: "2026-12-15T10:12:52"
+updated: "2026-12-17T16:43:30"
 ---
 
 # System architecture
@@ -16,7 +16,7 @@ graph TD
   end
   subgraph Central["This repo: ScaleupCopilot/ai-sdlc-workflow"]
     subgraph Agents["agents/"]
-      EXP[explore] & IMP[implement] & IPR[implement-pr] & BF[bug-fix]
+      PLN[plan] & IMP[implement] & IPR[implement-pr] & BF[bug-fix]
       REV[review] & VER[verify] & TRI[triage] & UB[update-branch] & FM[feature-map]
       SH["shared/<br/>common, run-with-extraction,<br/>acceptance-criteria, open-questions,<br/>verify/triage-comments, feature-map-fence"]
     end
@@ -37,6 +37,6 @@ graph TD
 
 - **Agent scripts never touch GitHub.** They read context files a prior step wrote to `OUTPUT_DIR`, run Claude Code through sandcastle, and write results (JSON, PR bodies, `failure_reason.txt`) back to `OUTPUT_DIR`. See [[no-token-in-agent-step]].
 - **Writes happen in workflow steps** that hold a short-lived App token: [[github-app-identity]].
-- **Per-agent layout:** `<agent>.ts` (entry point), `prompt.md` (task prompt with `{{PLACEHOLDERS}}`), optional `extraction.md` (structured-output prompt, see [[produce-then-extract]]). The larger agents (verify, triage, explore) split into `prepare.ts` / `plan.ts` / `publish.ts` so the GitHub-facing logic is pure and testable.
+- **Per-agent layout:** `<agent>.ts` (entry point), `prompt.md` (task prompt with `{{PLACEHOLDERS}}`), optional `extraction.md` (structured-output prompt, see [[produce-then-extract]]). The larger agents split their GitHub-facing logic out so it is pure and testable: verify (`prepare.ts` / `plan.ts` / `publish.ts`), triage (`prepare.ts` / `publish.ts`) and plan (`publish.ts`). The plan agent's entry point is `agents/plan/plan.ts`; `agents/verify/plan.ts` is an unrelated verify helper.
 - **`agents/shared/`** holds the pure helpers with the unit tests (`*.test.ts`), such as Markdown parsing for acceptance criteria and open questions, and comment rendering.
 - **Agent tools** are copied from a trusted ref, never from the PR branch: [[agent-tools-from-trusted-ref]].

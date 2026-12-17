@@ -5,14 +5,14 @@ at the tip of `main`. So the workflows can only be tested end to end after they 
 runs the static checks before merge (`agents/shared/workflows.test.ts` and actionlint). This
 checklist covers behaviour.
 
-Run it in this repo after merging a change to the workflows or `agent-tools/`, explore first.
-If explore fails, fix that before trusting the rest: it exercises every shared step.
+Run it in this repo after merging a change to the workflows or `agent-tools/`, plan first.
+If plan fails, fix that before trusting the rest: it exercises every shared step.
 
 ## Before you start
 
 - [ ] The App is installed on this repo, with `AGENT_APP_CLIENT_ID` (variable),
       `AGENT_APP_PRIVATE_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (secrets) set.
-- [ ] The labels exist: `agent:explore`, `agent:implement`, `agent:review`, `agent:verify`,
+- [ ] The labels exist: `agent:plan`, `agent:implement`, `agent:review`, `agent:verify`,
       `agent:update-branch`, `agent:in-progress`, `agent:blocked`.
 
 ## Per agent
@@ -21,7 +21,7 @@ For each run, check the run log as well as GitHub: three jobs (`prepare`, `agent
 every script run from `/opt/agent-code` through `agent-tsx`, and one status comment that
 prepare creates and publish finishes.
 
-- [ ] **explore** (first). Open a throwaway issue and add `agent:explore`. The exploration
+- [ ] **plan** (first). Open a throwaway issue and add `agent:plan`. The exploration
       comment is posted, the status comment ends ✅ with usage in the footer, and
       `agent:in-progress` is gone. The prepare log shows the central checkout at a SHA equal to
       `main`'s tip, which confirms how `job.workflow_sha` resolves for a local `uses: ./`.
@@ -61,9 +61,9 @@ prepare creates and publish finishes.
 - [ ] **Triage author gate (AE5).** An issue opened by an account with no association to the
       repo starts no triage run.
 - [ ] **Broken settings.** On a scratch branch made the default, set `.agents/config.yaml` to
-      `modle: x`, then add `agent:explore`. The status comment says to fix `.agents/config.yaml`
+      `modle: x`, then add `agent:plan`. The status comment says to fix `.agents/config.yaml`
       and names the key. Restore the default branch afterwards.
-- [ ] **Cancelled run.** Cancel a running explore. The status comment says it was cancelled,
+- [ ] **Cancelled run.** Cancel a running plan run. The status comment says it was cancelled,
       and `agent:in-progress` is removed.
 
 When every item passes, close #4 and #5.

@@ -1,6 +1,6 @@
 # ai-sdlc-workflow
 
-Claude Code agents that work on GitHub issues and pull requests (explore, implement, bug-fix, review, verify, implement-pr, triage, update-branch, feature-map), as reusable GitHub workflows any repo can call, plus the shell tools those workflows use.
+Claude Code agents that work on GitHub issues and pull requests (plan, implement, bug-fix, review, verify, implement-pr, triage, update-branch, feature-map), as reusable GitHub workflows any repo can call, plus the shell tools those workflows use.
 
 - `agents/` contains one folder per agent, each with its script and prompts. `agents/shared/` holds the code they share and its unit tests.
 - `.github/workflows/<agent>.yaml` are the reusable workflows (`on: workflow_call`). `.github/workflows/agent-*.yaml` are this repo's own wrappers that call them, and the starting point for a consumer's.

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [consumers, setup, releases]
 created: "2026-12-16T14:27:13"
-updated: "2026-12-16T14:51:58"
+updated: "2026-12-17T16:43:36"
 ---
 
 <!-- compiled_truth -->
@@ -54,4 +54,10 @@ updated: "2026-12-16T14:51:58"
   kind: reversal
   summary: "Re-runs without --ref no longer rewrite SHA-pinned shims to the floating tag; a fork checkout needs --repo or a gh default repo"
   source: "PR #26 code review"
+  affects: [consumer-setup-command]
+
+- time: 2026-12-17T16:43:36
+  kind: decision
+  summary: "Renaming an agent (explore -> plan, issue #32) gets no setup support: setup still never deletes orphan shims, labels or .agents/prompts folders, and has no alias for the old name. With only two consumer repos, the owner chose a hand-run checklist in docs/CONSUMER-SETUP.md ('Moving from explore to plan') instead. A rename is breaking under a floating @v1: an old shim calls a workflow that no longer exists, and a stale agents: entry fails every agent and setup itself."
+  source: "issue #32 comments"
   affects: [consumer-setup-command]

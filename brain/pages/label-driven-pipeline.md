@@ -5,12 +5,12 @@ category: concept
 status: active
 tags: [agents, github]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-16T14:26:13"
+updated: "2026-12-17T16:43:31"
 ---
 
 <!-- compiled_truth -->
 ## Definition
-Agents start when GitHub labels are added: `agent:explore`, `agent:implement`, `agent:review`, `agent:verify`, `agent:update-branch` (plus automatic triggers: triage on human-opened/edited issues, feature-map on new PRs, verify on ready-for-review). Agents chain by **adding the next label**. For example, implement adds `agent:review`, which is why they need [[github-app-identity]].
+Agents start when GitHub labels are added: `agent:plan`, `agent:implement`, `agent:review`, `agent:verify`, `agent:update-branch` (plus automatic triggers: triage on human-opened/edited issues, feature-map on new PRs, verify on ready-for-review). Agents chain by **adding the next label**. For example, implement adds `agent:review`, which is why they need [[github-app-identity]].
 
 ## Label convention
 - **`agent:<name>` (colon)**: a trigger. Adding it starts a workflow.
@@ -68,3 +68,9 @@ Wherever a label is created (code or the setup command):
   summary: "agent:blocked is #b60205; setup command creates agent:in-progress and agent:blocked explicitly"
   source: "user, 2026-12-16"
   affects: [label-driven-pipeline, consumer-setup-command]
+
+- time: 2026-12-17T16:43:31
+  kind: decision
+  summary: "Renamed the explore agent to plan: its label is now agent:plan."
+  source: "issue #32"
+  affects: [label-driven-pipeline]

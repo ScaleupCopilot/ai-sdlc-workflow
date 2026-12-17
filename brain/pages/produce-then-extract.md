@@ -5,12 +5,12 @@ category: decision
 status: active
 tags: [agents, sandcastle]
 created: "2026-12-15T10:13:53"
-updated: "2026-12-15T10:13:53"
+updated: "2026-12-17T16:43:31"
 ---
 
 <!-- compiled_truth -->
 ## Decision
-Agents that need machine-readable results (review, verify, triage, explore, implement-pr, update-branch) use `runWithExtraction`:
+Agents that need machine-readable results (review, verify, triage, plan, implement-pr, update-branch) use `runWithExtraction`:
 1. **Produce**: a normal sandcastle run with `prompt.md` does the work freely.
 2. **Extract**: a second run **resumes the same session** with `extraction.md` and asks for a tagged structured output. A Standard Schema validates it, with sandcastle's built-in `maxRetries` (default 2) feeding validation errors back so the model can correct them.
 
@@ -34,4 +34,10 @@ Asking for strict output during a long tool-using task lowers the quality of the
   kind: decision
   summary: captured from project history at bootstrap
   source: agents/shared/run-with-extraction.ts
+  affects: [produce-then-extract]
+
+- time: 2026-12-17T16:43:31
+  kind: decision
+  summary: Renamed the explore agent to plan.
+  source: "issue #32"
   affects: [produce-then-extract]

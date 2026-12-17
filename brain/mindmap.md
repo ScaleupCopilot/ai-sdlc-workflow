@@ -2,7 +2,7 @@
 slug: mindmap
 title: Feature mindmap
 role: feature mindmap
-updated: "2026-12-15T10:12:55"
+updated: "2026-12-17T16:43:31"
 ---
 
 # Feature mindmap
@@ -14,7 +14,7 @@ mindmap
       triage
         build-ticket format
         dedupe comment-only
-      explore
+      plan
         answer open questions
       implement
         feature

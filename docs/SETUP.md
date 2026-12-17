@@ -6,7 +6,7 @@ wrapper workflows that say when to run (the `agent:*` labels and events below)
 and call the central workflow at a pinned version. This repo dogfoods its own
 wrappers (`.github/workflows/agent-*.yaml`).
 
-The agents are triggered by `agent:*` labels: `agent:explore`, `agent:implement`
+The agents are triggered by `agent:*` labels: `agent:plan`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
 `agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR
 and the triage run on every new human-authored issue. They act on GitHub as a
@@ -166,7 +166,7 @@ than the called workflow asks for fails at startup with no status comment.
 
 | Agent | Called workflow | Wrapper `permissions:` |
 |---|---|---|
-| explore, implement, bug-fix, triage | `explore.yaml`, `implement.yaml`, `bug-fix.yaml`, `triage.yaml` | `contents: read` |
+| plan, implement, bug-fix, triage | `plan.yaml`, `implement.yaml`, `bug-fix.yaml`, `triage.yaml` | `contents: read` |
 | review, verify, implement-pr, update-branch | `review.yaml`, `verify.yaml`, `implement-pr.yaml`, `update-branch.yaml` | `contents: read` |
 | feature-map | `feature-map.yaml` | `contents: read` |
 
@@ -420,7 +420,7 @@ Each repo that uses the agents can keep a `.agents/` folder. Everything in it is
 can also hold prompt overrides (see "Prompt overrides" below).
 
 - `.agents/CODING_STANDARDS.md`: the project's coding standards. When it exists, the
-  implement, bug-fix, explore, review, verify and update-branch prompts point the agent at it.
+  implement, bug-fix, plan, review, verify and update-branch prompts point the agent at it.
   When it doesn't, the prompts don't mention coding standards.
 - `.agents/config.yaml`:
 
@@ -467,7 +467,7 @@ and `.agents/prompts/<id>/` may hold either or both of these files:
 |---|---|---|
 | `implement` | implement | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
 | `bug-fix` | bug-fix | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
-| `explore` | explore | `{{ISSUE_CONTEXT}}` |
+| `plan` | plan | `{{ISSUE_CONTEXT}}` |
 | `review` | review | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
 | `implement-pr` | implement-pr | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
 | `verify` | verify | `{{DIFF_TO_MAIN}}`, `{{CRITERIA}}`, `{{LINKED_ISSUE}}` |
