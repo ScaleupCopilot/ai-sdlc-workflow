@@ -157,6 +157,8 @@ The steps, from the repo's root folder:
    gh label edit agent:explore --name agent:plan --description "Agent: plan this issue and write a spec"
    ```
 
+   Adding `agent:plan` to an issue does nothing until step 6 is merged.
+
 2. Delete the old shim:
 
    ```sh
@@ -166,13 +168,18 @@ The steps, from the repo's root folder:
 3. In `.agents/config.yaml`, replace `explore` with `plan`. Do it in the `agents:` list if
    there is one. In the commented-out list setup writes by default (`#   - explore`) it only
    tidies the file.
-4. If `.agents/prompts/explore/` exists, move it, or the overrides in it stop being read:
+4. Delete `.agents/prompts/explore/`. Setup created it with a `README.md` that names
+   `explore`, and step 5 writes a new one for `plan`. If the folder also has `append.md` or
+   `prompt.md`, move those first, or they stop being read:
 
    ```sh
-   git mv .agents/prompts/explore .agents/prompts/plan
+   mkdir -p .agents/prompts/plan
+   git mv .agents/prompts/explore/append.md .agents/prompts/plan/   # only if it exists
+   git mv .agents/prompts/explore/prompt.md .agents/prompts/plan/   # only if it exists
+   git rm -r .agents/prompts/explore
    ```
 
-5. Run setup to write `agent-plan.yaml`:
+5. Run setup to write `agent-plan.yaml` and `.agents/prompts/plan/README.md`:
 
    ```sh
    npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup
