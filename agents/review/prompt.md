@@ -38,6 +38,7 @@ judge correctness and quality, not criterion-by-criterion completeness.
    - Defer: no reply, only for stale/context-only comments
    - Leave Ticket Verification gap threads (`<!-- agent-verify:criterion:… -->`)
      alone: they are for the fix agent, and the verify agent manages them.
+6. Run the /ponytail-review skill as the last step
 5. Add comments to the PR for items that need to be fixed.
 
 Read the project's docs where they exist:
