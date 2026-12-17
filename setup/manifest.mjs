@@ -18,7 +18,7 @@ export const CENTRAL_REPO = "ScaleupCopilot/ai-sdlc-workflow";
 
 /** @type {readonly AgentSpec[]} */
 export const AGENTS = [
-  { name: "explore", workflow: "explore.yaml", shim: "agent-explore.yaml", promptIds: ["explore"] },
+  { name: "plan", workflow: "plan.yaml", shim: "agent-plan.yaml", promptIds: ["plan"] },
   { name: "implement", workflow: "implement.yaml", shim: "agent-implement.yaml", promptIds: ["implement"] },
   { name: "bug-fix", workflow: "bug-fix.yaml", shim: "agent-bug-fix.yaml", promptIds: ["bug-fix"] },
   { name: "implement-pr", workflow: "implement-pr.yaml", shim: "agent-implement-pr.yaml", promptIds: ["implement-pr"] },
@@ -51,7 +51,7 @@ const MARKER = "c2e0c6";
  * @type {readonly LabelSpec[]}
  */
 export const LABELS = [
-  { name: "agent:explore", color: TRIGGER, description: "Agent: explore this issue and write a spec" },
+  { name: "agent:plan", color: TRIGGER, description: "Agent: plan this issue and write a spec" },
   { name: "agent:implement", color: TRIGGER, description: "Agent: implement this issue, or fix this PR's review comments" },
   { name: "agent:review", color: TRIGGER, description: "Agent: review this PR" },
   { name: "agent:verify", color: TRIGGER, description: "Request the Ticket Verification agent" },

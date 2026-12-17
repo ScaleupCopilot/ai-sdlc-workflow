@@ -2,7 +2,7 @@
 slug: flow
 title: Key flows
 role: key flows
-updated: "2026-12-15T10:12:54"
+updated: "2026-12-17T16:43:30"
 ---
 
 # Key flows
@@ -38,4 +38,4 @@ sequenceDiagram
   Note over GH,WF: an unmet criterion becomes a review thread → next agent:implement on the PR (implement-pr) fixes and resolves it
 ```
 
-Throughout, `agent-status.sh` keeps **one status comment per run**, edited in place, with outcome, commits, PR, tokens and cost. Side flows: `agent:explore` (investigate an issue, answer its open questions), `agent:update-branch` (merge base, fix conflicts), feature-map (on every new PR, may only touch `docs/feature-map/`, see [[feature-map-path-fence]]), bug-fix (implement path for `bug` issues).
+Throughout, `agent-status.sh` keeps **one status comment per run**, edited in place, with outcome, commits, PR, tokens and cost. Side flows: `agent:plan` (investigate an issue, answer its open questions), `agent:update-branch` (merge base, fix conflicts), feature-map (on every new PR, may only touch `docs/feature-map/`, see [[feature-map-path-fence]]), bug-fix (implement path for `bug` issues).

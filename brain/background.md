@@ -2,14 +2,14 @@
 slug: background
 title: Project background
 role: project background
-updated: "2026-12-15T10:33:32"
+updated: "2026-12-17T16:43:30"
 ---
 
 # Project background
 
 ## Why this exists
 
-A set of Claude Code agents that carry GitHub issues and PRs through the SDLC: triage, explore, implement, review, verify, update-branch and the feature map. GitHub labels drive them and they run in GitHub Actions. They were built inside `roughley/startup-sourcing` and moved here (with history, Dec 2026) so **other projects can reuse them** instead of copying fixes into each repo by hand. See [[central-agents-repo-migration]].
+A set of Claude Code agents that carry GitHub issues and PRs through the SDLC: triage, plan, implement, review, verify, update-branch and the feature map. GitHub labels drive them and they run in GitHub Actions. They were built inside `roughley/startup-sourcing` and moved here (with history, Dec 2026) so **other projects can reuse them** instead of copying fixes into each repo by hand. See [[central-agents-repo-migration]].
 
 ## Goals
 

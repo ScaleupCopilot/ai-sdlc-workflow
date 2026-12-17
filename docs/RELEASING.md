@@ -43,7 +43,7 @@ These protect every consumer, so they must exist before the repo is public:
    git push --force origin v1 v1.2
    ```
 
-   Until `v1` exists, `npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup` can't run, and setup
+   Until `v1` exists, `npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup` can't run, and setup
    stops because the ref it would pin doesn't exist.
 
 4. Write the release notes on GitHub from the tag, listing anything consumers should know

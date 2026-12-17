@@ -5,12 +5,12 @@ category: decision
 status: active
 tags: [prompts, security, consumers]
 created: "2026-12-16T12:11:28"
-updated: "2026-12-16T14:27:13"
+updated: "2026-12-17T16:43:31"
 ---
 
 <!-- compiled_truth -->
 ## Decision
-A consumer repo may add `.agents/prompts/<id>/append.md` (added after the central task prompt under "Project-specific instructions") and/or `prompt.md` (replaces it). Ids are one per task prompt: `implement`, `bug-fix`, `review`, `verify`, `implement-pr`, `update-branch`, `explore`, `feature-map`, `triage-format`, `triage-dedupe`. Extraction prompts are never overridable (tied to the output schemas).
+A consumer repo may add `.agents/prompts/<id>/append.md` (added after the central task prompt under "Project-specific instructions") and/or `prompt.md` (replaces it). Ids are one per task prompt: `implement`, `bug-fix`, `review`, `verify`, `implement-pr`, `update-branch`, `plan`, `feature-map`, `triage-format`, `triage-dedupe`. Extraction prompts are never overridable (tied to the output schemas).
 
 Overrides ride the existing settings path, not a separate `/opt/agent-prompts` + `PROMPT_OVERRIDES_DIR` (the issue's first design): `resolve-config.ts` reads them from `origin/<default>` git objects and writes flat `agent-prompt.<id>.<file>.md` files (flat because `handoff.sh` only carries top-level files); the agent job installs them root-owned into `AGENTS_CONFIG_DIR`. `resolvePrompt()` in `agents/shared/prompts.ts` builds each run's prompt into a temp file.
 
@@ -52,3 +52,9 @@ Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per
   summary: "README.md at .agents/prompts/ and .agents/prompts/<id>/ is now skipped by the resolver instead of failing every agent, so the setup command can explain the folder in place. Any other extra file still fails."
   source: "issue #7"
   affects: [per-repo-prompt-overrides, consumer-setup-command]
+
+- time: 2026-12-17T16:43:31
+  kind: decision
+  summary: "Renamed the explore agent to plan: its prompt id is now plan (.agents/prompts/plan/)."
+  source: "issue #32"
+  affects: [per-repo-prompt-overrides]

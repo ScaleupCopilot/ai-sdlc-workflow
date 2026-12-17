@@ -75,7 +75,7 @@ describe("parseAgentsConfig", () => {
   });
 
   it("rejects a bad agents list, naming the entry and the allowed names", () => {
-    assert.throws(() => parseAgentsConfig("agents: [revew]\n"), /`agents\[0\]`.*`revew`.*explore/s);
+    assert.throws(() => parseAgentsConfig("agents: [revew]\n"), /`agents\[0\]`.*`revew`.*plan/s);
     assert.throws(() => parseAgentsConfig("agents: review\n"), /`agents` must be a list/);
     assert.throws(() => parseAgentsConfig("agents: [review, review]\n"), /`agents\[1\]`.*more than once/);
     assert.throws(() => parseAgentsConfig("agents: [3]\n"), /`agents\[0\]`/);

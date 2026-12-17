@@ -96,7 +96,7 @@ describe("checkOutputs", () => {
 
   it("rejects an oversized comment", () => {
     const dir = outputs({ "comment.md": "x".repeat(70_000) });
-    assert.match(checkOutputs("explore", dir).join("\n"), /comment\.md is over/);
+    assert.match(checkOutputs("plan", dir).join("\n"), /comment\.md is over/);
   });
 
   it("ignores files an agent does not publish", () => {
@@ -106,10 +106,10 @@ describe("checkOutputs", () => {
 
   it("drops a usage file with non-numeric totals instead of failing", () => {
     const dir = outputs({ "usage.json": JSON.stringify({ totals: { totalTokens: "1 [link](x)" } }) });
-    assert.deepEqual(checkOutputs("explore", dir), []);
+    assert.deepEqual(checkOutputs("plan", dir), []);
     assert.equal(fs.existsSync(path.join(dir, "usage.json")), false);
     const good = outputs({ "usage.json": JSON.stringify({ totals: { totalTokens: 5, totalCost: 0.1 } }) });
-    checkOutputs("explore", good);
+    checkOutputs("plan", good);
     assert.equal(fs.existsSync(path.join(good, "usage.json")), true);
   });
 

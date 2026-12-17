@@ -24,16 +24,19 @@ For what the agents do and how a run works, see [SETUP.md](SETUP.md).
 From the repo's root folder (or any folder inside it):
 
 ```sh
-npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup
+npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup
 ```
 
 `#v1` runs the latest `v1` release of the command. Always run setup from a release tag. A run
 from `main` can write shims that call workflow features which are not released yet.
 
+Keep the quotes. Without them, zsh can read `#` as a pattern and stop with
+`zsh: no matches found` before npx runs.
+
 To see what it would change without changing anything:
 
 ```sh
-npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup --dry-run
+npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup --dry-run
 ```
 
 npx can reuse a copy it fetched before. If a run doesn't seem to pick up a new release, clear
@@ -52,7 +55,7 @@ npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
 | `--no-input` | Don't ask for missing secrets; only report them. |
 | `--help` | Show the options. |
 
-The agent names are `explore`, `implement`, `bug-fix`, `implement-pr`, `review`, `verify`,
+The agent names are `plan`, `implement`, `bug-fix`, `implement-pr`, `review`, `verify`,
 `update-branch`, `feature-map` and `triage`.
 
 ## What it changes
@@ -133,13 +136,69 @@ A major release (`v2`) may need changes a version bump can't make, such as a new
 release notes say what to do. For an edited shim, make that change by hand, or delete the file
 and run setup again.
 
+## Moving from `explore` to `plan`
+
+The `explore` agent is now called `plan`. Its label is `agent:plan`, its shim is
+`agent-plan.yaml`, and its prompt id is `plan`. It does the same work as before. Setup doesn't
+clean up after the old name, so a repo set up before the rename needs these steps by hand.
+
+Do them as soon as the release with the rename is out. A shim on `@v1` picks it up straight
+away, and until the steps are done:
+
+- `agent-explore.yaml` calls `explore.yaml`, which no longer exists, so its runs fail.
+- If `agents:` in `.agents/config.yaml` lists `explore`, every agent fails at startup, and
+  setup refuses to run.
+
+The steps, from the repo's root folder:
+
+1. Rename the label, so issues that carry it keep it:
+
+   ```sh
+   gh label edit agent:explore --name agent:plan --description "Agent: plan this issue and write a spec"
+   ```
+
+   Adding `agent:plan` to an issue does nothing until step 6 is merged.
+
+2. Delete the old shim:
+
+   ```sh
+   git rm .github/workflows/agent-explore.yaml
+   ```
+
+3. In `.agents/config.yaml`, replace `explore` with `plan`. Do it in the `agents:` list if
+   there is one. In the commented-out list setup writes by default (`#   - explore`) it only
+   tidies the file.
+4. Delete `.agents/prompts/explore/`. Setup created it with a `README.md` that names
+   `explore`, and step 5 writes a new one for `plan`. If the folder also has `append.md` or
+   `prompt.md`, move those first, or they stop being read:
+
+   ```sh
+   mkdir -p .agents/prompts/plan
+   git mv .agents/prompts/explore/append.md .agents/prompts/plan/   # only if it exists
+   git mv .agents/prompts/explore/prompt.md .agents/prompts/plan/   # only if it exists
+   git rm -r .agents/prompts/explore
+   ```
+
+5. Run setup to write `agent-plan.yaml` and `.agents/prompts/plan/README.md`:
+
+   ```sh
+   npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup
+   ```
+
+6. Commit and merge into the default branch. Then check that nothing still uses the old name:
+
+   ```sh
+   git grep -n explore -- .github .agents
+   gh label list --search explore
+   ```
+
 ## Choosing agents
 
 `agents:` in `.agents/config.yaml` lists the agents the repo uses. Without it, setup installs
 all of them.
 
 ```yaml
-agents: [explore, implement, bug-fix, implement-pr, review, verify, update-branch, triage]
+agents: [plan, implement, bug-fix, implement-pr, review, verify, update-branch, triage]
 ```
 
 To add an agent, add its name and run setup. To remove one, delete its name and run setup.
@@ -165,4 +224,4 @@ it. Both start from `agent:implement`, so keep both unless you never want one of
    unknown. See [SETUP.md, "One-time setup"](SETUP.md#one-time-setup).
 3. In a public repo, allow `pull_request_target` for the PR shims. See step 5 of
    [SETUP.md, "One-time setup"](SETUP.md#one-time-setup).
-4. Try an agent: add `agent:explore` to an issue.
+4. Try an agent: add `agent:plan` to an issue.

@@ -13,7 +13,7 @@ import { REPO_NAME, checkReadiness, checkRef, createLabels, ghRunner, planLabels
 import { AGENT_NAMES, CENTRAL_REPO } from "./manifest.mjs";
 import { isValidRef, refForVersion } from "./shims.mjs";
 
-export const USAGE = `Usage: npx github:${CENTRAL_REPO}#v1 setup [options]
+export const USAGE = `Usage: npx 'github:${CENTRAL_REPO}#v1' setup [options]
 
 Prepares this repo for the shared agents: writes the wrapper workflows, creates .agents/ and the
 labels, and checks the GitHub App, variable and secrets. See docs/CONSUMER-SETUP.md.

@@ -24,7 +24,7 @@ const CENTRAL_PROMPTS = {
   verify: "verify/prompt.md",
   "implement-pr": "implement-pr/prompt.md",
   "update-branch": "update-branch/prompt.md",
-  explore: "explore/prompt.md",
+  plan: "plan/prompt.md",
   "feature-map": "feature-map/prompt.md",
   "triage-format": "triage/format.prompt.md",
   "triage-dedupe": "triage/dedupe.prompt.md",

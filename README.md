@@ -1,11 +1,11 @@
 # ai-sdlc-workflow
 
-Claude Code agents that work on GitHub issues and pull requests (explore, implement, bug-fix, review, verify, implement-pr, triage, update-branch, feature-map), as reusable GitHub workflows any repo can call, plus the shell tools those workflows use.
+Claude Code agents that work on GitHub issues and pull requests (plan, implement, bug-fix, review, verify, implement-pr, triage, update-branch, feature-map), as reusable GitHub workflows any repo can call, plus the shell tools those workflows use.
 
 - `agents/` contains one folder per agent, each with its script and prompts. `agents/shared/` holds the code they share and its unit tests.
 - `.github/workflows/<agent>.yaml` are the reusable workflows (`on: workflow_call`). `.github/workflows/agent-*.yaml` are this repo's own wrappers that call them, and the starting point for a consumer's.
 - `agent-tools/` contains the scripts the workflows run: installing the agent code under `/opt`, the `gh` retry wrapper, the status comment, the handoff between jobs, the checked push, and their tests.
-- `bin/` and `setup/` are the `setup` command a consumer runs with `npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`: the shim templates, the label list and the code that writes them. `docs/CONSUMER-SETUP.md` is its user guide.
+- `bin/` and `setup/` are the `setup` command a consumer runs with `npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup`: the shim templates, the label list and the code that writes them. `docs/CONSUMER-SETUP.md` is its user guide.
 - `skills/` holds the `build-ticket` and `build-feature-map` skills that triage and feature-map install, vendored from `ScaleupCopilot/sdlc-skills`.
 - `docs/SETUP.md` explains how to adopt the workflows, how a run is split into jobs, and how the GitHub App and tokens are set up. `docs/RELEASING.md` covers releases and the `v1` tag; `docs/VERIFY-WORKFLOWS.md` is the post-merge checklist.
 - A repo using the agents can keep a `.agents/` folder (`CODING_STANDARDS.md`, and `config.yaml` for the setup command, model, plugins and brain). `docs/SETUP.md` ("Per-repo settings") describes it.

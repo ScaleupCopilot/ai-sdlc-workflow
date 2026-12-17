@@ -76,9 +76,9 @@ describe("resolvePrompt", () => {
   });
 
   it("counts a placeholder written with spaces as present", () => {
-    const dir = configDir({ [overrideFileName("explore", "prompt.md")]: "{{ ISSUE_CONTEXT }}" });
+    const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "{{ ISSUE_CONTEXT }}" });
     assert.doesNotThrow(() =>
-      resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
     );
   });
 
@@ -100,18 +100,18 @@ describe("resolvePrompt", () => {
 
   it("does not let append.md supply a placeholder the replacement must carry", () => {
     const dir = configDir({
-      [overrideFileName("explore", "prompt.md")]: "Explore.\n",
-      [overrideFileName("explore", "append.md")]: "{{ISSUE_CONTEXT}}",
+      [overrideFileName("plan", "prompt.md")]: "Plan.\n",
+      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT}}",
     });
     assert.throws(
-      () => resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
       /ISSUE_CONTEXT/,
     );
   });
 
   it("fails for a required placeholder the central prompt lacks", () => {
     assert.throws(
-      () => resolvePrompt("explore", { required: ["NOT_A_PLACEHOLDER"], configDir: undefined }),
+      () => resolvePrompt("plan", { required: ["NOT_A_PLACEHOLDER"], configDir: undefined }),
       /NOT_A_PLACEHOLDER/,
     );
   });
@@ -129,21 +129,21 @@ describe("resolvePrompt", () => {
   });
 
   it("fails naming a placeholder in append.md the agent does not supply", () => {
-    const dir = configDir({ [overrideFileName("explore", "append.md")]: "See {{DOCS_URL}}." });
+    const dir = configDir({ [overrideFileName("plan", "append.md")]: "See {{DOCS_URL}}." });
     assert.throws(
-      () => resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
       (error: Error) =>
-        /\.agents\/prompts\/explore\/append\.md/.test(error.message) &&
+        /\.agents\/prompts\/plan\/append\.md/.test(error.message) &&
         /\{\{DOCS_URL\}\}/.test(error.message),
     );
   });
 
   it("allows the central prompt's placeholders and sandcastle's built-ins in overrides", () => {
     const dir = configDir({
-      [overrideFileName("explore", "append.md")]: "{{ISSUE_CONTEXT}} {{SOURCE_BRANCH}} {{TARGET_BRANCH}}",
+      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT}} {{SOURCE_BRANCH}} {{TARGET_BRANCH}}",
     });
     assert.doesNotThrow(() =>
-      resolvePrompt("explore", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
     );
   });
 

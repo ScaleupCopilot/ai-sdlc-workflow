@@ -1,4 +1,4 @@
-# Explore agent, called from a consumer's wrapper on `issues: labeled` (agent:explore). Reads the
+# Plan agent, called from a consumer's wrapper on `issues: labeled` (agent:plan). Reads the
 # issue and the code, and posts a comment that breaks the issue down into a spec.
 #
 # Three jobs on separate runners (see docs/SETUP.md, "How a run is split"):
@@ -9,7 +9,7 @@
 # Every job runs the agent code from this repo at job.workflow_sha (the commit the caller's
 # pin resolved to), installed root-owned under /opt. Nothing runs from the consumer checkout
 # except the setup command and the agent, both in the agent job.
-name: Explore agent
+name: Plan agent
 
 on:
   workflow_call:
@@ -30,7 +30,7 @@ env:
   ISSUE_NUMBER: ${{ github.event.issue.number }}
   GH_REPO: ${{ github.repository }}
   STATUS_NUMBER: ${{ github.event.issue.number }}
-  STATUS_LABEL: agent:explore
+  STATUS_LABEL: agent:plan
 
 jobs:
   prepare:
@@ -86,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:explore" || true
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:plan" || true
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:blocked" || true
           gh issue edit "$ISSUE_NUMBER" --add-label "agent:in-progress"
           /opt/agent-tools/agent-status.sh running "Exploring the issue. Findings will be posted as a separate comment."
@@ -255,11 +255,11 @@ jobs:
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude
 
-      - name: Run explore agent
+      - name: Run plan agent
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
-        run: agent-tsx agents/explore/explore.ts
+        run: agent-tsx agents/plan/plan.ts
 
       - name: Record usage
         if: always()
@@ -350,7 +350,7 @@ jobs:
 
       - name: Check the agent output
         if: needs.agent.result == 'success'
-        run: agent-tsx agents/shared/publish-checks.ts outputs explore
+        run: agent-tsx agents/shared/publish-checks.ts outputs plan
 
       - name: Post exploration comment
         if: needs.agent.result == 'success'
@@ -366,7 +366,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          result=$(agent-tsx agents/explore/publish.ts)
+          result=$(agent-tsx agents/plan/publish.ts)
           echo "$result"
           /opt/agent-tools/agent-status.sh running "$result"
 
