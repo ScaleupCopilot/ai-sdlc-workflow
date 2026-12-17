@@ -106,7 +106,7 @@ satisfied; that is verification's job.
 ## Adopting the workflows
 
 The quickest way is the `setup` command. From inside the repo, run
-`npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`. It writes the wrappers, creates `.agents/`
+`npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup`. It writes the wrappers, creates `.agents/`
 and the labels, and checks the App, the variable and the secrets. See
 [CONSUMER-SETUP.md](CONSUMER-SETUP.md). The steps below do the same by hand.
 

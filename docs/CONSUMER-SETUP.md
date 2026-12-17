@@ -24,16 +24,19 @@ For what the agents do and how a run works, see [SETUP.md](SETUP.md).
 From the repo's root folder (or any folder inside it):
 
 ```sh
-npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup
+npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup
 ```
 
 `#v1` runs the latest `v1` release of the command. Always run setup from a release tag. A run
 from `main` can write shims that call workflow features which are not released yet.
 
+Keep the quotes. Without them, zsh can read `#` as a pattern and stop with
+`zsh: no matches found` before npx runs.
+
 To see what it would change without changing anything:
 
 ```sh
-npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup --dry-run
+npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup --dry-run
 ```
 
 npx can reuse a copy it fetched before. If a run doesn't seem to pick up a new release, clear
