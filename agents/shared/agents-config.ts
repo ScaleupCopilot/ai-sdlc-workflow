@@ -94,7 +94,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   if (!isNonEmptyString(record.model)) throw bad("model");
   if (record.harness === "opencode" && !isProviderModel(record.model)) {
     throw new Error(
-      `${AGENTS_CONFIG_FILE}: \`model\` must be in \`provider/model\` form when \`harness\` is opencode`,
+      `${AGENTS_CONFIG_FILE}: \`model\` must be in \`provider/model\` form when \`harness\` is opencode (for example \`anthropic/claude-opus-4-8\`)`,
     );
   }
   if (!Array.isArray(record.plugins) || !record.plugins.every(isNonEmptyString)) {
