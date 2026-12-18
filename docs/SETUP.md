@@ -150,18 +150,25 @@ does nothing else — no App or token needed. See
        secrets:
          AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+         OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
    ```
 
 4. **Optionally add `.agents/`** (see "Per-repo settings" below). Without it,
    no project install runs before the agents.
 
-Every wrapper passes the same three things, by name:
+Every wrapper passes the same four things, by name:
 
 | Wrapper passes | Kind | Value |
 |---|---|---|
 | `app-client-id` | input (`with:`) | `${{ vars.AGENT_APP_CLIENT_ID }}` |
 | `AGENT_APP_PRIVATE_KEY` | secret | `${{ secrets.AGENT_APP_PRIVATE_KEY }}` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | secret | `${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}` |
+| `OPENCODE_API_KEY` | secret | `${{ secrets.OPENCODE_API_KEY }}` |
+
+Both agent secrets are optional in the called workflows: a repo sets only the one its
+`harness` needs (`CLAUDE_CODE_OAUTH_TOKEN` for `claude`, `OPENCODE_API_KEY` for `opencode`).
+The agent job checks for it first, and fails, naming the missing secret, before the settings,
+the `setup` command or the agent run. A wrapper may leave out `OPENCODE_API_KEY`.
 
 Pass the secrets by name, not with `secrets: inherit`, which GitHub doesn't
 document as working across owners. The client id is an input because a called
@@ -243,14 +250,15 @@ Each called workflow runs three jobs, each on a fresh runner:
 | Job | Holds | Runs |
 |---|---|---|
 | `prepare` | the App token | only this repo's code: preflight checks, labels, the status comment, the `.agents/` settings, and fetching issue or PR context |
-| `agent` | only `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code, the plugins and brain tools, the consumer's `setup` command, then the agent |
+| `agent` | only the harness's secret (`CLAUDE_CODE_OAUTH_TOKEN` or `OPENCODE_API_KEY`), and only in the step that runs the agent | Claude Code (and opencode), the plugins and brain tools, the consumer's `setup` command, then the agent |
 | `publish` | a fresh App token | only this repo's code: checks the agent's output, pushes its commits, posts its results, and reports how the run ended |
 
 A PR's code (its install scripts, and whatever the agent runs) only ever runs
 in the agent job. That job has no GitHub token and no App key, so PR code
 can't push, comment or read either. Before the agent starts, the agent job
-deletes `.sandcastle/.env` and `.claude/` from the working tree, so the repo
-can't change the agent's own settings.
+deletes `.sandcastle/.env`, `.claude/`, `opencode.json`, `opencode.jsonc` and
+`.opencode/` from the working tree (and `~/.config/opencode`, which the setup
+command could write), so the repo can't change the agent's own settings.
 
 **No `sudo` from the setup command on.** The agent job deletes the runner's
 passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`
@@ -280,8 +288,8 @@ untrusted:
   artifact. Its digest is passed as a job output, which the agent job can't
   change.
 
-**The Claude token is exposed to PR code.** PR code in the agent job can read
-`CLAUDE_CODE_OAUTH_TOKEN`. That's accepted: the agent needs the token, and
+**The agent's token is exposed to PR code.** PR code in the agent job can read
+`CLAUDE_CODE_OAUTH_TOKEN` (or, on opencode, `OPENCODE_API_KEY`). That's accepted: the agent needs the token, and
 the agents only run on PRs someone chose to label, or that come from the repo
 itself. Use a token you can rotate, and rotate it if a PR you ran an agent on
 turns out to be hostile.
@@ -315,7 +323,8 @@ turns out to be hostile.
    | Secret | Value |
    |---|---|
    | `AGENT_APP_PRIVATE_KEY` | The full contents of the `.pem` file |
-   | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code OAuth token the agent steps run with |
+   | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code OAuth token the agent steps run with (`harness: claude`, the default) |
+   | `OPENCODE_API_KEY` | The model provider's API key, for `harness: opencode` only (see "Running on opencode") |
 
    The workflows authenticate `actions/create-github-app-token` with the
    **Client ID** (its recommended input) rather than the legacy App ID.
@@ -440,6 +449,8 @@ can also hold prompt overrides (see "Prompt overrides" below).
   plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
     - "@EveryInc/every-marketplace/compound-engineering"
   brain: false           # whether to install and mention the brain tools
+  provider:              # opencode only: a custom OpenAI-compatible provider
+    base_url: https://ollama.com/v1
   agents: [review, verify] # which wrappers the setup command installs
   ```
 
@@ -450,17 +461,51 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | `model` | `claude-opus-4-8`. With `harness: opencode` there is no default: you must set `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`). A bare name or a missing key fails the run. |
 | `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
 | `brain` | `true` |
+| `provider` | None: opencode uses the provider named by `model`'s first segment, which it must know by name (`anthropic`, `openai`, `openrouter`, ...). Set it only with `harness: opencode`; see "Running on opencode". |
 | `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
 
-> **`harness: opencode` is not yet runnable.** This selects the opencode provider and requires a
-> `provider/model` model, but the workflow does not yet install the opencode CLI or supply its
-> credential (`OPENCODE_API_KEY`) — that wiring lands in a later change. Leave `harness` unset (or
-> `claude`) until then.
->
-> Once that wiring lands, every agent can run under opencode. The structured-output agents (plan,
-> triage, review, verify, implement-pr, update-branch) get their output from a single run — the
-> task prompt followed by the extraction instructions — whose tagged block is parsed and validated,
-> because opencode cannot resume a session the way the Claude two-run path does.
+### Running on opencode
+
+With `harness: opencode` the agents run on the [opencode](https://opencode.ai) CLI instead of
+Claude Code, on any provider opencode supports:
+
+```yaml
+harness: opencode
+model: anthropic/claude-opus-4-8   # provider/model; required, no default
+```
+
+Set the `OPENCODE_API_KEY` repo secret to that provider's API key and pass it in each wrapper
+(the setup templates already do). `CLAUDE_CODE_OAUTH_TOKEN` isn't needed.
+
+For a provider opencode doesn't know by name, describe an OpenAI-compatible endpoint with
+`provider`. Its id is `model`'s first segment, and its key is still `OPENCODE_API_KEY`:
+
+```yaml
+harness: opencode
+model: ollama-cloud/gpt-oss:120b
+provider:
+  base_url: https://ollama.com/v1   # required; must be https
+  name: Ollama Cloud                # optional display name; defaults to the id
+```
+
+What changes in the agent job on opencode:
+
+- It installs a pinned `opencode-ai` next to Claude Code, and still installs the `plugins`:
+  opencode can't use Claude Code plugins, but it loads their skills.
+- Before `sudo` is dropped, it writes `/etc/opencode/opencode.json`, root-owned
+  (`agents/shared/opencode-config.ts`). opencode reads that file last, over any user, env or
+  project config. It sets the provider's key to `{env:OPENCODE_API_KEY}` (only the agent step
+  holds that secret), declares the custom `provider` when set, turns sharing and auto-update
+  off, and lists each enabled plugin's skill folders in `skills.paths`, because opencode doesn't
+  look in `~/.claude/plugins`. The vendored `build-ticket` and `build-feature-map` skills are in
+  `~/.claude/skills`, which opencode scans itself.
+- opencode names a plugin's skill by its bare name (`ce-work`), not Claude Code's
+  `compound-engineering:ce-work`, so the prompts give both.
+- The structured-output agents (plan, triage, review, verify, implement-pr, update-branch) get
+  their output from a single run, the task prompt followed by the extraction instructions. Its
+  tagged block is parsed and validated, because opencode can't resume a session the way the
+  Claude two-run path does.
+- No usage is recorded: `ccusage` reads only Claude Code's session files.
 
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
@@ -537,12 +582,13 @@ Rules:
 2. The resolver writes `agents-config.json` (and `agents-coding-standards.md`
    when the repo has standards) into the prepare artifact, plus one
    `agent-prompt.<id>.<file>.md` per prompt override. Its outputs
-   (`base_branch`, `setup`, `plugins`, `brain`) become prepare's job outputs.
+   (`base_branch`, `harness`, `setup`, `plugins`, `brain`) become prepare's job outputs.
 3. The agent job copies the settings files and prompt overrides into a
    root-owned, read-only `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for
    its steps.
-4. It installs Claude Code, then each configured plugin, then the brain tools
-   when `brain` is on. Only then does it check out the consumer code and run the
+4. It checks that the harness's secret is set, then installs Claude Code (and,
+   on `harness: opencode`, opencode and its root-owned config), then each
+   configured plugin, then the brain tools when `brain` is on. Only then does it check out the consumer code and run the
    `setup` command (skipped when empty). Values reach `run:` scripts only through
    `env:`, so shell characters in a setup command can't change the script around
    it.
@@ -565,7 +611,7 @@ its prompt with `resolvePrompt()` (`agents/shared/prompts.ts`), which reads over
   the label and add it again.
 - **The run failed at startup with no status comment.** The wrapper's
   `permissions:` must include `contents: read`, and it must pass
-  `app-client-id` and both secrets. In a public repo, a PR wrapper also needs
+  `app-client-id`, `AGENT_APP_PRIVATE_KEY` and the secret its `harness` needs. In a public repo, a PR wrapper also needs
   the `pull_request_target` policy from One-time setup, step 5. A run that fails
   in prepare still gets a comment from publish, unless the App token can't be
   minted at all.
