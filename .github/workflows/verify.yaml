@@ -26,8 +26,12 @@ on:
     secrets:
       AGENT_APP_PRIVATE_KEY:
         required: true
+      # Each is needed only for its harness (`harness:` in .agents/config.yaml); the agent job
+      # checks that the one it needs is set.
       CLAUDE_CODE_OAUTH_TOKEN:
-        required: true
+        required: false
+      OPENCODE_API_KEY:
+        required: false
 
 permissions: {}
 
@@ -202,6 +206,7 @@ jobs:
       contents: read
     env:
       AGENTS_CONFIG_DIR: /opt/agents-config
+      HARNESS: ${{ needs.prepare.outputs.harness }}
     steps:
       - name: Check out the agent code
         uses: actions/checkout@v7
@@ -227,6 +232,14 @@ jobs:
         with:
           name: prepare
           path: ${{ runner.temp }}/out
+
+      # Both secrets are optional in workflow_call; the harness decides which one this run needs.
+      # Fails before the settings, the setup command or the agent, naming the missing secret.
+      - name: Check the agent secret
+        env:
+          HAS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY != '' }}
+        run: /opt/agent-tools/check-agent-secret.sh
 
       - name: Install agent settings
         run: |
@@ -312,6 +325,7 @@ jobs:
       - name: Run verify agent
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: agent-tsx agents/verify/verify.ts
 
       - name: Record usage
