@@ -24,6 +24,16 @@ export const isHarness = (value: unknown): value is Harness =>
  */
 export const isProviderModel = (value: string): boolean => /^[^/]+\/.+$/.test(value);
 
+/** A `provider/model` name split at its first `/`; the model part may hold further slashes. */
+export const splitProviderModel = (value: string): { provider: string; model: string } => {
+  const slash = value.indexOf("/");
+  return { provider: value.slice(0, slash), model: value.slice(slash + 1) };
+};
+
+/** A plain object: not null, not an array. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** The default plugin set, installed by every agent except feature-map (which installs its own skill). */
 export const DEFAULT_PLUGINS: readonly string[] = [
   "@MoxyWolfLLC/moxywolf-plugins/ponytail",
@@ -123,11 +133,14 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     throw bad("plugins");
   }
   if (typeof record.brain !== "boolean") throw bad("brain");
-  const provider = record.provider as Record<string, unknown> | null | undefined;
-  if (provider !== null &&
-      (typeof provider !== "object" || Array.isArray(provider) || !isNonEmptyString(provider.name) ||
-        typeof provider.baseUrl !== "string" || !isHttpsUrl(provider.baseUrl))) {
-    throw bad("provider");
+  let provider: OpenCodeProvider | null = null;
+  if (record.provider !== null) {
+    const value = record.provider;
+    if (!isRecord(value) || !isNonEmptyString(value.name) || typeof value.baseUrl !== "string" ||
+        !isHttpsUrl(value.baseUrl)) {
+      throw bad("provider");
+    }
+    provider = { name: value.name, baseUrl: value.baseUrl };
   }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
@@ -139,7 +152,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     model: record.model,
     plugins: [...record.plugins],
     brain: record.brain,
-    provider: provider === null ? null : { name: provider.name as string, baseUrl: provider.baseUrl as string },
+    provider,
     baseBranch: record.baseBranch,
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),

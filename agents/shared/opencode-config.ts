@@ -12,7 +12,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAgentsConfig, type AgentsSettings } from "./agents-config";
+import {
+  isProviderModel,
+  isRecord,
+  loadAgentsConfig,
+  splitProviderModel,
+  type AgentsSettings,
+} from "./agents-config";
 
 /** The provider's key: the OPENCODE_API_KEY secret, which only the agent step's env holds. */
 export const OPENCODE_API_KEY_REF = "{env:OPENCODE_API_KEY}";
@@ -29,9 +35,6 @@ const readJson = (file: string): unknown => {
     return undefined;
   }
 };
-
-const isRecord = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isDir = (dir: string): boolean => {
   try {
@@ -117,11 +120,10 @@ export const openCodeConfig = (
   settings: Pick<AgentsSettings, "model" | "provider">,
   skillDirs: readonly string[],
 ): Json => {
-  const slash = settings.model.indexOf("/");
-  if (slash <= 0 || slash === settings.model.length - 1) {
+  if (!isProviderModel(settings.model)) {
     throw new Error(`opencode needs \`model\` in \`provider/model\` form, got \`${settings.model}\``);
   }
-  const [id, model] = [settings.model.slice(0, slash), settings.model.slice(slash + 1)];
+  const { provider: id, model } = splitProviderModel(settings.model);
   const provider: Json = settings.provider
     ? {
         npm: OPENAI_COMPATIBLE_NPM,
@@ -152,7 +154,7 @@ if (isCli) {
     const skillDirs = pluginSkillDirs(path.join(os.homedir(), ".claude"));
     fs.writeFileSync(target, `${JSON.stringify(openCodeConfig(settings, skillDirs), null, 2)}\n`);
     console.log(
-      `opencode config: provider ${settings.model.split("/")[0]}${settings.provider ? ` (custom, ${settings.provider.baseUrl})` : ""}, ` +
+      `opencode config: provider ${splitProviderModel(settings.model).provider}${settings.provider ? ` (custom, ${settings.provider.baseUrl})` : ""}, ` +
         `${skillDirs.length} plugin skill folder(s):\n${skillDirs.map((dir) => `  ${dir}`).join("\n")}`,
     );
   } catch (error) {

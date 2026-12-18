@@ -8,6 +8,8 @@ import {
   isHttpsUrl,
   isNonEmptyString,
   isProviderModel,
+  isRecord,
+  splitProviderModel,
   type AgentsSettings,
   type OpenCodeProvider,
 } from "./agents-config";
@@ -47,10 +49,10 @@ const nonEmptyString = (value: unknown, field: string): string => {
  * OPENCODE_API_KEY secret, so the file names no key variable.
  */
 const parseProvider = (value: unknown, model: string): OpenCodeProvider => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw invalid("`provider` must be a mapping with `base_url` (and optionally `name`)");
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!(PROVIDER_KEYS as readonly string[]).includes(key)) {
       throw invalid(`unknown key \`provider.${key}\` (allowed: ${PROVIDER_KEYS.join(", ")})`);
@@ -58,7 +60,7 @@ const parseProvider = (value: unknown, model: string): OpenCodeProvider => {
   }
   const baseUrl = nonEmptyString(record.base_url, "provider.base_url");
   if (!isHttpsUrl(baseUrl)) throw invalid("`provider.base_url` must be an https:// URL");
-  const name = "name" in record ? nonEmptyString(record.name, "provider.name") : model.split("/")[0];
+  const name = "name" in record ? nonEmptyString(record.name, "provider.name") : splitProviderModel(model).provider;
   return { name, baseUrl };
 };
 
