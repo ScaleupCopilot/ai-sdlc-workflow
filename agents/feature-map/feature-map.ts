@@ -1,6 +1,6 @@
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
-import { claudeAgent, fail, required, sh, writeText } from "../shared/common";
+import { agent, fail, required, sh, writeText } from "../shared/common";
 import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
 import {
@@ -19,7 +19,7 @@ try {
   const config = loadAgentsConfig();
   await sandcastle.run({
     name: `feature-map-pr-${PR_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("feature-map", { required: ["FEATURE_MAP_PREFIX", "BRANCH"] }),

@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T00:39:03.245Z._
+_Auto-generated. Last updated 2026-12-18T12:25:15.166Z._
 
 - [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
 - [agents-never-push-github-dir](pages/agents-never-push-github-dir.md) — category: decision | tags: [security, workflows, publish] | ## Decision
@@ -9,6 +9,7 @@ _Auto-generated. Last updated 2026-12-18T00:39:03.245Z._
 - [consumer-setup-command](pages/consumer-setup-command.md) — category: decision | tags: [consumers, setup, releases] | ## Decision
 - [feature-map-path-fence](pages/feature-map-path-fence.md) — category: decision | tags: [agents, security] | ## Decision
 - [github-app-identity](pages/github-app-identity.md) — category: decision | tags: [security, github] | ## Decision
+- [harness-setting-and-agent-factory](pages/harness-setting-and-agent-factory.md) — category: decision | tags: [config, harness, opencode, agents] | ## Decision
 - [label-driven-pipeline](pages/label-driven-pipeline.md) — category: concept | tags: [agents, github] | ## Definition
 - [no-token-in-agent-step](pages/no-token-in-agent-step.md) — category: decision | tags: [security, architecture] | ## Decision
 - [per-repo-prompt-overrides](pages/per-repo-prompt-overrides.md) — category: decision | tags: [prompts, security, consumers] | ## Decision

@@ -430,7 +430,8 @@ can also hold prompt overrides (see "Prompt overrides" below).
 
   ```yaml
   setup: npm ci          # installs the project's dependencies; omit to run no project install
-  model: claude-opus-4-8 # the Claude model the agents run on
+  harness: claude        # the agent harness: claude (default) or opencode
+  model: claude-opus-4-8 # the model the agents run on
   plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
     - "@EveryInc/every-marketplace/compound-engineering"
   brain: false           # whether to install and mention the brain tools
@@ -440,10 +441,21 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | Key | Default when missing |
 |---|---|
 | `setup` | No project install. A new consumer may not use npm. |
-| `model` | `claude-opus-4-8` |
+| `harness` | `claude`. The only other value is `opencode`; any other value fails the run. |
+| `model` | `claude-opus-4-8`. With `harness: opencode` there is no default: you must set `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`). A bare name or a missing key fails the run. |
 | `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
 | `brain` | `true` |
 | `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
+
+> **`harness: opencode` is not yet runnable.** This selects the opencode provider and requires a
+> `provider/model` model, but the workflow does not yet install the opencode CLI or supply its
+> credential (`OPENCODE_API_KEY`) — that wiring lands in a later change. Leave `harness` unset (or
+> `claude`) until then.
+>
+> Even once that wiring lands, opencode can run only implement, bug-fix and feature-map. The other
+> agents (plan, triage, review, verify, implement-pr, update-branch) get structured output by
+> resuming their own session, and opencode cannot resume a session. Those agents stop before they
+> start, with an error that names the harness.
 
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).

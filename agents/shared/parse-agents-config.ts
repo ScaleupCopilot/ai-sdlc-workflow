@@ -1,10 +1,17 @@
 // Parses and checks `.agents/config.yaml`. Only resolve-config.ts imports this, so the agents
 // themselves never load the `yaml` package.
 import { parse } from "yaml";
-import { defaultSettings, isNonEmptyString, type AgentsSettings } from "./agents-config";
+import {
+  HARNESS_NAMES,
+  defaultSettings,
+  isHarness,
+  isNonEmptyString,
+  isProviderModel,
+  type AgentsSettings,
+} from "./agents-config";
 
 const FILE = "`.agents/config.yaml`";
-const KEYS = ["setup", "model", "plugins", "brain", "agents"] as const;
+const KEYS = ["setup", "harness", "model", "plugins", "brain", "agents"] as const;
 
 /**
  * The agents a repo can choose in `agents:`, one per wrapper workflow. Only the setup command
@@ -86,9 +93,34 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
     throw invalid("`brain` must be true or false");
   }
 
+  let harness = settings.harness;
+  if ("harness" in record) {
+    if (!isHarness(record.harness)) {
+      throw invalid(`\`harness\` must be one of: ${HARNESS_NAMES.join(", ")}`);
+    }
+    harness = record.harness;
+  }
+
+  const model = "model" in record ? nonEmptyString(record.model, "model") : settings.model;
+  // opencode routes through a provider, so it needs an explicit `provider/model`. The Claude
+  // default does not count: a `model` key must be present in the file and in `provider/model` form.
+  if (harness === "opencode") {
+    if (!("model" in record)) {
+      throw invalid(
+        "`harness: opencode` requires an explicit `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`)",
+      );
+    }
+    if (!isProviderModel(model)) {
+      throw invalid(
+        "`model` must be in `provider/model` form when `harness` is opencode (for example `anthropic/claude-opus-4-8`)",
+      );
+    }
+  }
+
   return {
     setup: "setup" in record ? nonEmptyString(record.setup, "setup") : settings.setup,
-    model: "model" in record ? nonEmptyString(record.model, "model") : settings.model,
+    harness,
+    model,
     plugins,
     brain: "brain" in record ? (record.brain as boolean) : settings.brain,
   };

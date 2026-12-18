@@ -103,6 +103,7 @@ jobs:
       setup: ${{ steps.config.outputs.setup }}
       plugins: ${{ steps.config.outputs.plugins }}
       brain: ${{ steps.config.outputs.brain }}
+      harness: ${{ steps.config.outputs.harness }}
       digest: ${{ steps.pack.outputs.digest }}
       failure_reason: ${{ steps.reason.outputs.failure_reason }}
     steps:

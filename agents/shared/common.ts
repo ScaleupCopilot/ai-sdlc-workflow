@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { execFileSync, execSync } from "node:child_process";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import * as sandcastle from "@ai-hero/sandcastle";
-import { loadAgentsConfig } from "./agents-config";
+import { type AgentsSettings, loadAgentsConfig } from "./agents-config";
 
 export const outputDir = (): string => process.env.OUTPUT_DIR ?? "/tmp";
 
@@ -84,13 +84,27 @@ export const writeText = (filename: string, value: string): void => {
   fs.writeFileSync(path.join(outputDir(), filename), value);
 };
 
-/** Claude Code on the model the consumer's `.agents/config.yaml` sets, else DEFAULT_MODEL. */
-export const claudeAgent = () =>
-  sandcastle.claudeCode(loadAgentsConfig().model, {
+/**
+ * The agent provider for this run, on the harness and model the consumer's `.agents/config.yaml`
+ * sets (or `config`, when given). `claude` (the default) is Claude Code on
+ * `CLAUDE_CODE_OAUTH_TOKEN`; `opencode` is the opencode CLI on `OPENCODE_API_KEY`.
+ */
+export const agent = (
+  config: Pick<AgentsSettings, "harness" | "model"> = loadAgentsConfig(),
+) => {
+  if (config.harness === "opencode") {
+    return sandcastle.opencode(config.model, {
+      env: {
+        OPENCODE_API_KEY: required("OPENCODE_API_KEY"),
+      },
+    });
+  }
+  return sandcastle.claudeCode(config.model, {
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
     },
   });
+};
 
 export const standardSchema = <T>(
   validate: (value: unknown) => T,

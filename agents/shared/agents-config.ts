@@ -10,6 +10,20 @@ import * as path from "node:path";
 
 export const DEFAULT_MODEL = "claude-opus-4-8";
 
+/** The agent harnesses a repo can choose in `harness:`. Default `claude`. */
+export const HARNESS_NAMES = ["claude", "opencode"] as const;
+export type Harness = (typeof HARNESS_NAMES)[number];
+
+export const isHarness = (value: unknown): value is Harness =>
+  typeof value === "string" && (HARNESS_NAMES as readonly string[]).includes(value);
+
+/**
+ * Whether a model name is in opencode's `provider/model` form: a non-empty provider segment,
+ * a `/`, and a non-empty model segment. The Claude harness takes a bare model name, but
+ * opencode routes through a provider, so it needs both parts.
+ */
+export const isProviderModel = (value: string): boolean => /^[^/]+\/.+$/.test(value);
+
 /** The default plugin set, installed by every agent except feature-map (which installs its own skill). */
 export const DEFAULT_PLUGINS: readonly string[] = [
   "@MoxyWolfLLC/moxywolf-plugins/ponytail",
@@ -31,6 +45,8 @@ export const CODING_STANDARDS_COPY = "agents-coding-standards.md";
 export interface AgentsSettings {
   /** Command that installs the project's dependencies; null runs no project install. */
   readonly setup: string | null;
+  /** The agent harness. `opencode` requires `model` in `provider/model` form. */
+  readonly harness: Harness;
   readonly model: string;
   readonly plugins: readonly string[];
   readonly brain: boolean;
@@ -49,6 +65,7 @@ export interface ResolvedAgentsConfig extends AgentsSettings {
 
 export const defaultSettings = (): AgentsSettings => ({
   setup: null,
+  harness: "claude",
   model: DEFAULT_MODEL,
   plugins: [...DEFAULT_PLUGINS],
   brain: true,
@@ -73,7 +90,13 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   }
   const record = value as Record<string, unknown>;
   if (record.setup !== null && !isNonEmptyString(record.setup)) throw bad("setup");
+  if (!isHarness(record.harness)) throw bad("harness");
   if (!isNonEmptyString(record.model)) throw bad("model");
+  if (record.harness === "opencode" && !isProviderModel(record.model)) {
+    throw new Error(
+      `${AGENTS_CONFIG_FILE}: \`model\` must be in \`provider/model\` form when \`harness\` is opencode (for example \`anthropic/claude-opus-4-8\`)`,
+    );
+  }
   if (!Array.isArray(record.plugins) || !record.plugins.every(isNonEmptyString)) {
     throw bad("plugins");
   }
@@ -84,6 +107,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   }
   return {
     setup: record.setup,
+    harness: record.harness,
     model: record.model,
     plugins: [...record.plugins],
     brain: record.brain,

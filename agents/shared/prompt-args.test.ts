@@ -8,6 +8,7 @@ import { PROMPT_IDS, centralPromptPath, isPromptId, placeholdersIn } from "./pro
 
 const config = (overrides: Partial<ResolvedAgentsConfig> = {}): ResolvedAgentsConfig => ({
   setup: null,
+  harness: "claude",
   model: "m",
   plugins: [],
   brain: true,

@@ -6,10 +6,10 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  agent,
   asArray,
   asRecord,
   asString,
-  claudeAgent,
   fail,
   required,
   standardSchema,
@@ -140,7 +140,7 @@ try {
 
   const run = await runWithExtraction({
     name: `verify-pr-${PR_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("verify", { required: ["DIFF_TO_MAIN", "CRITERIA", "LINKED_ISSUE"] }),

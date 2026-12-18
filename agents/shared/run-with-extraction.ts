@@ -29,6 +29,17 @@ export async function runWithExtraction<T>(
     maxRetries = 2,
     ...produceOptions
   } = options;
+
+  // Extraction resumes the produce session. Sandcastle's resume needs
+  // `sessionStorage`, and a sandboxed session reaches the host only when
+  // `captureSessions` is also true. Fail here rather than after a full produce run.
+  const { agent } = options;
+  if (!agent.sessionStorage || !agent.captureSessions) {
+    throw new Error(
+      `The "${agent.name}" harness cannot run this agent: agents that need structured output resume the produce session, which "${agent.name}" does not support. Use harness: claude.`,
+    );
+  }
+
   const produce = await run(produceOptions);
   const sessionId = produce.iterations.at(-1)?.sessionId;
 
