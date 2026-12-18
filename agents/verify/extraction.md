@@ -3,6 +3,7 @@ Emit a single `<output>` block as the last thing in your response.
 Do not change files.
 Do not run commands.
 Do not include text outside the `<output>` block.
+Inside a string value, never write the literal characters `</output>`: they close the block early and truncate your output. If you must refer to the closing tag, split it (`</ output>`) or describe it in words.
 
 ```json
 <output>

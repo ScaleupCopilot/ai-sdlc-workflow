@@ -114,6 +114,18 @@ describe("runWithExtraction — single-run path (non-resumable harness)", () => 
     assert.equal(calls[0].completionSignal, "</answer>");
   });
 
+  it("throws instead of silently dropping promptArgs on the inline-prompt branch", async () => {
+    const { run, calls } = recordingRun([
+      { stdout: `<answer>{"ok": true}</answer>` },
+    ]);
+    await assert.rejects(
+      extract(fakeProvider({}), { run }, { promptArgs: { KEY: "value" } }),
+      /inline prompt with promptArgs/,
+    );
+    // It fails before reaching the agent rather than running with unsubstituted {{KEY}}.
+    assert.equal(calls.length, 0);
+  });
+
   it("repairs a messy payload (fence, trailing comma, literal newline) before the schema sees it", async () => {
     const { run } = recordingRun([
       {

@@ -69,4 +69,28 @@ describe("parseTaggedJson", () => {
       { b: 2 },
     ]);
   });
+
+  it("escapes raw control characters other than newline/CR/tab inside a string", () => {
+    // A vertical tab (U+000B) and a form feed (U+000C) have no short JSON escape;
+    // JSON.parse rejects them raw, so the repair must \\u-escape them.
+    const transcript = `<output>{"body": "a\u000bb\u000cc"}</output>`;
+    assert.deepEqual(parseTaggedJson(transcript, "output"), {
+      body: "a\u000bb\u000cc",
+    });
+  });
+
+  it("truncates (and therefore rejects) when a string value contains the closing tag", () => {
+    // The literal </output> closes the block early — this is why each
+    // extraction.md forbids emitting the bare closing tag inside a string.
+    const transcript = `<output>{"body": "mentions the </output> tag"}</output>`;
+    assert.throws(() => parseTaggedJson(transcript, "output"));
+  });
+
+  it("rejects prose that carries JSON punctuation around the block (out of scope)", () => {
+    // Bracket/brace-bearing prose lands the span on the wrong character; the
+    // parser only absorbs punctuation-free preamble, so this fails cleanly into
+    // the caller's failure path.
+    const transcript = `<output>Here is the result [see notes]:\n{"ok": 1}</output>`;
+    assert.throws(() => parseTaggedJson(transcript, "output"));
+  });
 });

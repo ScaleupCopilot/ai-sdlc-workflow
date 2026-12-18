@@ -119,7 +119,16 @@ async function runSingle<T>(
       fs.rmSync(tmpFile, { force: true });
     }
   } else {
-    const { promptArgs: _promptArgs, ...rest } = produceOptions;
+    // Inline prompts cannot carry promptArgs: sandcastle only substitutes
+    // {{KEY}} placeholders for a promptFile, and this branch has none to pass
+    // them through. Fail loudly rather than silently dropping them, matching
+    // sandcastle's own rejection of the inline + promptArgs combination.
+    const { promptArgs, ...rest } = produceOptions;
+    if (promptArgs) {
+      throw new Error(
+        "runWithExtraction cannot combine an inline prompt with promptArgs on the single-run path; pass a promptFile so {{KEY}} substitution runs.",
+      );
+    }
     result = await runFn({
       ...rest,
       prompt: `${produceOptions.prompt ?? ""}\n\n${extractionPrompt}`,

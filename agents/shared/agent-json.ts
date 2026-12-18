@@ -29,12 +29,30 @@ const firstJsonChar = (text: string): number => {
 const lastJsonChar = (text: string): number =>
   Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
 
+/** JSON escapes for every control character JSON.parse rejects raw (U+0000–U+001F). */
+const escapeControlChar = (ch: string): string => {
+  switch (ch) {
+    case "\n":
+      return "\\n";
+    case "\r":
+      return "\\r";
+    case "\t":
+      return "\\t";
+    case "\b":
+      return "\\b";
+    case "\f":
+      return "\\f";
+    default:
+      return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  }
+};
+
 /**
  * A single string-aware pass that drops trailing commas (a comma whose next
- * non-whitespace character is `}` or `]`) and escapes raw newlines, carriage
- * returns and tabs that appear inside string literals. Working inside a scan
- * means neither repair can corrupt a comma or control character that is part of
- * a string value.
+ * non-whitespace character is `}` or `]`) and escapes every raw control
+ * character (U+0000–U+001F, which JSON.parse rejects unescaped) that appears
+ * inside string literals. Working inside a scan means neither repair can corrupt
+ * a comma or control character that is part of a string value.
  */
 const repairJson = (text: string): string => {
   let out = "";
@@ -52,12 +70,8 @@ const repairJson = (text: string): string => {
       } else if (ch === '"') {
         out += ch;
         inString = false;
-      } else if (ch === "\n") {
-        out += "\\n";
-      } else if (ch === "\r") {
-        out += "\\r";
-      } else if (ch === "\t") {
-        out += "\\t";
+      } else if (ch < " ") {
+        out += escapeControlChar(ch);
       } else {
         out += ch;
       }
@@ -94,6 +108,11 @@ export const parseTaggedJson = (transcript: string, tag: string): unknown => {
     throw new Error(`No <${tag}> block found in the transcript.`);
   }
 
+  // Cut at the FIRST closing tag after the last opening tag. A string value
+  // that itself contains the literal `</tag>` therefore truncates the block —
+  // and on the single-run path the completionSignal already stopped the agent
+  // at that same substring, so the bytes are gone before we see them. Hence
+  // each extraction.md forbids emitting the bare closing tag inside a string.
   let body = transcript.slice(openIdx + open.length);
   const closeIdx = body.indexOf(close);
   if (closeIdx !== -1) {
@@ -101,6 +120,12 @@ export const parseTaggedJson = (transcript: string, tag: string): unknown => {
   }
   body = stripFence(body.trim());
 
+  // Trimming prose is best-effort: we take the span from the first `{`/`[` to
+  // the last `}`/`]`. Prose that itself contains JSON punctuation (e.g. "see
+  // [notes] below:") lands the span on the wrong character and parsing fails
+  // into the caller's failure path. That is out of scope — extraction.md tells
+  // the agent to emit nothing outside the block, so prose here is already a
+  // contract violation; we repair the common punctuation-free preamble only.
   const start = firstJsonChar(body);
   const end = lastJsonChar(body);
   if (start === -1 || end === -1 || end < start) {
