@@ -92,6 +92,7 @@ describe("resolveAgentsConfig", () => {
       model: DEFAULT_MODEL,
       plugins: [...DEFAULT_PLUGINS],
       brain: true,
+      provider: null,
       baseBranch: "main",
       codingStandardsFile: null,
     });

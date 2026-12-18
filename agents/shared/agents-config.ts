@@ -41,6 +41,25 @@ export const AGENTS_CONFIG_FILE = "agents-config.json";
 /** The resolver's copy of the default branch's `.agents/CODING_STANDARDS.md`. */
 export const CODING_STANDARDS_COPY = "agents-coding-standards.md";
 
+/**
+ * A custom OpenAI-compatible provider for opencode (`provider:` in `.agents/config.yaml`). Its id
+ * is the provider segment of `model`, and its key is always the OPENCODE_API_KEY secret.
+ */
+export interface OpenCodeProvider {
+  readonly name: string;
+  /** The provider's OpenAI-compatible endpoint, always https. */
+  readonly baseUrl: string;
+}
+
+/** Whether a custom provider's base URL is an absolute https URL. */
+export const isHttpsUrl = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 /** The settings `.agents/config.yaml` can set, with defaults applied. */
 export interface AgentsSettings {
   /** Command that installs the project's dependencies; null runs no project install. */
@@ -50,6 +69,8 @@ export interface AgentsSettings {
   readonly model: string;
   readonly plugins: readonly string[];
   readonly brain: boolean;
+  /** A custom provider for opencode; null uses a provider opencode knows by name. */
+  readonly provider: OpenCodeProvider | null;
 }
 
 /** Everything the resolver writes: the settings plus facts about the repo. */
@@ -69,6 +90,7 @@ export const defaultSettings = (): AgentsSettings => ({
   model: DEFAULT_MODEL,
   plugins: [...DEFAULT_PLUGINS],
   brain: true,
+  provider: null,
 });
 
 /**
@@ -101,6 +123,12 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     throw bad("plugins");
   }
   if (typeof record.brain !== "boolean") throw bad("brain");
+  const provider = record.provider as Record<string, unknown> | null | undefined;
+  if (provider !== null &&
+      (typeof provider !== "object" || Array.isArray(provider) || !isNonEmptyString(provider.name) ||
+        typeof provider.baseUrl !== "string" || !isHttpsUrl(provider.baseUrl))) {
+    throw bad("provider");
+  }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
@@ -111,6 +139,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     model: record.model,
     plugins: [...record.plugins],
     brain: record.brain,
+    provider: provider === null ? null : { name: provider.name as string, baseUrl: provider.baseUrl as string },
     baseBranch: record.baseBranch,
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),
