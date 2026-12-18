@@ -452,10 +452,10 @@ can also hold prompt overrides (see "Prompt overrides" below).
 > credential (`OPENCODE_API_KEY`) — that wiring lands in a later change. Leave `harness` unset (or
 > `claude`) until then.
 >
-> Even once that wiring lands, opencode can run only implement, bug-fix and feature-map. The other
-> agents (plan, triage, review, verify, implement-pr, update-branch) get structured output by
-> resuming their own session, and opencode cannot resume a session. Those agents stop before they
-> start, with an error that names the harness.
+> Once that wiring lands, every agent can run under opencode. The structured-output agents (plan,
+> triage, review, verify, implement-pr, update-branch) get their output from a single run — the
+> task prompt followed by the extraction instructions — whose tagged block is parsed and validated,
+> because opencode cannot resume a session the way the Claude two-run path does.
 
 An unknown key or a wrong type fails the run, and the status comment names the field (for
 example ``unknown key `modle` `` or `` `plugins[1]` must be a non-empty string ``).
