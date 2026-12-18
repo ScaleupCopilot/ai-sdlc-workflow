@@ -78,10 +78,16 @@ try {
   });
   writeJson("replies.json", validReplies);
   writeText("summary.md", result.output.summary);
-  writeText("verdict.txt", result.commits.length > 0 ? "improved" : "clean");
+
+  // Review only comments; implement-pr makes the fixes. Publish never pushes, so any commit the
+  // agent made anyway is dropped with the runner.
+  if (result.commits.length > 0) {
+    console.log(
+      `::warning::The review agent made ${result.commits.length} commit(s) despite its instructions; they are discarded.`,
+    );
+  }
 
   console.log("Review complete.");
-  console.log(`Commits: ${result.commits.length}.`);
   console.log(`Inline comments: ${validInlineComments.length}.`);
   console.log(`Replies: ${validReplies.length}.`);
 } catch (error) {

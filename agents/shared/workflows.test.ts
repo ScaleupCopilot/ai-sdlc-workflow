@@ -172,6 +172,13 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
           if (!EXACT_NPM_PACKAGE.test(pkg)) problems.push(`${name}: "${step.name}" installs ${pkg} without an exact version`);
         }
       }
+      // claude-plugins prompts on stdin; inside a `while read` loop it would swallow the
+      // remaining plugin names, so only the first one would get installed.
+      for (const line of (step.run ?? "").split("\n")) {
+        if (/\bclaude-plugins install\b/.test(line) && !/<\s*\/dev\/null/.test(line)) {
+          problems.push(`${name}: "${step.name}" runs claude-plugins install without < /dev/null`);
+        }
+      }
       if (step.uses?.startsWith("actions/checkout@")) {
         const repository = step.with?.repository;
         if (typeof repository === "string" && !FIRST_PARTY_REPOSITORIES.has(repository) &&
@@ -500,7 +507,9 @@ jobs:
         uses: actions/checkout@v7
         with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0
+        run: |
+          npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0
+          claude-plugins install some/plugin < /dev/null
       - name: Check out brain tools
         uses: actions/checkout@v7
         with: { repository: mindmuxai/brain.md, ref: 9577f728eee4990f0248ae0d675e11ede92d8149, path: .brain-src, persist-credentials: false }
@@ -596,7 +605,9 @@ describe("checkCalledWorkflow", () => {
     fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
   it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
   it("flags Claude Code installed after setup", () =>
-    fires(broken("run: npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0", "run: echo").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
+    fires(broken("npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0\n", "echo\n").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
+  it("flags claude-plugins install reading the loop's stdin", () =>
+    fires(broken("claude-plugins install some/plugin < /dev/null", "claude-plugins install some/plugin"), /claude-plugins install without < \/dev\/null/));
   it("flags a global npm install without an exact version", () =>
     fires(broken("claude-plugins@0.2.0", "claude-plugins"), /installs claude-plugins without an exact version/));
   it("flags a global npm install of a version range", () =>

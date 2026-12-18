@@ -18,6 +18,19 @@ export interface ThreadReply {
   readonly resolved: boolean;
 }
 
+/** What implement-pr did about a thread. Only `fixed` names a commit. */
+export type ReplyOutcome = "fixed" | "declined" | "open";
+
+/**
+ * An implement-pr reply. `resolved` follows from `outcome` (open stays unresolved); the publish
+ * job resolves a `fixed` thread only when its `commit` is one the run actually pushed.
+ */
+export interface ImplementThreadReply extends ThreadReply {
+  readonly outcome: ReplyOutcome;
+  /** The commit (short or full SHA) that made the fix; set only when outcome is `fixed`. */
+  readonly commit?: string;
+}
+
 export interface ReviewOutput {
   readonly summary: string;
   readonly inlineComments: InlineComment[];
@@ -25,7 +38,7 @@ export interface ReviewOutput {
 }
 
 export interface ImplementPrOutput {
-  readonly threadReplies: ThreadReply[];
+  readonly threadReplies: ImplementThreadReply[];
   readonly newInlineComments: InlineComment[];
   readonly topLevelComments: { readonly body: string }[];
 }
@@ -62,6 +75,22 @@ const parseReply = (value: unknown): ThreadReply => {
   };
 };
 
+const OUTCOMES: readonly ReplyOutcome[] = ["fixed", "declined", "open"];
+const SHA = /^[0-9a-f]{7,40}$/i;
+
+const parseImplementReply = (value: unknown): ImplementThreadReply => {
+  const reply = parseReply(value);
+  const record = value as Record<string, unknown>;
+  const outcome = record.outcome as ReplyOutcome;
+  if (!OUTCOMES.includes(outcome)) {
+    throw new Error(`reply outcome must be one of ${OUTCOMES.join(", ")}`);
+  }
+  if (outcome !== "fixed") return { ...reply, resolved: outcome === "declined", outcome };
+  const commit = asString(record.commit, "reply commit (required when outcome is fixed)").trim();
+  if (!SHA.test(commit)) throw new Error("reply commit must be a commit SHA (7 to 40 hex characters)");
+  return { ...reply, resolved: true, outcome, commit };
+};
+
 export const reviewOutputSchema = standardSchema<ReviewOutput>((value) => {
   const record = asRecord(value, "review output");
   return {
@@ -78,7 +107,7 @@ export const implementPrOutputSchema = standardSchema<ImplementPrOutput>(
     const record = asRecord(value, "implement PR output");
     return {
       threadReplies: asArray(record.threadReplies ?? [], "threadReplies").map(
-        parseReply,
+        parseImplementReply,
       ),
       newInlineComments: asArray(
         record.newInlineComments ?? [],
@@ -115,10 +144,10 @@ export const filterInlineComments = (
     return true;
   });
 
-export const filterReplies = (
-  replies: readonly ThreadReply[],
+export const filterReplies = <T extends ThreadReply>(
+  replies: readonly T[],
   validReplyIds: Set<string>,
-): ThreadReply[] =>
+): T[] =>
   replies.filter((reply) => {
     if (!validReplyIds.has(reply.commentId)) {
       console.warn(

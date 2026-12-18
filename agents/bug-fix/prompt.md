@@ -1,6 +1,6 @@
 # TASK
 
-/ce-debug Explore the repo to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
+Load the `compound-engineering:ce-debug` skill with the Skill tool and use it to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 

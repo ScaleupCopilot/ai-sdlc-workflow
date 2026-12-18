@@ -9,8 +9,8 @@ permissions: {}
 jobs:
   verify:
     # Runs when agent:verify is added, when a PR is opened ready for review, or when a draft is
-    # marked ready. Agent PRs open as drafts, so they are verified when agent-review marks them
-    # ready, after its fixes have pushed. Only someone with write access can add a label, but
+    # marked ready. Agent PRs open as drafts: agent-implement-pr adds agent:verify after fixing
+    # the review's comments, or agent-review marks the PR ready when it found nothing to fix. Only someone with write access can add a label, but
     # anyone can open a PR, and pull_request_target runs with secrets, so the open/ready
     # triggers are limited to branches in this repo, never forks. verify.yaml enforces this too.
     if: >-
