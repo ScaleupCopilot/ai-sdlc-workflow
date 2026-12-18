@@ -81,6 +81,16 @@ const nodeId: Check = (value, label) => {
 };
 
 const reply = object({ commentId: nodeId, body: text, resolved: optional(bool), threadId: optional(nodeId) });
+const sha: Check = (value, label) =>
+  typeof value === "string" && /^[0-9a-f]{7,40}$/i.test(value) ? [] : [`${label} must be a commit SHA`];
+const implementReply = object({
+  commentId: nodeId,
+  body: text,
+  resolved: optional(bool),
+  threadId: optional(nodeId),
+  outcome: oneOf("fixed", "declined", "open"),
+  commit: optional(sha),
+});
 const inlineComment = object({ path: text, line: positiveInt, body: text, side: optional(oneOf("RIGHT")) });
 
 type FileSpec = { kind: "json"; check: Check } | { kind: "text" } | { kind: "flag"; values: string[] };
@@ -108,11 +118,10 @@ export const AGENT_OUTPUTS: Record<string, Record<string, FileSpec>> = {
     ),
     "replies.json": json(array(reply)),
     "summary.md": markdown,
-    "verdict.txt": flag("improved", "clean"),
   },
   "implement-pr": {
     "has_commits.txt": trueFalse,
-    "implement_thread_replies.json": json(array(reply)),
+    "implement_thread_replies.json": json(array(implementReply)),
     "implement_new_inline_comments.json": json(array(inlineComment)),
     "implement_top_level_comments.json": json(array(object({ body: text }))),
   },

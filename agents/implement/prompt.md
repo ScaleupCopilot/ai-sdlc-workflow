@@ -1,6 +1,6 @@
 # TASK
 
-/ce-work Implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issues content.
+Load the `compound-engineering:ce-work` skill with the Skill tool and use it to implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issue's content.
 
 When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 

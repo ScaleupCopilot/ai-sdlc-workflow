@@ -170,13 +170,33 @@ jobs:
           gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
           /opt/agent-tools/agent-status.sh refused "$EXISTING_PR_URL already targets this issue. Close it first, then re-add \`agent:implement\`."
 
+      # Unticked User: questions on the issue are ones only a person can answer.
+      - name: Preflight open questions
+        if: steps.shape.outputs.proceed == 'true' && steps.preflight.outputs.refused != 'true'
+        id: questions
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TRIGGER_LABEL: agent:implement
+        run: agent-tsx agents/shared/open-questions-gate.ts
+
+      - name: Refuse open questions
+        if: steps.questions.outputs.blocked == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MESSAGE: ${{ steps.questions.outputs.message }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --remove-label "agent:implement" || true
+          gh issue edit "$ISSUE_NUMBER" --add-label "agent:blocked" || true
+          /opt/agent-tools/agent-status.sh refused "$MESSAGE"
+
       - name: Decide whether to proceed
         id: go
         env:
           SHAPE_PROCEED: ${{ steps.shape.outputs.proceed }}
           REFUSED: ${{ steps.preflight.outputs.refused }}
+          QUESTIONS_BLOCKED: ${{ steps.questions.outputs.blocked }}
         run: |
-          if [ "$SHAPE_PROCEED" = "true" ] && [ "$REFUSED" != "true" ]; then
+          if [ "$SHAPE_PROCEED" = "true" ] && [ "$REFUSED" != "true" ] && [ "$QUESTIONS_BLOCKED" != "true" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -334,7 +354,7 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
           while IFS= read -r plugin; do
-            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
           done <<< "$PLUGINS"
 
       - name: Check out brain tools

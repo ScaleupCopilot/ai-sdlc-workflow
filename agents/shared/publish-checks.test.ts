@@ -27,7 +27,6 @@ describe("checkOutputs", () => {
     const dir = outputs({
       "review_payload.json": JSON.stringify(review),
       "replies.json": JSON.stringify([{ commentId: "C_1", body: "Done", resolved: true }]),
-      "verdict.txt": "improved",
     });
     assert.deepEqual(checkOutputs("review", dir), []);
   });
@@ -62,6 +61,15 @@ describe("checkOutputs", () => {
   it("rejects JSON that does not parse", () => {
     const dir = outputs({ "replies.json": "{ nope" });
     assert.match(checkOutputs("review", dir).join("\n"), /replies\.json is not valid JSON/);
+  });
+
+  it("checks implement-pr thread replies carry an outcome and a commit SHA", () => {
+    const ok = { commentId: "C_1", body: "Fixed.", outcome: "fixed", commit: "a1b2c3d", threadId: "T_1" };
+    assert.deepEqual(checkOutputs("implement-pr", outputs({ "implement_thread_replies.json": JSON.stringify([ok]) })), []);
+    const bad = [{ ...ok, outcome: "done" }, { ...ok, commit: "$(whoami)" }];
+    const problems = checkOutputs("implement-pr", outputs({ "implement_thread_replies.json": JSON.stringify(bad) })).join("\n");
+    assert.match(problems, /outcome must be fixed or declined or open/);
+    assert.match(problems, /commit must be a commit SHA/);
   });
 
   it("rejects a flag file with an unexpected value", () => {

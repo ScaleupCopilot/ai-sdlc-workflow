@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 import {
   answeredQuestionKeys,
   parseOpenQuestions,
+  questionText,
   tickOpenQuestions,
+  unansweredUserQuestions,
 } from "./open-questions";
 
 const BUILD_TICKET = `# Export drops archived rows
@@ -165,5 +167,30 @@ describe("answeredQuestionKeys", () => {
       "A question nobody asked",
     ]);
     assert.deepEqual(keys, []);
+  });
+});
+
+describe("unansweredUserQuestions", () => {
+  it("returns only unticked User: questions, not Agent: or untagged ones", () => {
+    assert.deepEqual(
+      unansweredUserQuestions(BUILD_TICKET).map(questionText),
+      ["Is excluding archived rows ever intended?"],
+    );
+  });
+
+  it("is empty once every User: question is ticked", () => {
+    const body = BUILD_TICKET.replace("- [ ] **User:**", "- [x] **User:**");
+    assert.deepEqual(unansweredUserQuestions(body), []);
+  });
+
+  it("finds a User: question placed outside the Open questions section", () => {
+    const body = "## Notes\n\n- [ ] User: Which plan tier gets this?\n";
+    assert.deepEqual(unansweredUserQuestions(body).map(questionText), [
+      "Which plan tier gets this?",
+    ]);
+  });
+
+  it("is empty for an issue with no questions", () => {
+    assert.deepEqual(unansweredUserQuestions("Just a description.\n"), []);
   });
 });

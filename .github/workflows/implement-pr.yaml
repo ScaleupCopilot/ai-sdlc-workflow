@@ -254,7 +254,7 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
           while IFS= read -r plugin; do
-            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
           done <<< "$PLUGINS"
 
       - name: Check out brain tools
@@ -458,14 +458,19 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: /opt/agent-tools/agent-status.sh running "Pushed fixes to \`$BRANCH\`."
 
+      # A "fixed" reply resolves its thread only when the commit it names is one this run pushed;
+      # that commit is linked in the reply. Any other "fixed" reply stays open with a note.
       - name: Post thread replies
         if: needs.agent.result == 'success' && success()
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RESOLVE_THREADS: "true"
+          PUSHED_FROM: ${{ github.event.pull_request.head.sha }}
+          PUSHED_TO: ${{ steps.push.outputs.pushed == 'true' && steps.push.outputs.head_sha || '' }}
         run: |
           if [ -f "$OUTPUT_DIR/implement_thread_replies.json" ]; then
-            /opt/agent-tools/post-thread-replies.sh "$OUTPUT_DIR/implement_thread_replies.json"
+            agent-tsx agents/implement-pr/publish-replies.ts "$RUNNER_TEMP/thread_replies.json"
+            /opt/agent-tools/post-thread-replies.sh "$RUNNER_TEMP/thread_replies.json"
           fi
 
       # Pinned to the commit that is actually on the branch: the pushed head, or the PR head

@@ -1,6 +1,6 @@
 # TASK
 
-/ce-work Address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
+Load the `compound-engineering:ce-work` skill with the Skill tool and use it to address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
@@ -40,8 +40,9 @@ hidden markers in their bodies:
   of the linked issue that is not met, with **What's missing**, **Where**,
   **Change needed**, and **How to confirm**. Make that change so the criterion
   is met, and add or run the test it names. Then give the thread a
-  `threadReplies` entry saying what changed, with `"resolved": true` when your
-  commit fully meets the criterion, so the workflow resolves it. Ignore gap
+  `threadReplies` entry saying what changed: `"outcome": "fixed"` with the
+  commit's SHA when your commit fully meets the criterion (the workflow then
+  resolves it), or `"outcome": "open"` when it only partly does. Ignore gap
   comments marked `state:met` ("✅ Now met"), `state:orphaned` ("Criterion no
   longer in the issue"), or `state:superseded`; they are closed. Older PRs may
   have gap comments as top-level PR comments instead: act on an open one the
@@ -57,8 +58,10 @@ The verify agent re-checks each criterion on its next run: it marks the thread
 
 For each actionable comment or unresolved thread:
 
-- Change code when the reviewer is right, then reply saying what changed; the
-  thread is resolved.
+- Change code when the reviewer is right, commit it, then reply saying what
+  changed and name the commit that made the fix (`git log` gives its SHA). The
+  workflow resolves the thread only when that commit is one it pushed, and adds
+  a link to the commit to your reply, so each fix stays traceable on the PR.
 - When you decide not to change anything (the change is wrong, out of scope,
   an accepted risk, or already handled), reply saying why; the thread is
   resolved too, so it doesn't stay open with nothing left to do.
@@ -70,7 +73,8 @@ Every unresolved review thread you act on or decide about gets a reply.
 
 Run focused tests where relevant.
 
-If you change code, commit with a conventional commit message.
+If you change code, commit with a conventional commit message. Commit before
+you write the replies, so every fix has a commit to name.
 
 Do not push.
 Do not edit labels.

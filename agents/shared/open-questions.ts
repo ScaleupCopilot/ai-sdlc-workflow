@@ -7,9 +7,10 @@
 //   - [ ] **Agent:** Where to add the test — default: tests/test_export.py
 //   - [ ] Should the export button show a spinner while running?
 // A checkbox carrying a User:/Agent: tag counts as an open question wherever it sits, even
-// outside that section. The plan agent answers the ones the docs settle (all tags, per the
-// owner) in its comment,
-// and a publish step ticks the matching boxes here. The sibling of acceptance-criteria.ts:
+// outside that section. The plan agent answers the ones it can settle (any tag; User: ones
+// only when the docs or issue settle them) in its comment, and a publish step ticks the
+// matching boxes here. An unticked User: question still left after that blocks the implement
+// and bug-fix agents from starting (open-questions-gate.ts): only a person can answer it. The sibling of acceptance-criteria.ts:
 // acceptance criteria are checkboxes too, but they are not open questions.
 
 /** Who a tagged open question is addressed to; null when the item carries no tag. */
@@ -130,6 +131,13 @@ const locate = (body: string): Located[] => {
 /** Every open-question checkbox in the body, in order. Empty when there is no section. */
 export const parseOpenQuestions = (body: string): OpenQuestion[] =>
   locate(body).map(({ line: _line, ...question }) => question);
+
+/** The unticked questions tagged User: -- the ones only a person can answer. */
+export const unansweredUserQuestions = (body: string): OpenQuestion[] =>
+  parseOpenQuestions(body).filter((q) => q.tag === "user" && !q.checked);
+
+/** The question's text without its User:/Agent: tag. */
+export const questionText = (question: OpenQuestion): string => stripTag(question.text).trim();
 
 /**
  * Ticks the questions whose keys are given, changing only the space inside `[ ]` of those

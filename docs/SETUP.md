@@ -95,9 +95,13 @@ pushes. Workflow steps around the agent, which holds no token, do the writes:
   comments superseded and posts its own.
 
 Agent PRs open as drafts, so verification doesn't run on them straight away.
-In the issue flows (`agent:implement` → `agent:review`), review marks the PR
-ready once its fixes have pushed. That `ready_for_review` event starts
-verification, so it sees the final state. Review does not add `agent:verify`
+In the issue flows (`agent:implement` → `agent:review`), review only comments;
+it never changes the code. When it leaves inline comments, it adds
+`agent:implement` to the PR, and the implement-pr agent fixes them, resolves
+their threads and requests `agent:verify`. The PR stays a draft through this,
+so verification sees the fixed code. When review finds nothing to fix (or the
+PR is from a fork, which implement-pr refuses), it marks the PR ready, and that
+`ready_for_review` event starts verification. Review does not add `agent:verify`
 itself: a PR that is already ready for review when review runs isn't
 re-verified unless someone adds the label. The fix-PR-comments flow still
 requests `agent:verify` directly. Review no longer judges whether the issue is
@@ -179,7 +183,7 @@ GitHub fills that in from *public* org membership only, so an org member whose
 membership is private shows up as `CONTRIBUTOR` or `NONE` and would be
 skipped. The wrapper needs no `if:` of its own.
 
-**Fork PRs.** Review posts its review on a fork PR but never pushes to it.
+**Fork PRs.** Review posts its review on a fork PR but never requests fixes there.
 Implement-pr and update-branch refuse a fork PR with a status message. Verify
 and feature-map run on a fork PR only when someone adds their label; the
 `opened` and `ready_for_review` triggers skip forks. The called workflows

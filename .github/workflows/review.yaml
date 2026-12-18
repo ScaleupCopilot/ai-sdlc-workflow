@@ -1,16 +1,16 @@
 # Review agent, called from a consumer's wrapper on `pull_request_target: labeled` (agent:review).
-# Reviews the PR at its head, may commit fixes, and posts a COMMENT review plus thread replies.
-# Marking the PR ready afterwards starts the consumer's verify wrapper.
+# Reviews the PR at its head and posts a COMMENT review plus thread replies. It never changes the
+# code. When it leaves inline comments it adds agent:implement, so implement-pr makes the fixes
+# (and then requests verify); otherwise it marks the PR ready, which starts the verify wrapper.
 #
 # Three jobs on separate runners (see docs/SETUP.md, "How a run is split"):
 #   prepare  App token, central code only: labels, status, settings, PR context
 #   agent    no GitHub credentials: Claude Code, the consumer's setup command, the agent
-#   publish  App token, central code only: checks the agent's output, pushes, posts, reports
+#   publish  App token, central code only: checks the agent's output, posts, reports
 #
 # Every job runs the agent code from this repo at job.workflow_sha (the commit the caller's
 # pin resolved to), installed root-owned under /opt. Nothing runs from the consumer checkout
-# except the setup command and the agent, both in the agent job. A fork PR is reviewed, but
-# the agent's fixes are never pushed to it.
+# except the setup command and the agent, both in the agent job.
 name: Review agent
 
 on:
@@ -98,7 +98,8 @@ jobs:
           gh pr edit "$PR_NUMBER" --add-label "agent:in-progress"
           /opt/agent-tools/agent-status.sh running "Reviewing PR #${PR_NUMBER} at \`${BRANCH_HEAD_SHA:0:7}\`."
 
-      # The agent starts from the PR head. A fork PR is reviewed but never pushed to.
+      # The agent starts from the PR head. A fork PR is reviewed, but implement-pr refuses forks,
+      # so its fixes are never requested there.
       - name: Record the base commit
         id: base
         env:
@@ -226,7 +227,7 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
           while IFS= read -r plugin; do
-            if [ -n "$plugin" ]; then claude-plugins install "$plugin"; fi
+            if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
           done <<< "$PLUGINS"
 
       - name: Check out brain tools
@@ -387,76 +388,25 @@ jobs:
         if: needs.agent.result == 'success'
         run: agent-tsx agents/shared/publish-checks.ts outputs review
 
-      # Push only when the agent committed fixes, and never to a fork.
-      - name: Decide whether to push
-        id: decide
-        if: needs.agent.result == 'success'
-        env:
-          IS_FORK: ${{ needs.prepare.outputs.is_fork }}
-        run: |
-          verdict=$(cat "$OUTPUT_DIR/verdict.txt" 2>/dev/null || true)
-          push=false
-          if [ "$verdict" = "improved" ] && [ "$IS_FORK" != "true" ]; then push=true; fi
-          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
-          echo "push=$push" >> "$GITHUB_OUTPUT"
-
-      # Data only: push-bundle needs the PR head's history to check the agent's commits.
-      - name: Check out the PR head
-        if: steps.decide.outputs.push == 'true'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
-          persist-credentials: false
-
-      - name: Push branch
-        id: push
-        if: steps.decide.outputs.push == 'true'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_MODE: lease
-          RUN_NAME: review
-          FAILURE_FILE: ${{ runner.temp }}/publish_failure.txt
-        run: |
-          # The agent reported commits, so a missing bundle (handoff drops files over 5 MB) is an error.
-          if [ ! -s "$OUTPUT_DIR/agent.bundle" ]; then
-            echo "The agent reported commits, but its git bundle is missing or over 5 MB." > "$FAILURE_FILE"
-            exit 1
-          fi
-          /opt/agent-tools/push-bundle.sh "$OUTPUT_DIR/agent.bundle"
-
-      # The review is pinned to the commit that is actually on the branch: the pushed head, or
-      # the PR head when nothing was pushed.
+      # The review is pinned to the PR head it reviewed. Review never pushes: implement-pr makes
+      # the fixes its comments ask for.
+      # fixes=true when the review left inline comments on a PR implement-pr can push to.
       - name: Post PR review
+        id: review
         if: needs.agent.result == 'success' && success()
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          HEAD_SHA: ${{ steps.push.outputs.head_sha || github.event.pull_request.head.sha }}
-          PUSHED: ${{ steps.push.outputs.pushed }}
-          VERDICT: ${{ steps.decide.outputs.verdict }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           IS_FORK: ${{ needs.prepare.outputs.is_fork }}
         run: |
           payload="$RUNNER_TEMP/review_payload.json"
           jq --arg sha "$HEAD_SHA" '.commit_id = $sha' "$OUTPUT_DIR/review_payload.json" > "$payload"
           gh api --method POST "repos/{owner}/{repo}/pulls/${PR_NUMBER}/reviews" --input "$payload"
-          if [ "$PUSHED" = "true" ]; then
-            /opt/agent-tools/agent-status.sh running "Posted the review and pushed fixes to \`$BRANCH\`."
-          elif [ "$VERDICT" = "improved" ] && [ "$IS_FORK" = "true" ]; then
-            /opt/agent-tools/agent-status.sh running "Posted the review. This PR comes from a fork, so the agent's fixes were not pushed."
-          else
-            /opt/agent-tools/agent-status.sh running "Posted the review. No code changes."
-          fi
-
-      # Marking a draft ready fires ready_for_review with the App token (GITHUB_TOKEN events
-      # would not), which starts the verify wrapper on the post-review commit. Review does not
-      # add agent:verify itself; a PR that was already ready is verified only when a human adds it.
-      - name: Mark PR ready
-        if: needs.agent.result == 'success' && success()
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: gh pr ready "$PR_NUMBER" || true
+          count=$(jq '.comments | length' "$payload")
+          fixes=false
+          if [ "$count" -gt 0 ] && [ "$IS_FORK" != "true" ]; then fixes=true; fi
+          echo "fixes=$fixes" >> "$GITHUB_OUTPUT"
+          /opt/agent-tools/agent-status.sh running "Posted the review with ${count} inline comment(s)."
 
       - name: Post thread replies
         if: needs.agent.result == 'success' && success()
@@ -466,6 +416,27 @@ jobs:
           if [ -f "$OUTPUT_DIR/replies.json" ]; then
             /opt/agent-tools/post-thread-replies.sh "$OUTPUT_DIR/replies.json"
           fi
+
+      # The review asked for changes, so hand them to implement-pr. It shares this PR's concurrency
+      # group, so it starts once this run ends, fixes the comments, resolves their threads and
+      # requests agent:verify itself. The PR stays a draft, so verify doesn't run on unfixed code.
+      - name: Request the fixes
+        if: needs.agent.result == 'success' && success() && steps.review.outputs.fixes == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh pr edit "$PR_NUMBER" --add-label "agent:implement"
+          /opt/agent-tools/agent-status.sh running "Requested \`agent:implement\` on the PR to fix the review comments."
+
+      # Nothing to fix (or a fork PR, which implement-pr refuses): mark the draft ready. That fires
+      # ready_for_review with the App token (GITHUB_TOKEN events would not), which starts the
+      # verify wrapper. Review does not add agent:verify itself; a PR that was already ready is
+      # verified only when a human adds it.
+      - name: Mark PR ready
+        if: needs.agent.result == 'success' && success() && steps.review.outputs.fixes != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh pr ready "$PR_NUMBER" || true
 
       - name: Finish
         if: always()

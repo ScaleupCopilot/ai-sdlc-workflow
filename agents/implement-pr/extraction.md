@@ -8,7 +8,7 @@ Do not include text outside the `<output>` block.
 <output>
 {
   "threadReplies": [
-    { "commentId": "GraphQL node id from PR_COMMENTS_JSON", "body": "Markdown reply", "resolved": true }
+    { "commentId": "GraphQL node id from PR_COMMENTS_JSON", "body": "Markdown reply", "outcome": "fixed", "commit": "a1b2c3d" }
   ],
   "newInlineComments": [
     { "path": "relative/file.ts", "line": 123, "body": "Markdown comment" }
@@ -24,6 +24,6 @@ Use empty arrays when there are no replies or comments.
 
 Every unresolved thread you acted on or decided about must have a `threadReplies` entry, so none is left open without an answer:
 
-- Fixed: say what changed, `"resolved": true`.
-- Decided not to change (declined, out of scope, accepted risk, already handled, no change needed): say why, `"resolved": true`.
-- Asked the reviewer a question, or only partially addressed it: say what is left, `"resolved": false`.
+- Fixed: say what changed, `"outcome": "fixed"`, and `"commit"`: the SHA (7+ hex characters) of the commit you made for it. The workflow resolves the thread only if that commit is one it pushed, and appends a link to it.
+- Decided not to change (declined, out of scope, accepted risk, already handled, no change needed): say why, `"outcome": "declined"`. The thread is resolved. No commit.
+- Asked the reviewer a question, or only partially addressed it: say what is left, `"outcome": "open"`. The thread stays open. No commit.
