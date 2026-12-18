@@ -48,6 +48,12 @@ describe("listSkills", () => {
   it("returns an empty list for a missing source dir", () => {
     assert.deepEqual(listSkills(path.join(os.tmpdir(), "does-not-exist-" + Date.now())), []);
   });
+
+  it("returns an empty list for a source dir with no SKILL.md subdirectory", () => {
+    const src = tempDir("skills-empty-src-");
+    write(src, "not-a-skill/notes.md", "no SKILL.md here\n");
+    assert.deepEqual(listSkills(src), []);
+  });
 });
 
 describe("planSkills", () => {
@@ -93,5 +99,36 @@ describe("planSkills", () => {
     const repo = tempDir("skills-repo-");
     planSkills(repo, src);
     assert.equal(fs.existsSync(path.join(repo, ".claude")), false);
+  });
+
+  it("returns an empty plan for a source dir with no skills", () => {
+    const src = tempDir("skills-empty-src-");
+    write(src, "not-a-skill/notes.md", "no SKILL.md here\n");
+    assert.deepEqual(planSkills(tempDir("skills-repo-"), src), []);
+  });
+
+  it("reports unchanged when the destination has CRLF line endings (autocrlf checkout)", () => {
+    const src = fixtureSource();
+    const repo = tempDir("skills-repo-");
+    // A Windows / core.autocrlf checkout of an already-installed skill has CRLF on disk.
+    write(repo, ".claude/skills/build-ticket/SKILL.md", "# build-ticket\r\n");
+    const plan = byPath(planSkills(repo, src));
+    assert.equal(plan[".claude/skills/build-ticket/SKILL.md"].kind, "unchanged");
+  });
+});
+
+describe("the vendored skills are text-only", () => {
+  // planSkills reads/writes skill files as UTF-8 text; a binary asset would be corrupted on copy.
+  it("every file of every vendored skill is valid UTF-8 (round-trips losslessly)", () => {
+    const src = skillsSourceDir();
+    for (const skill of listSkills(src)) {
+      const skillDir = path.join(src, skill);
+      for (const entry of fs.readdirSync(skillDir, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const file = path.join(entry.parentPath, entry.name);
+        const bytes = fs.readFileSync(file);
+        assert.ok(Buffer.from(bytes.toString("utf8"), "utf8").equals(bytes), `${path.relative(src, file)} is not UTF-8`);
+      }
+    }
   });
 });

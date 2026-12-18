@@ -28,7 +28,8 @@ Options:
   --repo owner/name  set up this GitHub repo (needed when remotes point at several repos)
   --no-input         don't ask for missing secrets; only report them
   --skills-only      only copy the vendored skills into .claude/skills/ and stop: no shims, no
-                     .agents/, no labels, no GitHub. Re-running refreshes the skills.
+                     .agents/, no labels, no GitHub. Re-running refreshes the skills. Ignores the
+                     workflow-setup flags (--pin, --ref, --agents, --repo, --no-input).
   --help             show this help
 `;
 
@@ -164,6 +165,15 @@ export const main = async ({
       if (!options.dryRun) applyFiles(repoDir, skillActions);
       out(`Installing the vendored skills into ${repoDir}/.claude/skills/.`);
       if (options.dryRun) out("Dry run: nothing is written.");
+      // The workflow-setup flags do nothing in this mode; say so rather than silently ignoring them.
+      const ignored = [
+        options.pin !== "major" && "--pin",
+        options.ref !== undefined && "--ref",
+        options.agents !== undefined && "--agents",
+        options.repo !== undefined && "--repo",
+        options.noInput && "--no-input",
+      ].filter((flag) => typeof flag === "string");
+      if (ignored.length > 0) out(`Ignoring ${ignored.join(", ")}: --skills-only installs skills only.`);
       out("");
       out("Skills");
       if (skillActions.length === 0) out("  (none found to install)");

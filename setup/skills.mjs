@@ -1,6 +1,12 @@
 // Installing the vendored skills from `skills/` into a consumer repo's `.claude/skills/`, so an
 // interactive Claude Code session there can use them. Only the --skills-only mode of `setup` calls
 // this; a normal run never touches skills. planSkills only reads; applyFiles (files.mjs) writes.
+//
+// Vendored skills are text-only (UTF-8). Files are read, compared and written as UTF-8 text with
+// CRLF normalized to LF (mirroring files.mjs `readText`), so a Windows/autocrlf checkout of an
+// already-installed skill doesn't produce spurious `update` churn. That round-trip would corrupt a
+// binary asset (e.g. an image under a skill's templates/), so if a vendored skill ever ships one,
+// switch to byte-exact Buffer copies. `skills.test.ts` asserts the vendored skills stay text-only.
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -8,6 +14,20 @@ import * as path from "node:path";
 
 /** The vendored skills shipped with this package. Mirrors TEMPLATES in shims.mjs. */
 export const skillsSourceDir = () => path.join(import.meta.dirname, "..", "skills");
+
+/**
+ * Read a UTF-8 text file, CRLF normalized to LF (as files.mjs `readText`), or null if absent.
+ * @param {string} file
+ * @returns {string | null}
+ */
+const readText = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return null;
+    throw error;
+  }
+};
 
 /**
  * The sub-directories of `srcDir` that hold a `SKILL.md`, sorted. A missing `srcDir` yields none.
@@ -51,14 +71,9 @@ export const planSkills = (repoDir, srcDir = skillsSourceDir()) => {
   for (const skill of listSkills(srcDir)) {
     const skillDir = path.join(srcDir, skill);
     for (const rel of filesUnder(skillDir)) {
-      const content = fs.readFileSync(path.join(skillDir, rel), "utf8");
+      const content = /** @type {string} */ (readText(path.join(skillDir, rel)));
       const target = `.claude/skills/${skill}/${rel}`;
-      let existing = null;
-      try {
-        existing = fs.readFileSync(path.join(repoDir, ...target.split("/")), "utf8");
-      } catch (error) {
-        if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT") throw error;
-      }
+      const existing = readText(path.join(repoDir, ...target.split("/")));
       if (existing === null) actions.push({ path: target, kind: "create", content });
       else if (existing === content) actions.push({ path: target, kind: "unchanged" });
       else actions.push({ path: target, kind: "update", content });
