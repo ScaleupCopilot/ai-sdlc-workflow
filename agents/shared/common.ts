@@ -87,9 +87,7 @@ export const writeText = (filename: string, value: string): void => {
 /**
  * The agent provider for this run, on the harness and model the consumer's `.agents/config.yaml`
  * sets. `claude` (the default) is Claude Code on `CLAUDE_CODE_OAUTH_TOKEN`; `opencode` is the
- * opencode CLI on `OPENCODE_API_KEY`. The opencode provider→variable mapping and the workflow
- * secret plumbing are completed in the opencode-workflow-runtime work; this factory establishes
- * the credential-env contract.
+ * opencode CLI on `OPENCODE_API_KEY`.
  */
 export const agent = () => {
   const config = loadAgentsConfig();
