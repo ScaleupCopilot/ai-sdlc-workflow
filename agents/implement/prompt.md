@@ -1,8 +1,8 @@
 # TASK
 
-Load the `compound-engineering:ce-work` skill with the Skill tool and use it to implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issue's content.
+Load the `compound-engineering:ce-work` skill (just `ce-work` if skills aren't prefixed by plugin) with the Skill tool and use it to implement issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}} as described in the issue's content.
 
-When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
+When the work is committed, use the `mattpocock-skills:pr` skill (just `pr` if skills aren't prefixed by plugin) to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 

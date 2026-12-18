@@ -2,7 +2,7 @@
 
 Plan issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
-**First, load the `compound-engineering:ce-plan` skill with the Skill tool** and
+**First, load the `compound-engineering:ce-plan` skill (just `ce-plan` if skills aren't prefixed by plugin) with the Skill tool** and
 follow it to plan this issue. Pass it the issue number and title above as the
 feature description. Do this before any other exploration: the skill decides how
 to research and structure the plan.

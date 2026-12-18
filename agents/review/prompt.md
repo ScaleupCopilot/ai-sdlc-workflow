@@ -1,6 +1,6 @@
 # TASK
 
-Load the `compound-engineering:ce-code-review` skill with the Skill tool and use it to review PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
+Load the `compound-engineering:ce-code-review` skill (just `ce-code-review` if skills aren't prefixed by plugin) with the Skill tool and use it to review PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
@@ -40,7 +40,7 @@ judge correctness and quality, not criterion-by-criterion completeness.
    - Defer: no reply, only for stale/context-only comments
    - Leave Ticket Verification gap threads (`<!-- agent-verify:criterion:… -->`)
      alone: they are for the fix agent, and the verify agent manages them.
-5. As the last review step, load the `ponytail:ponytail-review` skill with the
+5. As the last review step, load the `ponytail:ponytail-review` skill (just `ponytail-review` if skills aren't prefixed by plugin) with the
    Skill tool and run it on the PR's changes. Fold its findings into your
    comments.
 6. Write a comment for each change that is needed. Attach it to the line in the

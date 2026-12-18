@@ -1,6 +1,6 @@
 # TASK
 
-Load the `compound-engineering:ce-work` skill with the Skill tool and use it to address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
+Load the `compound-engineering:ce-work` skill (just `ce-work` if skills aren't prefixed by plugin) with the Skill tool and use it to address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}

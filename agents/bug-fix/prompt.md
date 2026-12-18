@@ -1,6 +1,6 @@
 # TASK
 
-Load the `compound-engineering:ce-debug` skill with the Skill tool and use it to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
+Load the `compound-engineering:ce-debug` skill (just `ce-debug` if skills aren't prefixed by plugin) with the Skill tool and use it to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
@@ -31,7 +31,7 @@ Run focused tests where relevant.
 
 Make one or more commits on `{{BRANCH}}` with conventional commit messages.
 
-When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
+When the work is committed, use the `mattpocock-skills:pr` skill (just `pr` if skills aren't prefixed by plugin) to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 
 Do not push the branch.
 Do not close the issue.
