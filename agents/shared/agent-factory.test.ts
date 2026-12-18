@@ -47,10 +47,14 @@ describe("agent", () => {
     // and the triage build-ticket skill fail to load even though they were installed.
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "claude-token";
     const provider = agent({ harness: "claude", model: "claude-sonnet-5-5" });
-    assert.match(
-      provider.buildPrintCommand({ prompt: "hi", dangerouslySkipPermissions: true }).command,
-      /--setting-sources user,project,local\b/,
-    );
+    const printCommand = provider.buildPrintCommand({
+      prompt: "hi",
+      dangerouslySkipPermissions: true,
+    });
+    // Pin the shape: the flag sits immediately after `claude`, before `--print`, and the
+    // wrapper leaves stdin untouched — so it cannot clobber `--print` or drop the prompt.
+    assert.match(printCommand.command, /^claude --setting-sources user,project,local --print\b/);
+    assert.equal(printCommand.stdin, "hi");
   });
 
   it("gives opencode on OPENCODE_API_KEY for harness opencode", () => {

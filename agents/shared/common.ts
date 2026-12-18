@@ -111,13 +111,18 @@ export const agent = (
   // Sandcastle builds the command and exposes no flag for this, so wrap buildPrintCommand.
   const buildPrintCommand: typeof claude.buildPrintCommand = (args) => {
     const printCommand = claude.buildPrintCommand(args);
-    return {
-      ...printCommand,
-      command: printCommand.command.replace(
-        /^claude /,
-        "claude --setting-sources user,project,local ",
-      ),
-    };
+    const command = printCommand.command.replace(
+      /^claude /,
+      "claude --setting-sources user,project,local ",
+    );
+    // If the prefix ever stops matching, the flag is silently dropped and plugins/skills go
+    // un-loaded. Fail loudly so a future sandcastle command-shape change surfaces here.
+    if (command === printCommand.command) {
+      throw new Error(
+        `expected claude print command to start with "claude ", got: ${printCommand.command}`,
+      );
+    }
+    return { ...printCommand, command };
   };
   return { ...claude, buildPrintCommand };
 };
