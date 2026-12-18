@@ -84,13 +84,28 @@ export const writeText = (filename: string, value: string): void => {
   fs.writeFileSync(path.join(outputDir(), filename), value);
 };
 
-/** Claude Code on the model the consumer's `.agents/config.yaml` sets, else DEFAULT_MODEL. */
-export const claudeAgent = () =>
-  sandcastle.claudeCode(loadAgentsConfig().model, {
+/**
+ * The agent provider for this run, on the harness and model the consumer's `.agents/config.yaml`
+ * sets. `claude` (the default) is Claude Code on `CLAUDE_CODE_OAUTH_TOKEN`; `opencode` is the
+ * opencode CLI on `OPENCODE_API_KEY`. The opencode provider→variable mapping and the workflow
+ * secret plumbing are completed in the opencode-workflow-runtime work; this factory establishes
+ * the credential-env contract.
+ */
+export const agent = () => {
+  const config = loadAgentsConfig();
+  if (config.harness === "opencode") {
+    return sandcastle.opencode(config.model, {
+      env: {
+        OPENCODE_API_KEY: required("OPENCODE_API_KEY"),
+      },
+    });
+  }
+  return sandcastle.claudeCode(config.model, {
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
     },
   });
+};
 
 export const standardSchema = <T>(
   validate: (value: unknown) => T,

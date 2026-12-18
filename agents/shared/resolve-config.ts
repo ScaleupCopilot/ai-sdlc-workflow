@@ -7,7 +7,7 @@
 // It reads `.agents/config.yaml` and `.agents/CODING_STANDARDS.md` from the git objects of
 // AGENTS_CONFIG_REF (default `origin/<DEFAULT_BRANCH>`), never from the working tree, which
 // under pull_request_target is the PR head. It writes AGENTS_CONFIG_FILE (plus the standards
-// copy) to OUTPUT_DIR, and `base_branch`, `setup`, `plugins` and `brain` to $GITHUB_OUTPUT.
+// copy) to OUTPUT_DIR, and `base_branch`, `harness`, `setup`, `plugins` and `brain` to $GITHUB_OUTPUT.
 // The workflow must then copy OUTPUT_DIR's files into a root-owned directory and set
 // AGENTS_CONFIG_DIR to it before any PR code (such as the setup command) runs.
 import { execFileSync } from "node:child_process";
@@ -241,6 +241,7 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
       formatGithubOutput({
         base_branch: defaultBranch,
         brain: String(settings.brain),
+        harness: settings.harness,
         setup: settings.setup ?? "",
         plugins: settings.plugins.join("\n"),
       }),
@@ -271,7 +272,7 @@ if (isCli) {
       .readdirSync(outputDir())
       .filter((name) => name.startsWith(OVERRIDE_FILE_PREFIX)).length;
     console.log(
-      `Agent settings from ${config.baseBranch}: model ${config.model}, ` +
+      `Agent settings from ${config.baseBranch}: harness ${config.harness}, model ${config.model}, ` +
         `${config.plugins.length} plugin(s), brain ${config.brain ? "on" : "off"}, ` +
         `setup ${config.setup ? "set" : "none"}, coding standards ${config.codingStandardsFile ? "found" : "none"}, ` +
         `${overrides} prompt override file(s).`,

@@ -48,6 +48,7 @@ jobs:
       setup: ${{ steps.config.outputs.setup }}
       plugins: ${{ steps.config.outputs.plugins }}
       brain: ${{ steps.config.outputs.brain }}
+      harness: ${{ steps.config.outputs.harness }}
       branch: ${{ steps.branch.outputs.name }}
       bot_name: ${{ steps.identity.outputs.bot_name }}
       bot_email: ${{ steps.identity.outputs.bot_email }}

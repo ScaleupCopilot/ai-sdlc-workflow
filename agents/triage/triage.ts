@@ -7,11 +7,11 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  agent,
   asArray,
   asOptionalString,
   asRecord,
   asString,
-  claudeAgent,
   fail,
   required,
   standardSchema,
@@ -98,7 +98,7 @@ try {
 
   const format = await runWithExtraction({
     name: `triage-format-#${ISSUE_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: formatPrompt,
@@ -122,7 +122,7 @@ try {
 
   const dedupe = await runWithExtraction({
     name: `triage-dedupe-#${ISSUE_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: dedupePrompt,

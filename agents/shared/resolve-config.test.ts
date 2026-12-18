@@ -88,6 +88,7 @@ describe("resolveAgentsConfig", () => {
     const config = resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" });
     assert.deepEqual(config, {
       setup: null,
+      harness: "claude",
       model: DEFAULT_MODEL,
       plugins: [...DEFAULT_PLUGINS],
       brain: true,
@@ -141,10 +142,22 @@ describe("resolveAgentsConfig", () => {
     assert.deepEqual(outputs, {
       base_branch: "main",
       brain: "true",
+      harness: "claude",
       // A YAML `|` block keeps its trailing newline.
       setup: "pip install -r a.txt\npip install -r b.txt\n",
       plugins: "x/y/z\na/b/c",
     });
+  });
+
+  it("writes the harness output when the config sets opencode", () => {
+    const repo = makeClone("main", {
+      ".agents/config.yaml": "harness: opencode\nmodel: anthropic/claude-opus-4-8\n",
+    });
+    const githubOutput = path.join(tempDir("resolve-gh-"), "output");
+    const { config } = run(repo, "main", { githubOutput });
+    assert.equal(config.harness, "opencode");
+    assert.equal(config.model, "anthropic/claude-opus-4-8");
+    assert.equal(parseGithubOutput(fs.readFileSync(githubOutput, "utf8")).harness, "opencode");
   });
 
   it("writes an empty setup output when no setup command is set", () => {

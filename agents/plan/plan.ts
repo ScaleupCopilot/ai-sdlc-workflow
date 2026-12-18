@@ -3,10 +3,10 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  agent,
   asArray,
   asRecord,
   asString,
-  claudeAgent,
   fail,
   ISSUE_CONTEXT_FILE,
   readContextFile,
@@ -57,7 +57,7 @@ try {
 
   const result = await runWithExtraction({
     name: `plan-#${ISSUE_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("plan", { required: ["ISSUE_CONTEXT"] }),

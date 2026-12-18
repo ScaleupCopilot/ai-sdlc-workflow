@@ -17,6 +17,7 @@ import { AGENT_NAMES, parseAgentsConfig } from "./parse-agents-config";
 describe("parseAgentsConfig", () => {
   const defaults = {
     setup: null,
+    harness: "claude",
     model: DEFAULT_MODEL,
     plugins: [...DEFAULT_PLUGINS],
     brain: true,
@@ -38,10 +39,45 @@ describe("parseAgentsConfig", () => {
       ),
       {
         setup: "pip install -r requirements.txt",
+        harness: "claude",
         model: "claude-sonnet-5-5",
         plugins: ["a/b/c"],
         brain: false,
       },
+    );
+  });
+
+  it("defaults harness to claude and keeps the bare Claude model", () => {
+    assert.equal(parseAgentsConfig(null).harness, "claude");
+    assert.equal(parseAgentsConfig("model: claude-sonnet-5-5\n").harness, "claude");
+  });
+
+  it("accepts harness opencode with a provider/model model", () => {
+    assert.deepEqual(parseAgentsConfig("harness: opencode\nmodel: anthropic/claude-opus-4-8\n"), {
+      ...defaults,
+      harness: "opencode",
+      model: "anthropic/claude-opus-4-8",
+    });
+  });
+
+  it("rejects harness opencode when model is a bare name, naming model", () => {
+    assert.throws(
+      () => parseAgentsConfig("harness: opencode\nmodel: claude-opus-4-8\n"),
+      /`model` must be in `provider\/model` form/,
+    );
+  });
+
+  it("rejects harness opencode when the model key is absent, naming model", () => {
+    assert.throws(
+      () => parseAgentsConfig("harness: opencode\n"),
+      /`harness: opencode` requires an explicit `model`/,
+    );
+  });
+
+  it("rejects an unknown harness and lists the allowed values", () => {
+    assert.throws(
+      () => parseAgentsConfig("harness: codex\n"),
+      /`harness` must be one of: claude, opencode/,
     );
   });
 
@@ -101,6 +137,7 @@ describe("readAgentsConfig", () => {
   it("falls back to defaults and BASE_BRANCH when the workflow runs no resolver", () => {
     assert.deepEqual(readAgentsConfig(undefined, { BASE_BRANCH: "trunk" }), {
       setup: null,
+      harness: "claude",
       model: DEFAULT_MODEL,
       plugins: [...DEFAULT_PLUGINS],
       brain: true,
@@ -122,6 +159,7 @@ describe("readAgentsConfig", () => {
     const dir = tempDir();
     const resolved = {
       setup: "make deps",
+      harness: "claude",
       model: "claude-sonnet-5-5",
       plugins: [],
       brain: false,
@@ -141,6 +179,7 @@ describe("readAgentsConfig", () => {
       path.join(dir, AGENTS_CONFIG_FILE),
       JSON.stringify({
         setup: null,
+        harness: "claude",
         model: DEFAULT_MODEL,
         plugins: [],
         brain: true,
@@ -153,6 +192,7 @@ describe("readAgentsConfig", () => {
 
   const valid = {
     setup: null,
+    harness: "claude",
     model: DEFAULT_MODEL,
     plugins: [],
     brain: true,
@@ -161,6 +201,7 @@ describe("readAgentsConfig", () => {
   };
   const wrongTypes: Record<string, unknown> = {
     setup: 3,
+    harness: "codex",
     model: "",
     plugins: ["ok", 3],
     brain: "yes",
@@ -173,6 +214,24 @@ describe("readAgentsConfig", () => {
       assert.throws(() => readAgentsConfig(dir, {}), new RegExp(`\`${field}\` has the wrong type`));
     });
   }
+
+  it("accepts a resolved opencode config with a provider/model model", () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, AGENTS_CONFIG_FILE),
+      JSON.stringify({ ...valid, harness: "opencode", model: "anthropic/claude-opus-4-8" }),
+    );
+    assert.equal(readAgentsConfig(dir, {}).harness, "opencode");
+  });
+
+  it("rejects a resolved opencode config whose model is a bare name", () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, AGENTS_CONFIG_FILE),
+      JSON.stringify({ ...valid, harness: "opencode", model: "claude-opus-4-8" }),
+    );
+    assert.throws(() => readAgentsConfig(dir, {}), /`model` must be in `provider\/model` form/);
+  });
 
   it("rejects a resolved file that is not JSON or not an object", () => {
     const dir = tempDir();

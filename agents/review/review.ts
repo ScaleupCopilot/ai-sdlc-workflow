@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
-  claudeAgent,
+  agent,
   fail,
   required,
   sh,
@@ -29,7 +29,7 @@ try {
 
   const result = await runWithExtraction({
     name: `review-pr-${PR_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("review", { required: ["DIFF_TO_MAIN", "PR_COMMENTS_JSON", "LINKED_ISSUE"] }),

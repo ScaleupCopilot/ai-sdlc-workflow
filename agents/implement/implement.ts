@@ -2,8 +2,8 @@ import * as path from "node:path";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  agent,
   baseRef,
-  claudeAgent,
   fail,
   git,
   ISSUE_CONTEXT_FILE,
@@ -26,7 +26,7 @@ try {
   const config = loadAgentsConfig();
   const result = await sandcastle.run({
     name: `implement-#${ISSUE_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("implement", { required: ["ISSUE_CONTEXT", "BRANCH", "PR_BODY_FILE"] }),

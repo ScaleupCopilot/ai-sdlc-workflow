@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
+  agent,
   asRecord,
   asString,
-  claudeAgent,
   fail,
   PR_VIEW_FILE,
   readContextFile,
@@ -69,7 +69,7 @@ try {
 
   const result = await runWithExtraction({
     name: `update-branch-pr-${PR_NUMBER}`,
-    agent: claudeAgent(),
+    agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
     promptFile: resolvePrompt("update-branch", { required: ["PR_VIEW", "BASE_REF"] }),
