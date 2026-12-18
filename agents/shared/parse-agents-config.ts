@@ -5,13 +5,18 @@ import {
   HARNESS_NAMES,
   defaultSettings,
   isHarness,
+  isHttpsUrl,
   isNonEmptyString,
   isProviderModel,
+  isRecord,
+  splitProviderModel,
   type AgentsSettings,
+  type OpenCodeProvider,
 } from "./agents-config";
 
 const FILE = "`.agents/config.yaml`";
-const KEYS = ["setup", "harness", "model", "plugins", "brain", "agents"] as const;
+const KEYS = ["setup", "harness", "model", "plugins", "brain", "agents", "provider"] as const;
+const PROVIDER_KEYS = ["name", "base_url"] as const;
 
 /**
  * The agents a repo can choose in `agents:`, one per wrapper workflow. Only the setup command
@@ -36,6 +41,27 @@ const nonEmptyString = (value: unknown, field: string): string => {
     throw invalid(`\`${field}\` must be a non-empty string`);
   }
   return value;
+};
+
+/**
+ * A custom OpenAI-compatible provider: `base_url` (https) and an optional display `name`, which
+ * defaults to the provider segment of `model` (the provider's id). The key always comes from the
+ * OPENCODE_API_KEY secret, so the file names no key variable.
+ */
+const parseProvider = (value: unknown, model: string): OpenCodeProvider => {
+  if (!isRecord(value)) {
+    throw invalid("`provider` must be a mapping with `base_url` (and optionally `name`)");
+  }
+  const record = value;
+  for (const key of Object.keys(record)) {
+    if (!(PROVIDER_KEYS as readonly string[]).includes(key)) {
+      throw invalid(`unknown key \`provider.${key}\` (allowed: ${PROVIDER_KEYS.join(", ")})`);
+    }
+  }
+  const baseUrl = nonEmptyString(record.base_url, "provider.base_url");
+  if (!isHttpsUrl(baseUrl)) throw invalid("`provider.base_url` must be an https:// URL");
+  const name = "name" in record ? nonEmptyString(record.name, "provider.name") : splitProviderModel(model).provider;
+  return { name, baseUrl };
 };
 
 /**
@@ -117,11 +143,18 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
     }
   }
 
+  let provider: OpenCodeProvider | null = null;
+  if ("provider" in record) {
+    if (harness !== "opencode") throw invalid("`provider` only applies when `harness` is opencode");
+    provider = parseProvider(record.provider, model);
+  }
+
   return {
     setup: "setup" in record ? nonEmptyString(record.setup, "setup") : settings.setup,
     harness,
     model,
     plugins,
     brain: "brain" in record ? (record.brain as boolean) : settings.brain,
+    provider,
   };
 };

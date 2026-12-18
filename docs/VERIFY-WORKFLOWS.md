@@ -66,4 +66,20 @@ prepare creates and publish finishes.
 - [ ] **Cancelled run.** Cancel a running plan run. The status comment says it was cancelled,
       and `agent:in-progress` is removed.
 
+## opencode harness
+
+Needs the `OPENCODE_API_KEY` repo secret set to a real provider key. On a scratch branch made the
+default, set `.agents/config.yaml` to `harness: opencode` and a `provider/model` that key serves.
+Restore the default branch afterwards.
+
+- [ ] **Plan runs on opencode.** Add `agent:plan` to an issue. The exploration comment posts. In
+      the run log, "Write opencode config" lists the plugin skill folders, "Run plan agent" shows
+      the `ce-plan` skill loading (a `skill` tool call), and "Record usage" says usage is not
+      recorded.
+- [ ] **Missing key.** Delete the `OPENCODE_API_KEY` repo secret, add `agent:plan`,
+      then set the secret again. The run fails at "Check the agent secret", before "Project setup", and the
+      status comment names `OPENCODE_API_KEY`.
+- [ ] **Heaviest prompt.** Run review on a large PR. opencode takes the prompt as a command-line
+      argument, so a very large diff may hit the OS argument limit (`large-context-as-files`).
+
 When every item passes, close #4 and #5.

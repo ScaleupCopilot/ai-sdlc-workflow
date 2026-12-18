@@ -45,7 +45,10 @@ const rules = (agent: string) => EXPECTED[agent] ?? FIXTURES[agent];
 /** What every job of every called workflow may ask of github.token. The App token does the writes. */
 const ALLOWED_PERMISSIONS: Record<string, string> = { contents: "read", "pull-requests": "read" };
 
-const ALLOWED_AGENT_SECRETS = new Set(["CLAUDE_CODE_OAUTH_TOKEN"]);
+/** The agent job may use these secrets; each harness needs one of them (see check-agent-secret.sh). */
+const ALLOWED_AGENT_SECRETS = new Set(["CLAUDE_CODE_OAUTH_TOKEN", "OPENCODE_API_KEY"]);
+/** A step env value that is a secret itself, not an expression about it such as `!= ''`. */
+const RAW_SECRET = /^\$\{\{\s*secrets\.\w+\s*\}\}$/;
 
 const CENTRAL_REPOSITORY = "${{ job.workflow_repository }}";
 const CENTRAL_REF = "${{ job.workflow_sha }}";
@@ -213,6 +216,20 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     const setupIndex = steps.findIndex((step) => step.env?.SETUP !== undefined);
     const cleanIndex = steps.findIndex((step) => /rm -rf \.sandcastle\/\.env \.claude\b/.test(step.run ?? ""));
     if (runIndex < 0) problems.push(`agent: no step runs agents/${agent}/`);
+    steps.forEach((step, index) => {
+      if (index === runIndex) return;
+      for (const [name, value] of Object.entries(step.env ?? {})) {
+        if (typeof value === "string" && RAW_SECRET.test(value.trim())) {
+          problems.push(`agent: "${step.name}" holds the secret ${name}; only the agent step may`);
+        }
+      }
+    });
+    const secretCheckIndex = steps.findIndex((step) => /check-agent-secret\.sh/.test(step.run ?? ""));
+    const settingsIndex = steps.findIndex((step) => step.name === "Install agent settings");
+    if (secretCheckIndex < 0 || (setupIndex >= 0 && secretCheckIndex > setupIndex) || secretCheckIndex > runIndex ||
+        (settingsIndex >= 0 && secretCheckIndex > settingsIndex)) {
+      problems.push("agent: must check the harness's secret before the settings, the setup command and the agent");
+    }
     if (cleanIndex < 0 || cleanIndex > runIndex || cleanIndex < setupIndex) {
       problems.push("agent: must remove .sandcastle/.env and .claude after setup and before the agent runs");
     }
@@ -271,8 +288,10 @@ export const checkWrapper = (file: string, text: string): string[] => {
     const agent = match[2];
     const expectedFile = match[1] === "./" ? rules(agent)?.wrapper : `agent-${agent}.yaml`;
     if (job.secrets === "inherit") problems.push(`${name}: must pass secrets by name, not inherit`);
-    const secrets = Object.keys((job.secrets as Record<string, unknown>) ?? {}).sort().join();
-    if (secrets !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") problems.push(`${name}: must pass exactly the two agent secrets`);
+    const secrets = Object.keys((job.secrets as Record<string, unknown>) ?? {}).filter((key) => key !== "OPENCODE_API_KEY");
+    if (secrets.sort().join() !== "AGENT_APP_PRIVATE_KEY,CLAUDE_CODE_OAUTH_TOKEN") {
+      problems.push(`${name}: must pass AGENT_APP_PRIVATE_KEY and CLAUDE_CODE_OAUTH_TOKEN (plus OPENCODE_API_KEY) and no other secret`);
+    }
     if (job.with?.["app-client-id"] === undefined) problems.push(`${name}: must pass app-client-id`);
     if (job.concurrency === undefined) problems.push(`${name}: must set concurrency`);
     // An author-gated agent runs on every issue event; its called workflow's gate decides.
@@ -301,8 +320,10 @@ const SHARED_STEPS = [
   "agent/Set up Node.js",
   "agent/Install the agent code",
   "agent/Download the prepare files",
+  "agent/Check the agent secret",
   "agent/Install agent settings",
   "agent/Install Claude Code and plugins",
+  "agent/Write opencode config",
   "agent/Check out brain tools",
   "agent/Install brain tools",
   "agent/Check out the PR head",
@@ -427,6 +448,51 @@ describe("the repo's workflows", () => {
   }
 });
 
+// harness: opencode. The config must be root-owned in opencode's managed dir and written from the
+// root-owned settings before sudo is dropped; repo-supplied opencode config must be gone before
+// the agent runs.
+for (const agent of Object.keys(EXPECTED)) {
+  describe(`${agent}.yaml on harness: opencode`, () => {
+    const steps = () => (parse(read(`${agent}.yaml`)) as Workflow).jobs.agent?.steps ?? [];
+    const index = (name: string) => steps().findIndex((step) => step.name === name);
+
+    it("installs a pinned opencode only when the harness is opencode", () => {
+      const run = steps()[index("Install Claude Code and plugins")]?.run ?? "";
+      assert.match(run, /^\s*if \[ "\$HARNESS" = opencode \]; then npm install -g opencode-ai@\d+\.\d+\.\d+; fi$/m);
+    });
+
+    it("writes the opencode config root-owned into /etc/opencode, after the settings and plugins and before sudo is dropped", () => {
+      const write = index("Write opencode config");
+      assert.ok(write >= 0, "no Write opencode config step");
+      const step = steps()[write];
+      assert.equal(step.if, "env.HARNESS == 'opencode'");
+      assert.match(step.run ?? "", /agent-tsx agents\/shared\/opencode-config\.ts "\$RUNNER_TEMP\/opencode\.json"/);
+      assert.match(step.run ?? "", /sudo install -o root -g root -m 444 "\$RUNNER_TEMP\/opencode\.json" \/etc\/opencode\/opencode\.json/);
+      assert.ok(write > index("Install agent settings") && write > index("Install Claude Code and plugins"));
+      assert.ok(write < index("Drop sudo"));
+    });
+
+    it("removes repo-supplied opencode config before the agent runs", () => {
+      const run = steps()[index("Remove repo-supplied agent settings")]?.run ?? "";
+      for (const target of ["opencode.json", "opencode.jsonc", ".opencode", '"$HOME/.config/opencode"', '"$HOME/.opencode"']) {
+        assert.ok(run.split(/\s+/).includes(target), `does not remove ${target}`);
+      }
+    });
+
+    it("hands the agent only the secret its harness uses", () => {
+      const env = steps().find((step) => step.run?.includes(`agent-tsx agents/${agent}/`))?.env ?? {};
+      assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN,
+        "${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}");
+      assert.equal(env.OPENCODE_API_KEY,
+        "${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}");
+    });
+
+    it("skips ccusage on opencode", () => {
+      assert.match(steps()[index("Record usage")]?.run ?? "", /if \[ "\$HARNESS" = opencode \]; then\n\s*echo "[^"]+"\n\s*exit 0/);
+    });
+  });
+}
+
 // The consumer shims setup writes (setup/templates/) must stay the same as the dogfood wrappers
 // apart from the leading comment and the uses: line, so a consumer runs what this repo runs.
 describe("setup shim templates", () => {
@@ -480,7 +546,8 @@ on:
       app-client-id: { type: string, required: true }
     secrets:
       AGENT_APP_PRIVATE_KEY: { required: true }
-      CLAUDE_CODE_OAUTH_TOKEN: { required: true }
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      OPENCODE_API_KEY: { required: false }
 permissions: {}
 jobs:
   prepare:
@@ -506,6 +573,9 @@ jobs:
       - name: Check out the agent code
         uses: actions/checkout@v7
         with: { repository: "\${{ job.workflow_repository }}", ref: "\${{ job.workflow_sha }}", path: .agent-central, persist-credentials: false }
+      - name: Check the agent secret
+        env: { HAS_OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY != '' }}" }
+        run: /opt/agent-tools/check-agent-secret.sh
       - name: Install Claude Code
         run: |
           npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0
@@ -526,7 +596,7 @@ jobs:
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude
       - name: Run
-        env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}" }
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY }}" }
         run: agent-tsx agents/fixture/fixture.ts
   publish:
     needs: [prepare, agent]
@@ -568,6 +638,7 @@ jobs:
     secrets:
       AGENT_APP_PRIVATE_KEY: "\${{ secrets.AGENT_APP_PRIVATE_KEY }}"
       CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"
+      OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY }}"
 `;
 
 const broken = (from: string, to: string, base = VALID): string => {
@@ -596,11 +667,20 @@ describe("checkCalledWorkflow", () => {
   it("flags a write permission", () => fires(broken("permissions: { contents: read }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Verify", "permissions: { contents: write }\n    steps:\n      - name: Check out the agent code\n        uses: actions/checkout@v7\n        with: { repository: \"${{ job.workflow_repository }}\", ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Verify"), /contents: write is not allowed/));
   it("flags persisted checkout credentials", () => fires(broken("with: { persist-credentials: false }", "with: { ref: main }"), /persist-credentials/));
   it("flags agent code from the caller's ref", () =>
-    fires(broken("ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Install", "ref: main, path: .agent-central, persist-credentials: false }\n      - name: Install"), /job\.workflow_sha/));
+    fires(broken("ref: \"${{ job.workflow_sha }}\", path: .agent-central, persist-credentials: false }\n      - name: Check the agent secret", "ref: main, path: .agent-central, persist-credentials: false }\n      - name: Check the agent secret"), /job\.workflow_sha/));
   it("flags an App token in the agent job", () =>
     fires(broken("      - name: Install Claude Code\n", "      - name: Mint\n        uses: actions/create-github-app-token@v3\n      - name: Install Claude Code\n"), /agent: must hold no GitHub token/));
   it("flags a GitHub token in the agent job", () =>
     fires(broken("env: { CLAUDE_CODE_OAUTH_TOKEN:", "env: { GH_TOKEN: x, CLAUDE_CODE_OAUTH_TOKEN:"), /agent: must hold no GitHub token/));
+  it("flags a secret held by a step other than the agent step", () =>
+    fires(broken("env: { HAS_OPENCODE_API_KEY: \"${{ secrets.OPENCODE_API_KEY != '' }}\" }", "env: { OPENCODE_API_KEY: \"${{ secrets.OPENCODE_API_KEY }}\" }"),
+      /"Check the agent secret" holds the secret OPENCODE_API_KEY; only the agent step may/));
+  it("flags a missing harness secret check", () =>
+    fires(broken("run: /opt/agent-tools/check-agent-secret.sh", "run: echo"), /must check the harness's secret before/));
+  it("flags the harness secret check after the setup command", () =>
+    fires(broken("run: /opt/agent-tools/check-agent-secret.sh", "run: echo")
+      .replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && /opt/agent-tools/check-agent-secret.sh"),
+      /must check the harness's secret before/));
   it("flags another secret in the agent job", () =>
     fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
   it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
@@ -657,10 +737,14 @@ describe("checkWrapper", () => {
 
   it("passes the valid fixture", () => assert.deepEqual(checkWrapper("agent-fixture.yaml", WRAPPER), []));
   it("flags secrets: inherit", () =>
-    fires(broken("secrets:\n      AGENT_APP_PRIVATE_KEY: \"${{ secrets.AGENT_APP_PRIVATE_KEY }}\"\n      CLAUDE_CODE_OAUTH_TOKEN: \"${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\"", "secrets: inherit", WRAPPER), /not inherit/));
+    fires(broken("secrets:\n      AGENT_APP_PRIVATE_KEY: \"${{ secrets.AGENT_APP_PRIVATE_KEY }}\"\n      CLAUDE_CODE_OAUTH_TOKEN: \"${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\"\n      OPENCODE_API_KEY: \"${{ secrets.OPENCODE_API_KEY }}\"", "secrets: inherit", WRAPPER), /not inherit/));
   it("flags a missing client id", () => fires(broken("with: { app-client-id: \"${{ vars.AGENT_APP_CLIENT_ID }}\" }", "with: {}", WRAPPER), /app-client-id/));
   it("flags missing concurrency", () => fires(broken("    concurrency: { group: fixture, cancel-in-progress: false }\n", "", WRAPPER), /concurrency/));
   it("flags extra permissions", () => fires(broken("permissions: { contents: read }", "permissions: { contents: write }", WRAPPER), /contents: read/));
+  it("allows a wrapper without OPENCODE_API_KEY", () =>
+    assert.deepEqual(checkWrapper("agent-fixture.yaml", broken("      OPENCODE_API_KEY: \"${{ secrets.OPENCODE_API_KEY }}\"\n", "", WRAPPER)), []));
+  it("flags another secret in a wrapper", () =>
+    fires(broken("      OPENCODE_API_KEY:", "      OTHER: x\n      OPENCODE_API_KEY:", WRAPPER), /and no other secret/));
   it("allows an author-gated wrapper without if:", () =>
     assert.deepEqual(checkWrapper("agent-fixture.yaml", broken("    if: github.event.label.name == 'agent:fixture'\n", "", WRAPPER)), []));
 });

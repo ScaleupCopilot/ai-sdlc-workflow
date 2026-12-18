@@ -21,6 +21,7 @@ describe("parseAgentsConfig", () => {
     model: DEFAULT_MODEL,
     plugins: [...DEFAULT_PLUGINS],
     brain: true,
+    provider: null,
   };
 
   it("gives every default when the file is missing", () => {
@@ -43,6 +44,7 @@ describe("parseAgentsConfig", () => {
         model: "claude-sonnet-5-5",
         plugins: ["a/b/c"],
         brain: false,
+        provider: null,
       },
     );
   });
@@ -58,6 +60,38 @@ describe("parseAgentsConfig", () => {
       harness: "opencode",
       model: "anthropic/claude-opus-4-8",
     });
+  });
+
+  it("accepts a custom provider for opencode, naming it after the model's provider by default", () => {
+    const text = "harness: opencode\nmodel: ollama-cloud/gpt-oss:120b\nprovider:\n  base_url: https://ollama.com/v1\n";
+    assert.deepEqual(parseAgentsConfig(text).provider, { name: "ollama-cloud", baseUrl: "https://ollama.com/v1" });
+    assert.deepEqual(parseAgentsConfig(`${text}  name: Ollama Cloud\n`).provider, {
+      name: "Ollama Cloud",
+      baseUrl: "https://ollama.com/v1",
+    });
+  });
+
+  it("rejects a custom provider unless the harness is opencode", () => {
+    assert.throws(
+      () => parseAgentsConfig("provider:\n  base_url: https://ollama.com/v1\n"),
+      /`provider` only applies when `harness` is opencode/,
+    );
+  });
+
+  it("rejects a custom provider that is not a mapping, lacks base_url, or has unknown keys", () => {
+    const base = "harness: opencode\nmodel: ollama-cloud/gpt-oss:120b\n";
+    assert.throws(() => parseAgentsConfig(`${base}provider: ollama\n`), /`provider` must be a mapping/);
+    assert.throws(() => parseAgentsConfig(`${base}provider:\n  name: Ollama\n`), /`provider.base_url` must be a non-empty string/);
+    assert.throws(
+      () => parseAgentsConfig(`${base}provider:\n  base_url: https://ollama.com/v1\n  api_key: x\n`),
+      /unknown key `provider.api_key` \(allowed: name, base_url\)/,
+    );
+  });
+
+  it("rejects a custom provider base_url that is not an https URL", () => {
+    const base = "harness: opencode\nmodel: ollama-cloud/gpt-oss:120b\nprovider:\n  base_url: ";
+    assert.throws(() => parseAgentsConfig(`${base}http://ollama.com/v1\n`), /`provider.base_url` must be an https:\/\/ URL/);
+    assert.throws(() => parseAgentsConfig(`${base}not a url\n`), /`provider.base_url` must be an https:\/\/ URL/);
   });
 
   it("rejects harness opencode when model is a bare name, naming model", () => {
@@ -141,6 +175,7 @@ describe("readAgentsConfig", () => {
       model: DEFAULT_MODEL,
       plugins: [...DEFAULT_PLUGINS],
       brain: true,
+      provider: null,
       baseBranch: "trunk",
       codingStandardsFile: null,
     });
@@ -163,6 +198,7 @@ describe("readAgentsConfig", () => {
       model: "claude-sonnet-5-5",
       plugins: [],
       brain: false,
+      provider: null,
       baseBranch: "develop",
       codingStandardsFile: CODING_STANDARDS_COPY,
     };
@@ -183,6 +219,7 @@ describe("readAgentsConfig", () => {
         model: DEFAULT_MODEL,
         plugins: [],
         brain: true,
+        provider: null,
         baseBranch: "main",
         codingStandardsFile: "../../etc/passwd",
       }),
@@ -196,6 +233,7 @@ describe("readAgentsConfig", () => {
     model: DEFAULT_MODEL,
     plugins: [],
     brain: true,
+    provider: null,
     baseBranch: "main",
     codingStandardsFile: null,
   };
@@ -205,6 +243,7 @@ describe("readAgentsConfig", () => {
     model: "",
     plugins: ["ok", 3],
     brain: "yes",
+    provider: { name: "X", baseUrl: 3 },
     baseBranch: null,
   };
   for (const [field, bad] of Object.entries(wrongTypes)) {
@@ -222,6 +261,23 @@ describe("readAgentsConfig", () => {
       JSON.stringify({ ...valid, harness: "opencode", model: "anthropic/claude-opus-4-8" }),
     );
     assert.equal(readAgentsConfig(dir, {}).harness, "opencode");
+  });
+
+  it("reads a resolved custom provider", () => {
+    const dir = tempDir();
+    const provider = { name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" };
+    fs.writeFileSync(
+      path.join(dir, AGENTS_CONFIG_FILE),
+      JSON.stringify({ ...valid, harness: "opencode", model: "ollama-cloud/gpt-oss:120b", provider }),
+    );
+    assert.deepEqual(readAgentsConfig(dir, {}).provider, provider);
+  });
+
+  it("rejects a resolved file with no provider key", () => {
+    const dir = tempDir();
+    const { provider: _, ...rest } = valid;
+    fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify(rest));
+    assert.throws(() => readAgentsConfig(dir, {}), /`provider` has the wrong type/);
   });
 
   it("rejects a resolved opencode config whose model is a bare name", () => {

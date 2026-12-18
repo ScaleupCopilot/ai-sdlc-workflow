@@ -24,6 +24,16 @@ export const isHarness = (value: unknown): value is Harness =>
  */
 export const isProviderModel = (value: string): boolean => /^[^/]+\/.+$/.test(value);
 
+/** A `provider/model` name split at its first `/`; the model part may hold further slashes. */
+export const splitProviderModel = (value: string): { provider: string; model: string } => {
+  const slash = value.indexOf("/");
+  return { provider: value.slice(0, slash), model: value.slice(slash + 1) };
+};
+
+/** A plain object: not null, not an array. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** The default plugin set, installed by every agent except feature-map (which installs its own skill). */
 export const DEFAULT_PLUGINS: readonly string[] = [
   "@MoxyWolfLLC/moxywolf-plugins/ponytail",
@@ -41,6 +51,25 @@ export const AGENTS_CONFIG_FILE = "agents-config.json";
 /** The resolver's copy of the default branch's `.agents/CODING_STANDARDS.md`. */
 export const CODING_STANDARDS_COPY = "agents-coding-standards.md";
 
+/**
+ * A custom OpenAI-compatible provider for opencode (`provider:` in `.agents/config.yaml`). Its id
+ * is the provider segment of `model`, and its key is always the OPENCODE_API_KEY secret.
+ */
+export interface OpenCodeProvider {
+  readonly name: string;
+  /** The provider's OpenAI-compatible endpoint, always https. */
+  readonly baseUrl: string;
+}
+
+/** Whether a custom provider's base URL is an absolute https URL. */
+export const isHttpsUrl = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 /** The settings `.agents/config.yaml` can set, with defaults applied. */
 export interface AgentsSettings {
   /** Command that installs the project's dependencies; null runs no project install. */
@@ -50,6 +79,8 @@ export interface AgentsSettings {
   readonly model: string;
   readonly plugins: readonly string[];
   readonly brain: boolean;
+  /** A custom provider for opencode; null uses a provider opencode knows by name. */
+  readonly provider: OpenCodeProvider | null;
 }
 
 /** Everything the resolver writes: the settings plus facts about the repo. */
@@ -69,6 +100,7 @@ export const defaultSettings = (): AgentsSettings => ({
   model: DEFAULT_MODEL,
   plugins: [...DEFAULT_PLUGINS],
   brain: true,
+  provider: null,
 });
 
 /**
@@ -101,6 +133,15 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     throw bad("plugins");
   }
   if (typeof record.brain !== "boolean") throw bad("brain");
+  let provider: OpenCodeProvider | null = null;
+  if (record.provider !== null) {
+    const value = record.provider;
+    if (!isRecord(value) || !isNonEmptyString(value.name) || typeof value.baseUrl !== "string" ||
+        !isHttpsUrl(value.baseUrl)) {
+      throw bad("provider");
+    }
+    provider = { name: value.name, baseUrl: value.baseUrl };
+  }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
@@ -111,6 +152,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     model: record.model,
     plugins: [...record.plugins],
     brain: record.brain,
+    provider,
     baseBranch: record.baseBranch,
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),

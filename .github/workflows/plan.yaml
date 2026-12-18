@@ -21,8 +21,12 @@ on:
     secrets:
       AGENT_APP_PRIVATE_KEY:
         required: true
+      # Each is needed only for its harness (`harness:` in .agents/config.yaml); the agent job
+      # checks that the one it needs is set.
       CLAUDE_CODE_OAUTH_TOKEN:
-        required: true
+        required: false
+      OPENCODE_API_KEY:
+        required: false
 
 permissions: {}
 
@@ -154,6 +158,7 @@ jobs:
       contents: read
     env:
       AGENTS_CONFIG_DIR: /opt/agents-config
+      HARNESS: ${{ needs.prepare.outputs.harness }}
     steps:
       - name: Check out the agent code
         uses: actions/checkout@v7
@@ -180,6 +185,14 @@ jobs:
           name: prepare
           path: ${{ runner.temp }}/out
 
+      # Both secrets are optional in workflow_call; the harness decides which one this run needs.
+      # Fails before the settings, the setup command or the agent, naming the missing secret.
+      - name: Check the agent secret
+        env:
+          HAS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY != '' }}
+        run: /opt/agent-tools/check-agent-secret.sh
+
       - name: Install agent settings
         run: |
           sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
@@ -202,9 +215,21 @@ jobs:
           PLUGINS: ${{ needs.prepare.outputs.plugins }}
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
+          # opencode runs the agent instead; the plugins still install, for their skills.
+          if [ "$HARNESS" = opencode ]; then npm install -g opencode-ai@1.19.6; fi
           while IFS= read -r plugin; do
             if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
           done <<< "$PLUGINS"
+
+      # opencode reads /etc/opencode last, over any user, env or project config, so the provider,
+      # its key ({env:OPENCODE_API_KEY}), the plugin skill folders and sharing/auto-update off come
+      # only from the default branch's settings. Written as root before sudo is dropped.
+      - name: Write opencode config
+        if: env.HARNESS == 'opencode'
+        run: |
+          agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
+          sudo install -d -o root -g root -m 755 /etc/opencode
+          sudo install -o root -g root -m 444 "$RUNNER_TEMP/opencode.json" /etc/opencode/opencode.json
 
       - name: Check out brain tools
         if: needs.prepare.outputs.brain == 'true'
@@ -252,19 +277,27 @@ jobs:
           SETUP: ${{ needs.prepare.outputs.setup }}
         run: bash -c "$SETUP"
 
-      # Claude Code and sandcastle would load these from the working tree.
+      # Claude Code, opencode and sandcastle would load these from the working tree, and opencode
+      # from the user config dir, which the setup command could write.
       - name: Remove repo-supplied agent settings
-        run: rm -rf .sandcastle/.env .claude
+        run: rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode" "$HOME/.opencode"
 
       - name: Run plan agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          OPENCODE_API_KEY: ${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
         run: agent-tsx agents/plan/plan.ts
 
+      # ccusage reads Claude Code's session files, so an opencode run records no usage.
       - name: Record usage
         if: always()
-        run: /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
+        run: |
+          if [ "$HARNESS" = opencode ]; then
+            echo "Usage is not recorded for opencode runs."
+            exit 0
+          fi
+          /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
 
       - name: Collect the agent output
         if: always()

@@ -169,3 +169,27 @@ describe("resolvePrompt", () => {
     }
   });
 });
+
+// Claude Code names a plugin's skill `plugin:skill`; opencode names it by its bare frontmatter
+// name. Every central prompt that names a plugin skill gives both, in one wording.
+describe("plugin skill names in the central prompts", () => {
+  const agentsDir = path.join(import.meta.dirname, "..");
+  const prompts = fs
+    .readdirSync(agentsDir, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => [file, read(path.join(agentsDir, file)).replace(/\s+/g, " ")] as const);
+
+  it("finds the plugin skills the prompts name", () => {
+    const named = prompts.flatMap(([, text]) => [...text.matchAll(/`[\w-]+:([\w-]+)` skill/g)]);
+    assert.ok(named.length >= 8, `only ${named.length} plugin skill references found`);
+  });
+
+  for (const [file, text] of prompts) {
+    for (const match of text.matchAll(/`([\w-]+):([\w-]+)` skill/g)) {
+      it(`${file}: \`${match[1]}:${match[2]}\` also gives the bare name`, () => {
+        const expected = `\`${match[1]}:${match[2]}\` skill (just \`${match[2]}\` if skills aren't prefixed by plugin)`;
+        assert.ok(text.slice(match.index).startsWith(expected), `expected: ${expected}`);
+      });
+    }
+  }
+});
