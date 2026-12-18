@@ -289,9 +289,21 @@ jobs:
           PLUGINS: ${{ needs.prepare.outputs.plugins }}
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
+          # opencode runs the agent instead; the plugins still install, for their skills.
+          if [ "$HARNESS" = opencode ]; then npm install -g opencode-ai@1.19.6; fi
           while IFS= read -r plugin; do
             if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
           done <<< "$PLUGINS"
+
+      # opencode reads /etc/opencode last, over any user, env or project config, so the provider,
+      # its key ({env:OPENCODE_API_KEY}), the plugin skill folders and sharing/auto-update off come
+      # only from the default branch's settings. Written as root before sudo is dropped.
+      - name: Write opencode config
+        if: env.HARNESS == 'opencode'
+        run: |
+          agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
+          sudo install -d -o root -g root -m 755 /etc/opencode
+          sudo install -o root -g root -m 444 "$RUNNER_TEMP/opencode.json" /etc/opencode/opencode.json
 
       # The format pass runs the build-ticket skill, so a reformatted body matches the ticket
       # template downstream agents (and the verify agent's criteria parser) expect. It comes from
@@ -349,9 +361,10 @@ jobs:
           SETUP: ${{ needs.prepare.outputs.setup }}
         run: bash -c "$SETUP"
 
-      # Claude Code and sandcastle would load these from the working tree.
+      # Claude Code, opencode and sandcastle would load these from the working tree, and opencode
+      # from the user config dir, which the setup command could write.
       - name: Remove repo-supplied agent settings
-        run: rm -rf .sandcastle/.env .claude
+        run: rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode"
 
       - name: Run triage agent
         env:
@@ -359,9 +372,15 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: agent-tsx agents/triage/triage.ts
 
+      # ccusage reads Claude Code's session files, so an opencode run records no usage.
       - name: Record usage
         if: always()
-        run: /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
+        run: |
+          if [ "$HARNESS" = opencode ]; then
+            echo "Usage is not recorded for opencode runs."
+            exit 0
+          fi
+          /opt/agent-code/node_modules/.bin/ccusage session -j > "$OUTPUT_DIR/usage.json" || rm -f "$OUTPUT_DIR/usage.json"
 
       # Triage pushes nothing; publish ignores any bundle.
       - name: Collect the agent output

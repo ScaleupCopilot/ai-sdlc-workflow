@@ -323,6 +323,7 @@ const SHARED_STEPS = [
   "agent/Check the agent secret",
   "agent/Install agent settings",
   "agent/Install Claude Code and plugins",
+  "agent/Write opencode config",
   "agent/Check out brain tools",
   "agent/Install brain tools",
   "agent/Check out the PR head",
@@ -446,6 +447,43 @@ describe("the repo's workflows", () => {
     });
   }
 });
+
+// harness: opencode. The config must be root-owned in opencode's managed dir and written from the
+// root-owned settings before sudo is dropped; repo-supplied opencode config must be gone before
+// the agent runs.
+for (const agent of Object.keys(EXPECTED)) {
+  describe(`${agent}.yaml on harness: opencode`, () => {
+    const steps = () => (parse(read(`${agent}.yaml`)) as Workflow).jobs.agent?.steps ?? [];
+    const index = (name: string) => steps().findIndex((step) => step.name === name);
+
+    it("installs a pinned opencode only when the harness is opencode", () => {
+      const run = steps()[index("Install Claude Code and plugins")]?.run ?? "";
+      assert.match(run, /^\s*if \[ "\$HARNESS" = opencode \]; then npm install -g opencode-ai@\d+\.\d+\.\d+; fi$/m);
+    });
+
+    it("writes the opencode config root-owned into /etc/opencode, after the settings and plugins and before sudo is dropped", () => {
+      const write = index("Write opencode config");
+      assert.ok(write >= 0, "no Write opencode config step");
+      const step = steps()[write];
+      assert.equal(step.if, "env.HARNESS == 'opencode'");
+      assert.match(step.run ?? "", /agent-tsx agents\/shared\/opencode-config\.ts "\$RUNNER_TEMP\/opencode\.json"/);
+      assert.match(step.run ?? "", /sudo install -o root -g root -m 444 "\$RUNNER_TEMP\/opencode\.json" \/etc\/opencode\/opencode\.json/);
+      assert.ok(write > index("Install agent settings") && write > index("Install Claude Code and plugins"));
+      assert.ok(write < index("Drop sudo"));
+    });
+
+    it("removes repo-supplied opencode config before the agent runs", () => {
+      const run = steps()[index("Remove repo-supplied agent settings")]?.run ?? "";
+      for (const target of ["opencode.json", "opencode.jsonc", ".opencode", '"$HOME/.config/opencode"']) {
+        assert.ok(run.split(/\s+/).includes(target), `does not remove ${target}`);
+      }
+    });
+
+    it("skips ccusage on opencode", () => {
+      assert.match(steps()[index("Record usage")]?.run ?? "", /if \[ "\$HARNESS" = opencode \]; then\n\s*echo "[^"]+"\n\s*exit 0/);
+    });
+  });
+}
 
 // The consumer shims setup writes (setup/templates/) must stay the same as the dogfood wrappers
 // apart from the leading comment and the uses: line, so a consumer runs what this repo runs.
