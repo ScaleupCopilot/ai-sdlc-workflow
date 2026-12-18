@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, plugins, skills]
 created: "2026-12-17T19:08:29"
-updated: "2026-12-17T19:08:29"
+updated: "2026-12-18T12:56:55"
 ---
 
 <!-- compiled_truth -->
@@ -40,4 +40,10 @@ Related: [[label-driven-pipeline]], [[consumer-agents-config]].
   kind: decision
   summary: "Prompts load skills by qualified name via the Skill tool; claude-plugins install reads < /dev/null"
   source: chat 2026-12-17
+  affects: [prompts-name-skills-not-slash]
+
+- time: 2026-12-18T12:56:55
+  kind: decision
+  summary: "Installed plugins still did not LOAD: headless 'claude --print' reads no filesystem settings unless --setting-sources names them, so enabledPlugins and the personal skills dir were skipped. The agent() factory now wraps buildPrintCommand to inject --setting-sources user,project,local (claude harness only; opencode has no such flag)."
+  source: "issue #37; chat 2026-12-18"
   affects: [prompts-name-skills-not-slash]

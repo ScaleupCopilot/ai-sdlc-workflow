@@ -40,6 +40,19 @@ describe("agent", () => {
     );
   });
 
+  it("tells headless Claude Code to load user, project and local settings so plugins and skills load", () => {
+    // `claude --print` loads no filesystem settings unless --setting-sources says which to.
+    // Without it, enabledPlugins in ~/.claude/settings.json and the personal skills dir are
+    // never read, so the plugin skills the prompts name (e.g. compound-engineering:ce-work)
+    // and the triage build-ticket skill fail to load even though they were installed.
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "claude-token";
+    const provider = agent({ harness: "claude", model: "claude-sonnet-5-5" });
+    assert.match(
+      provider.buildPrintCommand({ prompt: "hi", dangerouslySkipPermissions: true }).command,
+      /--setting-sources user,project,local\b/,
+    );
+  });
+
   it("gives opencode on OPENCODE_API_KEY for harness opencode", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "claude-token";
     process.env.OPENCODE_API_KEY = "opencode-key";
@@ -49,6 +62,15 @@ describe("agent", () => {
     assert.match(
       provider.buildPrintCommand({ prompt: "hi", dangerouslySkipPermissions: true }).command,
       /--model 'anthropic\/claude-sonnet-5-5'/,
+    );
+  });
+
+  it("does not pass --setting-sources to opencode, which has no such flag", () => {
+    process.env.OPENCODE_API_KEY = "opencode-key";
+    const provider = agent({ harness: "opencode", model: "anthropic/claude-sonnet-5-5" });
+    assert.doesNotMatch(
+      provider.buildPrintCommand({ prompt: "hi", dangerouslySkipPermissions: true }).command,
+      /--setting-sources/,
     );
   });
 
