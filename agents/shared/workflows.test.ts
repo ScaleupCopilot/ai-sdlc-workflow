@@ -474,9 +474,17 @@ for (const agent of Object.keys(EXPECTED)) {
 
     it("removes repo-supplied opencode config before the agent runs", () => {
       const run = steps()[index("Remove repo-supplied agent settings")]?.run ?? "";
-      for (const target of ["opencode.json", "opencode.jsonc", ".opencode", '"$HOME/.config/opencode"']) {
+      for (const target of ["opencode.json", "opencode.jsonc", ".opencode", '"$HOME/.config/opencode"', '"$HOME/.opencode"']) {
         assert.ok(run.split(/\s+/).includes(target), `does not remove ${target}`);
       }
+    });
+
+    it("hands the agent only the secret its harness uses", () => {
+      const env = steps().find((step) => step.run?.includes(`agent-tsx agents/${agent}/`))?.env ?? {};
+      assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN,
+        "${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}");
+      assert.equal(env.OPENCODE_API_KEY,
+        "${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}");
     });
 
     it("skips ccusage on opencode", () => {

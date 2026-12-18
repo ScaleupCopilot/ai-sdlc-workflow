@@ -257,8 +257,8 @@ A PR's code (its install scripts, and whatever the agent runs) only ever runs
 in the agent job. That job has no GitHub token and no App key, so PR code
 can't push, comment or read either. Before the agent starts, the agent job
 deletes `.sandcastle/.env`, `.claude/`, `opencode.json`, `opencode.jsonc` and
-`.opencode/` from the working tree (and `~/.config/opencode`, which the setup
-command could write), so the repo can't change the agent's own settings.
+`.opencode/` from the working tree (and `~/.config/opencode` and `~/.opencode`,
+which the setup command could write), so the repo can't change the agent's own settings.
 
 **No `sudo` from the setup command on.** The agent job deletes the runner's
 passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`

@@ -5,15 +5,19 @@ category: decision
 status: active
 tags: [prompts, plugins, skills]
 created: "2026-12-17T19:08:29"
-updated: "2026-12-18T12:56:55"
+updated: "2026-12-18T16:23:05"
 ---
 
 <!-- compiled_truth -->
 **Skills in prompts.** Sandcastle pipes each prompt into `claude --print` on stdin. Headless
 Claude Code only expands a slash command when it is the very first thing in the input, and our
 prompts start with `# TASK`, so `/ce-plan` and the like were plain text the model often ignored.
-Prompts therefore say "Load the `<plugin>:<skill>` skill with the Skill tool and use it to ...",
-using the plugin-qualified name (e.g. `compound-engineering:ce-work`, `ponytail:ponytail-review`).
+Prompts therefore say "Load the `<plugin>:<skill>` skill with the Skill tool and use it to ...".
+Since issue #29 every reference is dual-form: "`compound-engineering:ce-work` skill (just
+`ce-work` if skills aren't prefixed by plugin)". opencode loads plugin skills from their folders
+and may name them without the plugin prefix, and one wording has to work on both harnesses.
+`prompts.test.ts` fails any prompt that names a `plugin:skill` without the bare form. See
+[[harness-setting-and-agent-factory]].
 
 **Plugin install.** `claude-plugins install` reads stdin. Inside the workflows'
 `while read plugin ... done <<< "$PLUGINS"` loop it swallowed the remaining names, so only the
@@ -46,4 +50,10 @@ Related: [[label-driven-pipeline]], [[consumer-agents-config]].
   kind: decision
   summary: "Installed plugins still did not LOAD: headless 'claude --print' reads no filesystem settings unless --setting-sources names them, so enabledPlugins and the personal skills dir were skipped. The agent() factory now wraps buildPrintCommand to inject --setting-sources user,project,local (claude harness only; opencode has no such flag)."
   source: "issue #37; chat 2026-12-18"
+  affects: [prompts-name-skills-not-slash]
+
+- time: 2026-12-18T16:23:05
+  kind: decision
+  summary: "Prompts now give each skill in dual form, qualified then bare, because opencode may load plugin skills without the plugin prefix (issue #29, OQ2)"
+  source: "issue #29"
   affects: [prompts-name-skills-not-slash]

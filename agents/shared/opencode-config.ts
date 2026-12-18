@@ -151,7 +151,9 @@ if (isCli) {
     if (!target) throw new Error("usage: opencode-config.ts <output file>");
     const settings = loadAgentsConfig();
     if (settings.harness !== "opencode") throw new Error(`harness is ${settings.harness}, not opencode`);
-    const skillDirs = pluginSkillDirs(path.join(os.homedir(), ".claude"));
+    // A skipped plugin leaves opencode without skills the prompts name, so annotate the run.
+    const skillDirs = pluginSkillDirs(path.join(os.homedir(), ".claude"), (message) =>
+      console.log(`::warning title=opencode plugin skipped::${message}`));
     fs.writeFileSync(target, `${JSON.stringify(openCodeConfig(settings, skillDirs), null, 2)}\n`);
     console.log(
       `opencode config: provider ${splitProviderModel(settings.model).provider}${settings.provider ? ` (custom, ${settings.provider.baseUrl})` : ""}, ` +

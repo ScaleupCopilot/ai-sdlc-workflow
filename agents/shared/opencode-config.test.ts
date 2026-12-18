@@ -141,6 +141,44 @@ describe("pluginSkillDirs", () => {
     assert.match(warnings.join("\n"), /"ghost@nowhere": not in the nowhere marketplace manifest/);
   });
 
+  it("resolves a bare source under metadata.pluginRoot and a string skills path from the marketplace entry", () => {
+    const home = claudeHome(
+      {
+        rooted: {
+          manifest: {
+            metadata: { pluginRoot: "./plugins" },
+            plugins: [{ name: "bare", source: "bare" }, { name: "listed", source: "./listed", skills: "./only" }],
+          },
+          files: ["plugins/bare/skills/a/SKILL.md", "listed/only/b/SKILL.md", "listed/skills/c/SKILL.md"],
+        },
+      },
+      { "bare@rooted": true, "listed@rooted": true },
+    );
+    const root = path.join(home, "plugins", "marketplaces", "rooted");
+    assert.deepEqual(pluginSkillDirs(home, quiet), [
+      path.join(root, "plugins", "bare", "skills"),
+      path.join(root, "listed", "only"),
+    ]);
+  });
+
+  it("reports a key that is not <plugin>@<marketplace>, and lists a shared folder once", () => {
+    const warnings: string[] = [];
+    const home = claudeHome(
+      {
+        dup: {
+          manifest: { plugins: [{ name: "one", source: "./" }, { name: "two", source: "./" }] },
+          files: ["skills/s/SKILL.md"],
+        },
+      },
+      { "one@dup": true, "two@dup": true, "no-marketplace": true, "@dup": true },
+    );
+    assert.deepEqual(pluginSkillDirs(home, (message) => warnings.push(message)), [
+      path.join(home, "plugins", "marketplaces", "dup", "skills"),
+    ]);
+    assert.match(warnings.join("\n"), /"no-marketplace": not <plugin>@<marketplace>/);
+    assert.match(warnings.join("\n"), /"@dup": not <plugin>@<marketplace>/);
+  });
+
   it("returns nothing when no plugins were installed", () => {
     assert.deepEqual(pluginSkillDirs(tempDir("claude-home-"), quiet), []);
   });

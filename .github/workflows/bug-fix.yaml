@@ -442,12 +442,12 @@ jobs:
       # Claude Code, opencode and sandcastle would load these from the working tree, and opencode
       # from the user config dir, which the setup command could write.
       - name: Remove repo-supplied agent settings
-        run: rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode"
+        run: rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode" "$HOME/.opencode"
 
       - name: Run bug fix agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          OPENCODE_API_KEY: ${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}
           BRANCH: ${{ needs.prepare.outputs.branch }}
         run: agent-tsx agents/bug-fix/bug-fix.ts
 
