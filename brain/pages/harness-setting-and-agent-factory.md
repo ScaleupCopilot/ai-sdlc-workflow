@@ -5,30 +5,41 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-18T13:36:30"
+updated: "2026-12-18T16:11:49"
 ---
 
 <!-- compiled_truth -->
 ## Decision
-`.agents/config.yaml` takes `harness: claude | opencode` (default `claude`). Every agent builds its CLI through one factory, `agent()` in `agents/shared/common.ts`, which replaced `claudeAgent()`. `claude` is Claude Code on `CLAUDE_CODE_OAUTH_TOKEN`, exactly as before. `opencode` is `sandcastle.opencode(model, …)` with the single `OPENCODE_API_KEY` secret in its env. `resolve-config.ts` emits `harness` as a step output, and all nine reusable workflows re-export it from `prepare.outputs`.
+`.agents/config.yaml` takes `harness: claude | opencode` (default `claude`). Every agent builds its CLI through one factory, `agent()` in `agents/shared/common.ts`, which replaced `claudeAgent()`. `claude` is Claude Code on `CLAUDE_CODE_OAUTH_TOKEN`, exactly as before. `opencode` is `sandcastle.opencode(model, …)` with the single `OPENCODE_API_KEY` secret in its env. `resolve-config.ts` emits `harness` as a step output, and all nine reusable workflows re-export it from `prepare.outputs` and set it as `HARNESS` in the agent job.
 
 ## Rules
 - With `harness: opencode`, `model` must be present in the file and in `provider/model` form. The defaulted Claude model does not count. `parse-agents-config.ts` enforces this because only it can tell a set key from a default. `checkResolved()` re-checks the form on the resolved JSON.
 - Any other harness value fails the run and lists the allowed values.
+- `provider: { base_url, name? }` declares a custom OpenAI-compatible provider, opencode only. Its id is the model's provider segment; its key is always `OPENCODE_API_KEY` (no key-variable setting: CI only ever passes that one secret); `base_url` must be https. Shipped on the issue author's call (OQ1 on #29: "ship schema now"), so LSI-Demo's Ollama Cloud case works without a follow-up.
+
+## CI runtime for opencode (issue #29)
+- Both `workflow_call` secrets are optional. A "Check the agent secret" step (`agent-tools/check-agent-secret.sh`) fails the agent job before settings, setup or the agent when the harness's secret is missing, naming it. It receives `secrets.X != ''`, never the value; only the agent step holds a raw secret (a workflows.test.ts rule).
+- The agent job installs `opencode-ai@1.19.6` on opencode and still runs `claude-plugins install`, so the plugin skills exist on disk.
+- The opencode config is written by `agents/shared/opencode-config.ts`, as root before sudo is dropped, to `/etc/opencode/opencode.json`: opencode's managed config, read last, over user/env/project config. It sets `provider.<id>.options.apiKey = "{env:OPENCODE_API_KEY}"`, `share: "disabled"`, `autoupdate: false`, and `skills.paths` = the enabled plugins' skill folders (found from `~/.claude/settings.json` enabledPlugins + the marketplace manifests; a plugin.json `skills` list replaces the default `skills/`). opencode does not scan `~/.claude/plugins`, but does scan `~/.claude/skills`, where the vendored skills already go.
+- Key names are opencode 1.19.x's (`provider`/`options`/`share`/`autoupdate`/`skills.paths`). opencode's current docs show a newer format (`providers`/`settings`/`update`) that 1.19.x silently drops, so a version bump must re-check the schema.
+- Prompts name plugin skills in dual form: `` `plugin:skill` skill (just `skill` if skills aren't prefixed by plugin) `` (OQ2 on #29). opencode resolves skills by bare frontmatter name; a prompts.test.ts rule holds every prompt to the wording.
+- The removal step also deletes `opencode.json`, `opencode.jsonc`, `.opencode/` and `~/.config/opencode`. `ccusage` is skipped on opencode with a log line.
+- `opencode run` without `--attach` runs in-process, so `{env:…}` resolves from the agent step's env.
 
 ## Structured output under opencode: a single-run extraction path (issue #28)
-`runWithExtraction` chooses its path per capability, not per harness name. When the provider can resume a session (`sessionStorage` populated and `captureSessions: true` — Claude Code), it keeps the two-run produce-then-extract path (see [[produce-then-extract]]). When it cannot (opencode has no `sessionStorage` and `captureSessions: false`), it takes a single-run path: ONE run whose prompt is the task prompt.md followed by the central extraction instructions, with `completionSignal` set to the output's closing tag; the tagged block is parsed out of the transcript by a repairing parser (`agents/shared/agent-json.ts` — strips code fences and prose, repairs trailing commas and literal control chars in strings) and validated against the agent's existing schema. So under opencode all nine agents can run, including plan, triage, review, verify, implement-pr and update-branch. On the single-run path there are no resumed retries, so `maxRetries` applies only to the Claude path. When the single run's output can't be parsed or fails validation, the raw transcript is written to `OUTPUT_DIR/extraction_raw.txt` and the agent fails (the "review posts its raw text instead of failing" variant was left as an open product question).
+`runWithExtraction` chooses its path per capability, not per harness name. When the provider can resume a session (`sessionStorage` populated and `captureSessions: true` — Claude Code), it keeps the two-run produce-then-extract path (see [[produce-then-extract]]). When it cannot (opencode), it takes a single-run path: ONE run whose prompt is the task prompt.md followed by the central extraction instructions, with `completionSignal` set to the output's closing tag; the tagged block is parsed by a repairing parser (`agents/shared/agent-json.ts`) and validated against the agent's schema. `maxRetries` applies only to the Claude path. On a parse/validation failure the raw transcript goes to `OUTPUT_DIR/extraction_raw.txt` and the agent fails.
 
 ## Why
 - One factory keeps the harness choice in a single place, so adding a harness never touches the ten call sites again.
 - No opencode default model: a Claude model name means nothing to opencode, and guessing a provider would fail at runtime instead of at config time.
-- The resume check is per capability so a future resumable harness takes the stronger two-run path automatically, with no code change.
+- The resume check is per capability so a future resumable harness takes the stronger two-run path automatically.
+- The managed `/etc/opencode` file, not an `OPENCODE_CONFIG` file, because project and `.opencode` config outrank `OPENCODE_CONFIG`; the managed dir outranks everything a PR could write.
 
-## Not done here (left for opencode-workflow-runtime)
-- Installing the opencode CLI, passing the secret into the agent step, and mapping `OPENCODE_API_KEY` to the provider's own variable name. Until then `harness: opencode` validates but cannot run end-to-end; SETUP.md says so. Issue #28 made the extraction path work; it did not make opencode runnable in CI.
-- The custom OpenAI-compatible `provider` block (base URL, key variable), which the issue's user answered as option b. `sandcastle.opencode` has no base-URL option, so the block would do nothing until the runtime writes opencode's config file.
+## Not done
+- No live opencode run has been made yet (the VERIFY-WORKFLOWS.md opencode smoke). opencode receives the prompt as an argv argument, so very large prompts may hit OS limits (`large-context-as-files`).
+- opencode usage reporting; the setup CLI's harness prompt and secret check (`setup-cli-harness-choice`).
 
-Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce-then-extract]].
+Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce-then-extract]], [[prompts-name-skills-not-slash]], [[no-token-in-agent-step]].
 
 
 ## Timeline
@@ -61,4 +72,16 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce
   kind: reversal
   summary: "Lifted the 'opencode cannot run structured-output agents' constraint: a single-run extraction path in runWithExtraction now serves non-resumable harnesses"
   source: "issue #28"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-18T16:11:49
+  kind: decision
+  summary: "opencode is runnable in CI (issue #29)"
+  source: "issue #29"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-18T16:11:49
+  kind: decision
+  summary: "opencode runnable in CI: optional secrets + in-job check, opencode-ai@1.19.6, root-owned /etc/opencode config with plugin skill paths, custom provider setting, dual-form skill names"
+  source: "issue #29"
   affects: [harness-setting-and-agent-factory]
