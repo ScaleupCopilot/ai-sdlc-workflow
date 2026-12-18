@@ -53,10 +53,29 @@ npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
 | `--agents a,b` | Install only these agents. Use it only on the first run, before `.agents/config.yaml` exists. After that, edit `agents:` in that file. |
 | `--repo owner/name` | Set up this GitHub repo. Needed when the checkout's remotes point at more than one repo (a fork with an `upstream` remote) and no `gh repo set-default` is set. |
 | `--no-input` | Don't ask for missing secrets; only report them. |
+| `--skills-only` | Only copy the vendored skills into `.claude/skills/` and stop. See ["Install the skills on their own"](#install-the-skills-on-their-own). |
 | `--help` | Show the options. |
 
 The agent names are `plan`, `implement`, `bug-fix`, `implement-pr`, `review`, `verify`,
 `update-branch`, `feature-map` and `triage`.
+
+## Install the skills on their own
+
+This repo vendors a few Claude Code skills (in its `skills/` directory) that the agents use on the
+CI runner. To use them in your own interactive Claude Code sessions in a repo, install them into that
+repo on their own — without running (or re-running) the full setup:
+
+```sh
+npx 'github:ScaleupCopilot/ai-sdlc-workflow#v1' setup --skills-only
+```
+
+This copies every vendored skill into `.claude/skills/<skill>/`, where Claude Code discovers
+project-scoped skills. It does nothing else: no shims, no `.agents/`, no labels, and no GitHub calls,
+so it needs neither the App nor a `gh` login and works offline. Re-running refreshes the installed
+skills to the version you ran — if you edited a file under `.claude/skills/`, the refresh overwrites
+it, since these are vendored upstream copies. Add `--dry-run` to see what it would copy without
+writing anything. Commit the `.claude/skills/` files if you want them shared with everyone on the
+repo.
 
 ## What it changes
 

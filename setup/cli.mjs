@@ -12,6 +12,7 @@ import { applyFiles, planFiles, readSelection } from "./files.mjs";
 import { REPO_NAME, checkReadiness, checkRef, createLabels, ghRunner, planLabels, resolveRepo } from "./github.mjs";
 import { AGENT_NAMES, CENTRAL_REPO } from "./manifest.mjs";
 import { isValidRef, refForVersion } from "./shims.mjs";
+import { planSkills } from "./skills.mjs";
 
 export const USAGE = `Usage: npx 'github:${CENTRAL_REPO}#v1' setup [options]
 
@@ -26,6 +27,9 @@ Options:
                      .agents/config.yaml). Names: ${AGENT_NAMES.join(", ")}
   --repo owner/name  set up this GitHub repo (needed when remotes point at several repos)
   --no-input         don't ask for missing secrets; only report them
+  --skills-only      only copy the vendored skills into .claude/skills/ and stop: no shims, no
+                     .agents/, no labels, no GitHub. Re-running refreshes the skills. Ignores the
+                     workflow-setup flags (--pin, --ref, --agents, --repo, --no-input).
   --help             show this help
 `;
 
@@ -34,7 +38,7 @@ export class SetupError extends Error {}
 
 /**
  * @param {string[]} argv the arguments after the command name
- * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, repo?: string, agents?: string[], noInput: boolean }}
+ * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, repo?: string, agents?: string[], noInput: boolean, skillsOnly: boolean }}
  */
 export const parseOptions = (argv) => {
   /** @type {ReturnType<typeof parseArgs>} */
@@ -49,6 +53,7 @@ export const parseOptions = (argv) => {
         repo: { type: "string" },
         agents: { type: "string" },
         "no-input": { type: "boolean", default: false },
+        "skills-only": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
       },
       allowPositionals: true,
@@ -81,6 +86,7 @@ export const parseOptions = (argv) => {
     repo: typeof values.repo === "string" ? values.repo : undefined,
     agents,
     noInput: values["no-input"] === true,
+    skillsOnly: values["skills-only"] === true,
   };
 };
 
@@ -152,6 +158,29 @@ export const main = async ({
     }
 
     const repoDir = gitTopLevel(cwd);
+
+    // --skills-only is a pure local file copy: no repo resolution, no gh, no central-repo guard.
+    if (options.skillsOnly) {
+      const skillActions = planSkills(repoDir);
+      if (!options.dryRun) applyFiles(repoDir, skillActions);
+      out(`Installing the vendored skills into ${repoDir}/.claude/skills/.`);
+      if (options.dryRun) out("Dry run: nothing is written.");
+      // The workflow-setup flags do nothing in this mode; say so rather than silently ignoring them.
+      const ignored = [
+        options.pin !== "major" && "--pin",
+        options.ref !== undefined && "--ref",
+        options.agents !== undefined && "--agents",
+        options.repo !== undefined && "--repo",
+        options.noInput && "--no-input",
+      ].filter((flag) => typeof flag === "string");
+      if (ignored.length > 0) out(`Ignoring ${ignored.join(", ")}: --skills-only installs skills only.`);
+      out("");
+      out("Skills");
+      if (skillActions.length === 0) out("  (none found to install)");
+      for (const action of skillActions) out(actionLine(action, options.dryRun));
+      return 0;
+    }
+
     let repo;
     try {
       repo = resolveRepo(gh, { repo: options.repo, remoteOutput: gitRemotes(repoDir) });

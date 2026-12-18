@@ -114,6 +114,11 @@ The quickest way is the `setup` command. From inside the repo, run
 and the labels, and checks the App, the variable and the secrets. See
 [CONSUMER-SETUP.md](CONSUMER-SETUP.md). The steps below do the same by hand.
 
+To install just the vendored skills into a repo (for interactive Claude Code sessions, not the
+agents), run the same command with `--skills-only`: it copies `skills/` into `.claude/skills/` and
+does nothing else — no App or token needed. See
+[CONSUMER-SETUP.md, "Install the skills on their own"](CONSUMER-SETUP.md#install-the-skills-on-their-own).
+
 1. **Set up the App** for the repo (see "One-time setup" below).
 2. **Copy the wrappers** you want from this repo's `.github/workflows/agent-*.yaml`
    into your repo's `.github/workflows/`, and change each `uses:` from

@@ -9,7 +9,8 @@
   "files": [
     "bin/",
     "setup/*.mjs",
-    "setup/templates/"
+    "setup/templates/",
+    "skills/"
   ],
   "engines": {
     "node": ">=22"

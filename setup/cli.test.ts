@@ -95,8 +95,13 @@ const snapshot = (dir: string): Record<string, string> => {
 describe("parseOptions", () => {
   it("reads every option", () => {
     assert.deepEqual(parseOptions(["setup", "--dry-run", "--pin", "minor", "--ref", "v2", "--repo", "acme/widgets", "--agents", "review, verify", "--no-input"]), {
-      help: false, dryRun: true, pin: "minor", ref: "v2", repo: "acme/widgets", agents: ["review", "verify"], noInput: true,
+      help: false, dryRun: true, pin: "minor", ref: "v2", repo: "acme/widgets", agents: ["review", "verify"], noInput: true, skillsOnly: false,
     });
+  });
+
+  it("reads --skills-only", () => {
+    assert.equal(parseOptions(["setup", "--skills-only"]).skillsOnly, true);
+    assert.equal(parseOptions(["setup"]).skillsOnly, false);
   });
 
   it("shows help with no command or --help", () => {
@@ -240,5 +245,52 @@ describe("setup command", () => {
   it("reminds a public repo about the pull_request_target policy", async () => {
     const result = await run(tempRepo(), ["setup", "--dry-run"], fakeGh({ visibility: "PUBLIC" }));
     assert.match(result.output, /public: allow pull_request_target/);
+  });
+});
+
+describe("setup --skills-only", () => {
+  const skillPaths = (dir: string) =>
+    Object.keys(snapshot(dir)).filter((p) => p.startsWith(path.join(".claude", "skills") + path.sep));
+
+  it("installs the vendored skills under .claude/skills/ and nothing else, with no gh calls", async () => {
+    const repo = tempRepo();
+    const gh = fakeGh();
+    const result = await run(repo, ["setup", "--skills-only"], gh);
+    assert.equal(result.code, 0, result.output);
+
+    // The real vendored skills land under .claude/skills/.
+    assert.ok(fs.existsSync(path.join(repo, ".claude/skills/build-ticket/SKILL.md")), result.output);
+    assert.ok(fs.existsSync(path.join(repo, ".claude/skills/build-feature-map/SKILL.md")), result.output);
+
+    // No shims, no .agents/, no labels, no GitHub.
+    assert.ok(!fs.existsSync(path.join(repo, ".github")), "wrote a shim");
+    assert.ok(!fs.existsSync(path.join(repo, ".agents")), "seeded .agents/");
+    assert.deepEqual(gh.calls, [], "made a gh call");
+    assert.equal(gh.labels.size, 0);
+    assert.match(result.output, /Skills/);
+    assert.match(result.output, /created\s+\.claude\/skills\/build-ticket\/SKILL\.md/);
+
+    // A second run reports everything unchanged.
+    const second = await run(repo, ["setup", "--skills-only"], gh);
+    assert.equal(second.code, 0, second.output);
+    assert.doesNotMatch(second.output, /^\s+(created|updated)\s/m);
+  });
+
+  it("writes nothing on a dry run", async () => {
+    const repo = tempRepo();
+    const gh = fakeGh();
+    const before = snapshot(repo);
+    const result = await run(repo, ["setup", "--skills-only", "--dry-run"], gh);
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(snapshot(repo), before);
+    assert.deepEqual(gh.calls, []);
+    assert.match(result.output, /would create\s+\.claude\/skills\/build-ticket\/SKILL\.md/);
+  });
+
+  it("a normal run installs no skills (out-of-scope guard)", async () => {
+    const repo = tempRepo();
+    const result = await run(repo, ["setup"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(skillPaths(repo), []);
   });
 });
