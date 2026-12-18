@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-18T07:16:54"
+updated: "2026-12-18T07:25:15"
 ---
 
 <!-- compiled_truth -->
@@ -15,6 +15,9 @@ updated: "2026-12-18T07:16:54"
 ## Rules
 - With `harness: opencode`, `model` must be present in the file and in `provider/model` form. The defaulted Claude model does not count. `parse-agents-config.ts` enforces this because only it can tell a set key from a default. `checkResolved()` re-checks the form on the resolved JSON.
 - Any other harness value fails the run and lists the allowed values.
+
+## Constraint: opencode cannot run structured-output agents
+`runWithExtraction` (produce run, then a resumed extraction run — see [[produce-then-extract]]) needs a provider that can resume a session. Sandcastle's opencode provider has no `sessionStorage` and `captureSessions: false`, so it cannot resume. `runWithExtraction` refuses such a provider before the produce run starts, instead of failing after spending a full run. So under opencode only implement, bug-fix and feature-map can run; plan, triage, review, verify, implement-pr and update-branch cannot. Lifting this needs either sandcastle session support for opencode or a single-run extraction path. The runtime ticket does not cover it.
 
 ## Why
 - One factory keeps the harness choice in a single place, so adding a harness never touches the ten call sites again.
@@ -39,4 +42,10 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]].
   kind: decision
   summary: Filled in the decision the agent run left as a template stub
   source: "issue #27"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-18T07:25:15
+  kind: decision
+  summary: "Added the constraint that opencode cannot run agents using runWithExtraction (no session resume); found in code review"
+  source: "issue #27 code review"
   affects: [harness-setting-and-agent-factory]
