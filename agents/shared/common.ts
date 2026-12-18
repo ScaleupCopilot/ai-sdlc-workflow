@@ -99,11 +99,32 @@ export const agent = (
       },
     });
   }
-  return sandcastle.claudeCode(config.model, {
+  const claude = sandcastle.claudeCode(config.model, {
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
     },
   });
+  // Headless `claude --print` loads no filesystem settings unless told which sources to read.
+  // Without this the enabledPlugins in ~/.claude/settings.json and the personal skills dir are
+  // never loaded, so the plugins the workflows install and the skills the prompts name (e.g.
+  // compound-engineering:ce-work, the triage build-ticket skill) silently fail to load.
+  // Sandcastle builds the command and exposes no flag for this, so wrap buildPrintCommand.
+  const buildPrintCommand: typeof claude.buildPrintCommand = (args) => {
+    const printCommand = claude.buildPrintCommand(args);
+    const command = printCommand.command.replace(
+      /^claude /,
+      "claude --setting-sources user,project,local ",
+    );
+    // If the prefix ever stops matching, the flag is silently dropped and plugins/skills go
+    // un-loaded. Fail loudly so a future sandcastle command-shape change surfaces here.
+    if (command === printCommand.command) {
+      throw new Error(
+        `expected claude print command to start with "claude ", got: ${printCommand.command}`,
+      );
+    }
+    return { ...printCommand, command };
+  };
+  return { ...claude, buildPrintCommand };
 };
 
 export const standardSchema = <T>(
