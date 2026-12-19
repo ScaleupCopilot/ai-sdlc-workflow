@@ -61,7 +61,7 @@ export async function runWithExtraction<T>(
   }
 
   const produce = await runFn(produceOptions);
-  // A required skill that would not load fails the run before extraction (KTD10).
+  // A required skill that would not load fails the run before extraction.
   assertSkillsLoaded();
   const sessionId = produce.iterations.at(-1)?.sessionId;
 
@@ -139,7 +139,7 @@ async function runSingle<T>(
     });
   }
 
-  // A required skill that would not load fails the run before parsing (KTD10).
+  // A required skill that would not load fails the run before parsing.
   assertSkillsLoaded();
 
   try {

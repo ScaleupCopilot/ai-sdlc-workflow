@@ -63,7 +63,7 @@ const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.tes
 /**
  * What "Remove repo-supplied agent settings" must delete besides .sandcastle/.env and .claude:
  * the user settings and every skill or plugin folder either harness scans, which the setup command
- * could write (KTD8). The agent then loads only the root-owned plugins in /opt/agent-plugins.
+ * could write. The agent then loads only the root-owned plugins in /opt/agent-plugins.
  */
 const REMOVED_SKILL_PATHS = [
   '"$HOME/.claude/settings.json"',

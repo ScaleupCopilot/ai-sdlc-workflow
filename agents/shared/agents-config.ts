@@ -60,7 +60,12 @@ export const PLUGIN_ENTRY_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
 // Owner: GitHub's rules (letters, digits, inner hyphens). Repo and plugin: letters, digits, `.`,
 // `_`, `-`. Ref: the same plus `/`, not starting with `-` or `/`. Kept narrow because later
 // steps pass these to git and use them in paths.
-const PLUGIN_ENTRY = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+):([A-Za-z0-9._-]+)(?:@([A-Za-z0-9._][A-Za-z0-9._/-]*))?$/;
+
+/** Regex source for a plugin name, unanchored. */
+export const PLUGIN_NAME_PATTERN = String.raw`[A-Za-z0-9._-]+`;
+/** Regex source for `<owner>/<repo>`, unanchored. */
+export const PLUGIN_REPO_PATTERN = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+`;
+const PLUGIN_ENTRY = new RegExp(String.raw`^(${PLUGIN_REPO_PATTERN}):(${PLUGIN_NAME_PATTERN})(?:@([A-Za-z0-9._][A-Za-z0-9._/-]*))?$`);
 
 /** Parses `<owner>/<repo>:<plugin>[@<ref>]`, or returns null when the text is not in that form. */
 export const parsePluginEntry = (text: string): PluginEntry | null => {

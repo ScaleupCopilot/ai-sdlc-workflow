@@ -36,12 +36,11 @@ const git = (dir: string, ...args: string[]) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-/** Fixture repos live at `<root>/<owner>/<repo>`; `gitUrl` maps `<owner>/<repo>` to them. */
+/** Fixture repos live at `<root>/<owner>/<repo>`; `url` maps `<owner>/<repo>` to them. */
 const fixtures = () => {
   const root = tempDir("plugin-repos-");
   const dirOf = (repo: string) => path.join(root, repo);
   return {
-    gitUrl: (repo: string) => `file://${dirOf(repo)}`,
     url: (repo: string) => `file://${dirOf(repo)}`,
     /** Commits `files` (path -> content, objects as JSON) to `repo`, creating it; returns the SHA. */
     commit: (repo: string, files: Record<string, unknown>, symlinks: Record<string, string> = {}) => {
@@ -67,27 +66,40 @@ const fixtures = () => {
 const pluginJson = (name: string) => ({ name, version: "1.0.0" });
 const SCRIPT = path.join(import.meta.dirname, "../../agent-tools/install-plugins.sh");
 
+interface InstallSetup {
+  /** The fixture repos entries are fetched from; default: a fresh, empty set. */
+  readonly repos?: ReturnType<typeof fixtures>;
+  /** The generated agent-skills plugin's sources; omitted, it is not generated. */
+  readonly agentSkills?: AgentSkillsSources;
+}
+
+/** installPlugins options for a fresh target and scratch folder, fetching over file://. */
+const installOptions = ({ repos = fixtures(), agentSkills }: InstallSetup, entries: PluginEntry[]) => ({
+  entries,
+  workDir: tempDir("plugin-work-"),
+  targetDir: path.join(tempDir("agent-plugins-"), "opt", "agent-plugins"),
+  script: SCRIPT,
+  scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" },
+  gitUrl: repos.url,
+  allowFileUrls: true,
+  agentSkills,
+});
+
 /** Runs installPlugins into a fresh target; returns the target and the manifest. */
-const install = (repos: ReturnType<typeof fixtures>, entries: PluginEntry[]) => {
-  const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
-  const manifest = installPlugins({
-    entries,
-    workDir: tempDir("plugin-work-"),
-    targetDir,
-    script: SCRIPT,
-    scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" },
-    gitUrl: repos.gitUrl,
-    allowFileUrls: true,
-  });
-  return { targetDir, manifest };
+const install = (setup: InstallSetup, entries: PluginEntry[] = []) => {
+  const options = installOptions(setup, entries);
+  return { targetDir: options.targetDir, manifest: installPlugins(options) };
 };
 
-/** Runs installPlugins expecting a failure; returns the message and whether a target appeared. */
-const installFails = (repos: ReturnType<typeof fixtures>, entries: PluginEntry[]) => {
-  const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
-  const workDir = tempDir("plugin-work-");
+/**
+ * Runs installPlugins expecting a failure; checks that no plugins folder appeared and the scratch
+ * folder is gone, and returns the message.
+ */
+const installFails = (setup: InstallSetup, entries: PluginEntry[] = []) => {
+  const options = installOptions(setup, entries);
+  const { targetDir, workDir } = options;
   try {
-    installPlugins({ entries, workDir, targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.gitUrl, allowFileUrls: true });
+    installPlugins(options);
   } catch (error) {
     assert.equal(fs.existsSync(targetDir), false, "a failed install leaves no plugins folder");
     assert.equal(fs.existsSync(workDir), false, "a failed install removes its scratch folder");
@@ -113,7 +125,7 @@ describe("installPlugins", () => {
       "plugins/ponytail/skills/not-a-skill/README.md": "x",
       "plugins/other/skills/x/SKILL.md": "# other",
     });
-    const { targetDir, manifest } = install(repos, [entry("moxy/plugins", "ponytail")]);
+    const { targetDir, manifest } = install({ repos }, [entry("moxy/plugins", "ponytail")]);
     const dir = path.join(targetDir, "ponytail");
     assert.deepEqual(only(manifest.plugins), {
       name: "ponytail",
@@ -137,7 +149,7 @@ describe("installPlugins", () => {
       "plugins/bare/.claude-plugin/plugin.json": pluginJson("bare"),
       "plugins/bare/skills/a/SKILL.md": "# a",
     });
-    const { manifest } = install(repos, [entry("o/m", "bare")]);
+    const { manifest } = install({ repos }, [entry("o/m", "bare")]);
     assert.deepEqual(only(manifest.plugins).skills, ["a"]);
   });
 
@@ -148,7 +160,7 @@ describe("installPlugins", () => {
       ".claude-plugin/plugin.json": pluginJson("compound-engineering"),
       "skills/ce-plan/SKILL.md": "# plan",
     });
-    const { targetDir, manifest } = install(repos, [entry("every/ce", "compound-engineering")]);
+    const { targetDir, manifest } = install({ repos }, [entry("every/ce", "compound-engineering")]);
     assert.deepEqual(only(manifest.plugins).skills, ["ce-plan"]);
     assert.equal(fs.existsSync(path.join(targetDir, "compound-engineering", ".git")), false);
   });
@@ -162,7 +174,7 @@ describe("installPlugins", () => {
         plugins: [{ name: "mattpocock-skills", source: { source: "url", url: repos.url("matt/skills"), sha: old } }],
       },
     });
-    const { targetDir, manifest } = install(repos, [entry("anthropics/official", "mattpocock-skills")]);
+    const { targetDir, manifest } = install({ repos }, [entry("anthropics/official", "mattpocock-skills")]);
     const plugin = only(manifest.plugins);
     assert.equal(plugin.commit, old);
     assert.deepEqual(plugin.skills, ["pr"]);
@@ -174,7 +186,7 @@ describe("installPlugins", () => {
     repos.commit("gh/plugin", { ".claude-plugin/plugin.json": pluginJson("ghp") });
     const head = repos.commit("gh/plugin", { "skills/s/SKILL.md": "# s" });
     repos.commit("o/m", { ".claude-plugin/marketplace.json": { plugins: [{ name: "ghp", source: { source: "github", repo: "gh/plugin" } }] } });
-    const plugin = only(install(repos, [entry("o/m", "ghp")]).manifest.plugins);
+    const plugin = only(install({ repos }, [entry("o/m", "ghp")]).manifest.plugins);
     assert.equal(plugin.commit, head);
     assert.deepEqual(plugin.skills, ["s"]);
   });
@@ -189,7 +201,7 @@ describe("installPlugins", () => {
     repos.commit("o/m", {
       ".claude-plugin/marketplace.json": { plugins: [{ name: "sub", source: { source: "url", url: repos.url("mono/repo"), path: "packages/p", sha } }] },
     });
-    const { targetDir, manifest } = install(repos, [entry("o/m", "sub")]);
+    const { targetDir, manifest } = install({ repos }, [entry("o/m", "sub")]);
     assert.deepEqual(only(manifest.plugins).skills, ["inner"]);
     assert.equal(fs.existsSync(path.join(targetDir, "sub", "packages")), false);
   });
@@ -206,12 +218,12 @@ describe("installPlugins", () => {
     repos.branch("o/m", "stable");
     repos.commit("o/m", files("second"));
     for (const ref of [first, "v1", "stable"]) {
-      const plugin = only(install(repos, [entry("o/m", "p", ref)]).manifest.plugins);
+      const plugin = only(install({ repos }, [entry("o/m", "p", ref)]).manifest.plugins);
       assert.equal(plugin.commit, first, ref);
       assert.equal(plugin.ref, ref);
       assert.deepEqual(plugin.skills, ["first"], ref);
     }
-    assert.deepEqual(only(install(repos, [entry("o/m", "p")]).manifest.plugins).skills, ["first", "second"]);
+    assert.deepEqual(only(install({ repos }, [entry("o/m", "p")]).manifest.plugins).skills, ["first", "second"]);
   });
 
   it("installs a plugin with no skills, with empty skill lists", () => {
@@ -221,7 +233,7 @@ describe("installPlugins", () => {
       "external_plugins/context7/.claude-plugin/plugin.json": pluginJson("context7"),
       "external_plugins/context7/.mcp.json": { mcpServers: {} },
     });
-    const plugin = only(install(repos, [entry("anthropics/official", "context7")]).manifest.plugins);
+    const plugin = only(install({ repos }, [entry("anthropics/official", "context7")]).manifest.plugins);
     assert.deepEqual([plugin.skillDirs, plugin.skills], [[], []]);
   });
 
@@ -233,7 +245,7 @@ describe("installPlugins", () => {
       "skills/engineering/pr/SKILL.md": "# pr",
       "skills/in-progress/ea/SKILL.md": "# ea",
     });
-    const { targetDir, manifest } = install(repos, [entry("o/m", "m")]);
+    const { targetDir, manifest } = install({ repos }, [entry("o/m", "m")]);
     const plugin = only(manifest.plugins);
     assert.deepEqual(plugin.skillDirs, [path.join(targetDir, "m", "skills", "engineering", "pr")]);
     assert.deepEqual(plugin.skills, ["pr"]);
@@ -250,7 +262,7 @@ describe("installPlugins", () => {
       ".claude-plugin/marketplace.json": { plugins: [{ name: "b", source: "./" }] },
       ".claude-plugin/plugin.json": pluginJson("b"),
     });
-    const { targetDir, manifest } = install(repos, [entry("o/a", "a"), entry("o/b", "b")]);
+    const { targetDir, manifest } = install({ repos }, [entry("o/a", "a"), entry("o/b", "b")]);
     assert.deepEqual(manifest.plugins.map((plugin) => plugin.name), ["a", "b"]);
     assert.deepEqual(manifest.plugins[0].skills, ["s"]);
     const copied = path.join(targetDir, "a", "skills", "s");
@@ -265,36 +277,36 @@ describe("installPlugins", () => {
     it("when the ref is missing", () => {
       const repos = fixtures();
       marketplace(repos, [{ name: "p", source: "./" }], { ".claude-plugin/plugin.json": pluginJson("p") });
-      assert.match(installFails(repos, [entry("o/m", "p", "no-such-branch")]), /plugin p .*ref no-such-branch not found/);
-      assert.match(installFails(repos, [entry("o/m", "p", "0".repeat(40))]), new RegExp(`plugin p .*ref ${"0".repeat(40)} not found`));
+      assert.match(installFails({ repos }, [entry("o/m", "p", "no-such-branch")]), /plugin p .*ref no-such-branch not found/);
+      assert.match(installFails({ repos }, [entry("o/m", "p", "0".repeat(40))]), new RegExp(`plugin p .*ref ${"0".repeat(40)} not found`));
     });
 
     it("when the repo is missing, as not found or private", () => {
-      assert.match(installFails(fixtures(), [entry("ghost/repo", "p")]), /plugin p .*not found or private/);
+      assert.match(installFails({}, [entry("ghost/repo", "p")]), /plugin p .*not found or private/);
     });
 
     it("when a later plugin fails, leaving the earlier one uninstalled too", () => {
       const repos = fixtures();
       marketplace(repos, [{ name: "p", source: "./" }], { ".claude-plugin/plugin.json": pluginJson("p") });
-      assert.match(installFails(repos, [entry("o/m", "p"), entry("ghost/repo", "q")]), /plugin q /);
+      assert.match(installFails({ repos }, [entry("o/m", "p"), entry("ghost/repo", "q")]), /plugin q /);
     });
 
     it("when the marketplace has no such plugin", () => {
       const repos = fixtures();
       marketplace(repos, [{ name: "other", source: "./" }]);
-      assert.match(installFails(repos, [entry("o/m", "p")]), /plugin p .*marketplace has no plugin named p/);
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p .*marketplace has no plugin named p/);
     });
 
     it("when the repo is not a marketplace", () => {
       const repos = fixtures();
       repos.commit("o/m", { "README.md": "x" });
-      assert.match(installFails(repos, [entry("o/m", "p")]), /plugin p .*no valid \.claude-plugin\/marketplace\.json/);
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p .*no valid \.claude-plugin\/marketplace\.json/);
     });
 
     it("when a strict: false entry has no plugin.json", () => {
       const repos = fixtures();
       marketplace(repos, [{ name: "p", source: "./p", strict: false }], { "p/skills/s/SKILL.md": "# s" });
-      assert.match(installFails(repos, [entry("o/m", "p")]), /plugin p .*no valid \.claude-plugin\/plugin\.json.*strict: false/);
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p .*no valid \.claude-plugin\/plugin\.json.*strict: false/);
     });
 
     it("when the source is npm or git-subdir", () => {
@@ -303,14 +315,14 @@ describe("installPlugins", () => {
         { name: "n", source: { source: "npm", package: "x" } },
         { name: "g", source: { source: "git-subdir", url: "https://example.com/x.git", path: "p" } },
       ]);
-      assert.match(installFails(repos, [entry("o/m", "n")]), /plugin n: source type "npm" is not supported/);
-      assert.match(installFails(repos, [entry("o/m", "g")]), /plugin g: source type "git-subdir" is not supported/);
+      assert.match(installFails({ repos }, [entry("o/m", "n")]), /plugin n: source type "npm" is not supported/);
+      assert.match(installFails({ repos }, [entry("o/m", "g")]), /plugin g: source type "git-subdir" is not supported/);
     });
 
     it("when plugin.json's name differs from the entry name", () => {
       const repos = fixtures();
       marketplace(repos, [{ name: "p", source: "./" }], { ".claude-plugin/plugin.json": pluginJson("renamed") });
-      assert.match(installFails(repos, [entry("o/m", "p")]), /plugin p .*plugin\.json name "renamed" must equal the entry name p/);
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p .*plugin\.json name "renamed" must equal the entry name p/);
     });
 
     it("when a source or skills path leaves its repo, or a url is not https", () => {
@@ -321,16 +333,16 @@ describe("installPlugins", () => {
         { name: "http", source: { source: "url", url: "http://example.com/x.git" } },
         { name: "sha", source: { source: "github", repo: "o/m", sha: "abc" } },
       ], { ".claude-plugin/plugin.json": pluginJson("skills") });
-      assert.match(installFails(repos, [entry("o/m", "up")]), /plugin up: source \.\.\/elsewhere is outside the marketplace repo/);
-      assert.match(installFails(repos, [entry("o/m", "skills")]), /plugin skills .*skills path \.\.\/outside is outside the plugin folder/);
+      assert.match(installFails({ repos }, [entry("o/m", "up")]), /plugin up: source \.\.\/elsewhere is outside the marketplace repo/);
+      assert.match(installFails({ repos }, [entry("o/m", "skills")]), /plugin skills .*skills path \.\.\/outside is outside the plugin folder/);
       const strictRepos = fixtures();
       strictRepos.commit("o/m", { ".claude-plugin/marketplace.json": { plugins: [{ name: "file", source: { source: "url", url: repos.url("o/m") } }] } });
       assert.throws(
-        () => installPlugins({ entries: [entry("o/m", "file")], workDir: tempDir("w-"), targetDir: path.join(tempDir("t-"), "p"), script: SCRIPT, gitUrl: strictRepos.gitUrl }),
+        () => installPlugins({ entries: [entry("o/m", "file")], workDir: tempDir("w-"), targetDir: path.join(tempDir("t-"), "p"), script: SCRIPT, gitUrl: strictRepos.url }),
         /plugin file .*source url file:.* is not https:\/\//,
       );
-      assert.match(installFails(repos, [entry("o/m", "http")]), /plugin http .*source url http:\/\/example\.com\/x\.git is not https:\/\//);
-      assert.match(installFails(repos, [entry("o/m", "sha")]), /plugin sha: source sha must be a full 40-character commit SHA/);
+      assert.match(installFails({ repos }, [entry("o/m", "http")]), /plugin http .*source url http:\/\/example\.com\/x\.git is not https:\/\//);
+      assert.match(installFails({ repos }, [entry("o/m", "sha")]), /plugin sha: source sha must be a full 40-character commit SHA/);
     });
 
     it("when a symlink points outside its repo", () => {
@@ -341,7 +353,7 @@ describe("installPlugins", () => {
         ".claude-plugin/marketplace.json": { plugins: [{ name: "p", source: "./" }] },
         ".claude-plugin/plugin.json": pluginJson("p"),
       }, { "skills/leak": path.join(outside, "secret") });
-      assert.match(installFails(repos, [entry("o/m", "p")]), /plugin p: symlink skills\/leak points outside its repo/);
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p: symlink skills\/leak points outside its repo/);
     });
 
     it("when the plugins folder already exists", () => {
@@ -349,7 +361,7 @@ describe("installPlugins", () => {
       marketplace(repos, [{ name: "p", source: "./" }], { ".claude-plugin/plugin.json": pluginJson("p") });
       const targetDir = tempDir("existing-");
       assert.throws(
-        () => installPlugins({ entries: [entry("o/m", "p")], workDir: tempDir("w-"), targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.gitUrl }),
+        () => installPlugins({ entries: [entry("o/m", "p")], workDir: tempDir("w-"), targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.url }),
         /already exists; refusing to overwrite it/,
       );
     });
@@ -372,39 +384,13 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     return { brainSkillsDir: options.brain === false ? null : brainSkillsDir, localSkillsDir };
   };
 
-  const installWith = (agentSkills: AgentSkillsSources, entries: PluginEntry[] = [], repos = fixtures()) => {
-    const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
-    const manifest = installPlugins({
-      entries,
-      workDir: tempDir("plugin-work-"),
-      targetDir,
-      script: SCRIPT,
-      scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" },
-      gitUrl: repos.gitUrl,
-      allowFileUrls: true,
-      agentSkills,
-    });
-    return { targetDir, manifest };
-  };
-
-  const failsWith = (agentSkills: AgentSkillsSources, entries: PluginEntry[] = [], repos = fixtures()) => {
-    const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
-    try {
-      installPlugins({ entries, workDir: tempDir("plugin-work-"), targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.gitUrl, allowFileUrls: true, agentSkills });
-    } catch (error) {
-      assert.equal(fs.existsSync(targetDir), false, "a failed install leaves no plugins folder");
-      return (error as Error).message;
-    }
-    assert.fail("expected installPlugins to throw");
-  };
-
   it("with brain on, holds the brain skills and the vendored skills, listed last in the manifest", () => {
     const repos = fixtures();
     repos.commit("o/m", {
       ".claude-plugin/marketplace.json": { plugins: [{ name: "p", source: "./" }] },
       ".claude-plugin/plugin.json": pluginJson("p"),
     });
-    const { targetDir, manifest } = installWith(sources(), [entry("o/m", "p")], repos);
+    const { targetDir, manifest } = install({ agentSkills: sources(), repos }, [entry("o/m", "p")]);
     assert.deepEqual(manifest.plugins.map((plugin) => plugin.name), ["p", "agent-skills"]);
     const dir = path.join(targetDir, "agent-skills");
     assert.deepEqual(manifest.plugins[1], {
@@ -423,14 +409,14 @@ describe("installPlugins: the generated agent-skills plugin", () => {
   });
 
   it("with brain off, holds only build-ticket and build-feature-map", () => {
-    const { targetDir, manifest } = installWith(sources({ brain: false }));
+    const { targetDir, manifest } = install({ agentSkills: sources({ brain: false }) });
     const plugin = only(manifest.plugins);
     assert.deepEqual(plugin.skills, ["build-feature-map", "build-ticket"]);
     assert.deepEqual(fs.readdirSync(path.join(targetDir, "agent-skills", "skills")).sort(), ["build-feature-map", "build-ticket"]);
   });
 
   it("generates a plugin.json named agent-skills, in the shape fetched plugins must have", () => {
-    const { targetDir } = installWith(sources({ brain: false }));
+    const { targetDir } = install({ agentSkills: sources({ brain: false }) });
     const json = JSON.parse(fs.readFileSync(path.join(targetDir, "agent-skills", ".claude-plugin", "plugin.json"), "utf8"));
     assert.equal(json.name, "agent-skills");
     assert.equal(typeof json.description, "string");
@@ -439,7 +425,7 @@ describe("installPlugins: the generated agent-skills plugin", () => {
   it("copies whatever brain-* skills the checkout has", () => {
     const agentSkills = sources();
     fs.rmSync(path.join(agentSkills.brainSkillsDir!, "brain-setup"), { recursive: true });
-    assert.deepEqual(only(installWith(agentSkills).manifest.plugins).skills,
+    assert.deepEqual(only(install({ agentSkills }).manifest.plugins).skills,
       ["brain-bootstrap", "brain-ingest", "brain-page", "build-feature-map", "build-ticket"]);
   });
 
@@ -447,7 +433,7 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     const agentSkills = sources({ vendored: ["build-ticket"] });
     write(path.join(agentSkills.localSkillsDir, "shared", "feature-map", "SKILL.md"), "# linked");
     fs.symlinkSync(path.join("shared", "feature-map"), path.join(agentSkills.localSkillsDir, "build-feature-map"));
-    const { targetDir } = installWith(agentSkills);
+    const { targetDir } = install({ agentSkills });
     const copied = path.join(targetDir, "agent-skills", "skills", "build-feature-map");
     assert.equal(fs.lstatSync(copied).isSymbolicLink(), false);
     assert.equal(fs.readFileSync(path.join(copied, "SKILL.md"), "utf8"), "# linked");
@@ -455,15 +441,15 @@ describe("installPlugins: the generated agent-skills plugin", () => {
 
   describe("fails naming the plugin, and installs nothing", () => {
     it("when build-ticket or build-feature-map is missing, naming the skill", () => {
-      assert.match(failsWith(sources({ vendored: ["build-feature-map"] })), /plugin agent-skills: skill build-ticket is missing from /);
-      assert.match(failsWith(sources({ brain: false, vendored: ["build-ticket"] })), /plugin agent-skills: skill build-feature-map is missing from /);
+      assert.match(installFails({ agentSkills: sources({ vendored: ["build-feature-map"] }) }), /plugin agent-skills: skill build-ticket is missing from /);
+      assert.match(installFails({ agentSkills: sources({ brain: false, vendored: ["build-ticket"] }) }), /plugin agent-skills: skill build-feature-map is missing from /);
     });
 
     it("when the brain skills folder is missing or has no brain-* skills", () => {
       const agentSkills = sources();
-      assert.match(failsWith({ ...agentSkills, brainSkillsDir: path.join(tempDir("brain-"), "nope") }), /plugin agent-skills: brain skills folder .*nope does not exist/);
+      assert.match(installFails({ agentSkills: { ...agentSkills, brainSkillsDir: path.join(tempDir("brain-"), "nope") } }), /plugin agent-skills: brain skills folder .*nope does not exist/);
       const empty = tempDir("brain-");
-      assert.match(failsWith({ ...agentSkills, brainSkillsDir: empty }), /plugin agent-skills: brain skills folder .* has no brain-\* skills/);
+      assert.match(installFails({ agentSkills: { ...agentSkills, brainSkillsDir: empty } }), /plugin agent-skills: brain skills folder .* has no brain-\* skills/);
     });
 
     it("when a symlink points outside its source folder", () => {
@@ -471,11 +457,11 @@ describe("installPlugins: the generated agent-skills plugin", () => {
       const outside = tempDir("outside-");
       write(path.join(outside, "SKILL.md"), "x");
       fs.symlinkSync(outside, path.join(agentSkills.brainSkillsDir!, "brain-page", "leak"));
-      assert.match(failsWith(agentSkills), /plugin agent-skills: symlink brain-page\/leak points outside its source folder/);
+      assert.match(installFails({ agentSkills }), /plugin agent-skills: symlink brain-page\/leak points outside its source folder/);
     });
 
     it("when a plugins: entry uses the reserved name agent-skills", () => {
-      assert.match(failsWith(sources(), [entry("o/m", "agent-skills")]), /plugin agent-skills: that name is reserved/);
+      assert.match(installFails({ agentSkills: sources() }, [entry("o/m", "agent-skills")]), /plugin agent-skills: that name is reserved/);
     });
   });
 });

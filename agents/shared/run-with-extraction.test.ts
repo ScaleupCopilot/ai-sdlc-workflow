@@ -246,7 +246,7 @@ describe("runWithExtraction — two-run path (resumable harness)", () => {
   });
 });
 
-// KTD10: an agent that cannot load a required skill writes skill-unavailable.txt to OUTPUT_DIR
+// An agent that cannot load a required skill writes skill-unavailable.txt to OUTPUT_DIR
 // and stops. The run fails with its reason before any extraction or parsing.
 describe("runWithExtraction — a required skill did not load", () => {
   let dir: string;

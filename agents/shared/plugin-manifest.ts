@@ -4,7 +4,7 @@
 // the required-skill check reads it to find which skills are installed.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isRecord } from "./agents-config";
+import { isRecord, PLUGIN_NAME_PATTERN } from "./agents-config";
 
 /** The plugins folder when AGENT_PLUGINS_DIR is unset. */
 export const DEFAULT_AGENT_PLUGINS_DIR = "/opt/agent-plugins";
@@ -41,8 +41,9 @@ export const agentPluginsDir = (env: NodeJS.ProcessEnv = process.env): string =>
   env.AGENT_PLUGINS_DIR || DEFAULT_AGENT_PLUGINS_DIR;
 
 // The same characters a plugins: entry allows in a plugin name; never "." or "..".
-const PLUGIN_NAME = /^[A-Za-z0-9._-]+$/;
-const FULL_SHA = /^[0-9a-f]{40}$/;
+const PLUGIN_NAME = new RegExp(`^${PLUGIN_NAME_PATTERN}$`);
+/** A full 40-character commit SHA. */
+export const FULL_SHA = /^[0-9a-f]{40}$/;
 
 const isName = (value: unknown): value is string =>
   typeof value === "string" && PLUGIN_NAME.test(value) && value !== "." && value !== "..";

@@ -11,7 +11,8 @@
 // git-subdir, ...) is unsupported and fails, naming the plugin.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isRecord } from "./agents-config";
+import { isRecord, PLUGIN_REPO_PATTERN } from "./agents-config";
+import { FULL_SHA } from "./plugin-manifest";
 
 type Json = Record<string, unknown>;
 
@@ -38,7 +39,7 @@ export const isInside = (parent: string, child: string): boolean => {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
 
-export const MARKETPLACE_FILE = path.join(".claude-plugin", "marketplace.json");
+const MARKETPLACE_FILE = path.join(".claude-plugin", "marketplace.json");
 export const PLUGIN_FILE = path.join(".claude-plugin", "plugin.json");
 
 /** The marketplace manifest at `<marketplaceDir>/.claude-plugin/marketplace.json`, if any. */
@@ -57,7 +58,7 @@ export const marketplaceEntry = (manifest: Json, plugin: string): Json | undefin
  * A relative-path source's folder: a `./` or `../` path is relative to the marketplace root, a
  * bare one to `metadata.pluginRoot` (itself relative to the root). Not checked to stay inside.
  */
-export const relativeSourceRoot = (marketplaceDir: string, manifest: Json, source: string): string => {
+const relativeSourceRoot = (marketplaceDir: string, manifest: Json, source: string): string => {
   const pluginRoot = isRecord(manifest.metadata) && typeof manifest.metadata.pluginRoot === "string"
     ? manifest.metadata.pluginRoot
     : ".";
@@ -67,13 +68,12 @@ export const relativeSourceRoot = (marketplaceDir: string, manifest: Json, sourc
 };
 
 /** Where a plugin's files come from, per the shapes in this file's header. */
-export type PluginSource =
+type PluginSource =
   | { readonly kind: "relative"; readonly root: string }
   | { readonly kind: "remote"; readonly url: string; readonly sha: string | null; readonly path: string | null };
 
 // `<owner>/<repo>` for a github source, kept as narrow as a plugins: entry's repo.
-const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
-const FULL_SHA = /^[0-9a-f]{40}$/;
+const GITHUB_REPO = new RegExp(`^${PLUGIN_REPO_PATTERN}$`);
 
 /** The https clone URL of `<owner>/<repo>` on GitHub. */
 export const githubUrl = (repo: string): string => `https://github.com/${repo}.git`;
@@ -126,18 +126,13 @@ export const resolvePluginSource = (
  * `skills`, else its plugin.json's, else `skills/`. A declared list replaces the default, so a
  * plugin that lists its skills to leave out unfinished ones keeps them out. Not checked to exist.
  */
-export const declaredSkillPaths = (root: string, entry: Json, pluginJson?: unknown): string[] => {
-  const manifest = pluginJson ?? readJson(path.join(root, PLUGIN_FILE));
-  const declared = entry.skills ?? (isRecord(manifest) ? manifest.skills : undefined);
+export const declaredSkillPaths = (root: string, entry: Json, pluginJson: unknown): string[] => {
+  const declared = entry.skills ?? (isRecord(pluginJson) ? pluginJson.skills : undefined);
   const paths = typeof declared === "string" ? [declared] : Array.isArray(declared) ? declared : ["skills"];
   return paths
     .filter((value): value is string => typeof value === "string")
     .map((value) => path.resolve(root, value));
 };
-
-/** The plugin's skill folders that exist (see declaredSkillPaths). */
-export const skillDirsOf = (root: string, entry: Json, pluginJson?: unknown): string[] =>
-  declaredSkillPaths(root, entry, pluginJson).filter(isDir);
 
 /**
  * The bare skill names in a skill folder: the folder itself when it holds SKILL.md (a plugin may

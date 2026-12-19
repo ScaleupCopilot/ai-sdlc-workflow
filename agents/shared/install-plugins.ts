@@ -218,14 +218,11 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
   return { name: plugin, dir: finalDir, skillDirs, skills, repo: entry.repo, ref: entry.ref, commit: from.commit };
 };
 
-/** The plugin the install step generates from the local skills; a plugins: entry may not use the name. */
-export { AGENT_SKILLS_PLUGIN };
-
 /** The vendored skills every run gets, whether or not brain is on. */
-export const VENDORED_SKILLS = ["build-ticket", "build-feature-map"] as const;
+const VENDORED_SKILLS = ["build-ticket", "build-feature-map"] as const;
 
 /** Where the vendored skills are when LOCAL_SKILLS_DIR is unset: the trusted copy of this repo. */
-export const DEFAULT_LOCAL_SKILLS_DIR = "/opt/agent-code/skills";
+const DEFAULT_LOCAL_SKILLS_DIR = "/opt/agent-code/skills";
 
 export interface AgentSkillsSources {
   /** The brain checkout's skills folder, whose `brain-*` skills are copied; null when brain is off. */
@@ -249,14 +246,14 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
     const dir = sources.brainSkillsDir;
     if (!isDir(dir)) throw new Error(`${what}: brain skills folder ${dir} does not exist`);
     const names = fs.readdirSync(dir)
-      .filter((name) => name.startsWith("brain-") && isDir(path.join(dir, name)) && hasSkill(path.join(dir, name)))
+      .filter((name) => name.startsWith("brain-") && hasSkill(path.join(dir, name)))
       .sort();
     if (names.length === 0) throw new Error(`${what}: brain skills folder ${dir} has no brain-* skills`);
     for (const name of names) copies.push({ name, from: path.join(dir, name), sourceDir: dir });
   }
   for (const name of VENDORED_SKILLS) {
     const from = path.join(sources.localSkillsDir, name);
-    if (!isDir(from) || !hasSkill(from)) throw new Error(`${what}: skill ${name} is missing from ${sources.localSkillsDir}`);
+    if (!hasSkill(from)) throw new Error(`${what}: skill ${name} is missing from ${sources.localSkillsDir}`);
     copies.push({ name, from, sourceDir: sources.localSkillsDir });
   }
 

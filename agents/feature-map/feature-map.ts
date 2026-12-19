@@ -33,7 +33,7 @@ try {
     },
   });
 
-  // Before the commit checks, so the agent's reason reaches fail() (KTD10).
+  // Before the commit checks, so the agent's reason reaches fail().
   assertSkillsLoaded();
 
   const postRunHead = sh("git rev-parse HEAD").trim();

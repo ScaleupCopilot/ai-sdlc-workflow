@@ -42,7 +42,7 @@ try {
     },
   });
 
-  // Before the commit checks, so the agent's reason reaches fail() (KTD10).
+  // Before the commit checks, so the agent's reason reaches fail().
   assertSkillsLoaded();
 
   const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
