@@ -19,6 +19,7 @@ import {
   splitProviderModel,
   type AgentsSettings,
 } from "./agents-config";
+import { isDir, marketplaceEntry, readJson, relativeSourceRoot, skillDirsOf } from "./plugin-source";
 
 /** The provider's key: the OPENCODE_API_KEY secret, which only the agent step's env holds. */
 export const OPENCODE_API_KEY_REF = "{env:OPENCODE_API_KEY}";
@@ -27,37 +28,6 @@ export const OPENCODE_API_KEY_REF = "{env:OPENCODE_API_KEY}";
 export const OPENAI_COMPATIBLE_NPM = "@ai-sdk/openai-compatible";
 
 type Json = Record<string, unknown>;
-
-const readJson = (file: string): unknown => {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return undefined;
-  }
-};
-
-const isDir = (dir: string): boolean => {
-  try {
-    return fs.statSync(dir).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The plugin's skill folders: the `skills` paths its marketplace entry or plugin.json declares
- * (relative to the plugin root), else its `skills/` folder. A declared list replaces the default,
- * so a plugin that lists its skills to leave out unfinished ones keeps them out.
- */
-const skillDirsOf = (root: string, entry: Json): string[] => {
-  const manifest = readJson(path.join(root, ".claude-plugin", "plugin.json"));
-  const declared = entry.skills ?? (isRecord(manifest) ? manifest.skills : undefined);
-  const paths = typeof declared === "string" ? [declared] : Array.isArray(declared) ? declared : ["skills"];
-  return paths
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => path.resolve(root, value))
-    .filter(isDir);
-};
 
 /**
  * The skill folders of every plugin enabled in `<claudeDir>/settings.json`, as `claude-plugins`
@@ -84,20 +54,15 @@ export const pluginSkillDirs = (claudeDir: string, warn: (message: string) => vo
       ? knownEntry.installLocation
       : path.join(claudeDir, "plugins", "marketplaces", marketplace);
     const manifest = readJson(path.join(location, ".claude-plugin", "marketplace.json"));
-    const entry = isRecord(manifest) && Array.isArray(manifest.plugins)
-      ? manifest.plugins.find((candidate): candidate is Json => isRecord(candidate) && candidate.name === plugin)
-      : undefined;
+    const entry = isRecord(manifest) ? marketplaceEntry(manifest, plugin) : undefined;
     if (!entry) {
       warn(`opencode: skipping enabled plugin "${key}": not in the ${marketplace} marketplace manifest`);
       continue;
     }
     const source = entry.source;
-    const pluginRoot = isRecord(manifest) && isRecord(manifest.metadata) && typeof manifest.metadata.pluginRoot === "string"
-      ? manifest.metadata.pluginRoot
-      : ".";
     let root: string | undefined;
-    if (typeof source === "string") {
-      root = /^\.\.?(\/|$)/.test(source) ? path.resolve(location, source) : path.resolve(location, pluginRoot, source);
+    if (typeof source === "string" && isRecord(manifest)) {
+      root = relativeSourceRoot(location, manifest, source);
     } else if (isRecord(source) && source.source === "directory" && typeof source.path === "string") {
       root = path.resolve(location, source.path);
     }
