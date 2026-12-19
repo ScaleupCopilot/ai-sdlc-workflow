@@ -34,13 +34,81 @@ export const splitProviderModel = (value: string): { provider: string; model: st
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The default plugin set, installed by every agent except feature-map (which installs its own skill). */
-export const DEFAULT_PLUGINS: readonly string[] = [
-  "@MoxyWolfLLC/moxywolf-plugins/ponytail",
-  "@EveryInc/every-marketplace/compound-engineering",
-  "@anthropics/claude-plugins-official/context7",
-  "@mattpocock/mattpocock/mattpocock-skills",
+/**
+ * One `plugins:` entry: a plugin from a public GitHub marketplace repo (one with
+ * `.claude-plugin/marketplace.json`), at an optional git ref. Written in config as
+ * `<owner>/<repo>:<plugin>[@<ref>]`; the ref is a branch, tag or full SHA, and null means the
+ * repo's default branch.
+ */
+export interface PluginEntry {
+  /** `<owner>/<repo>` on GitHub. */
+  readonly repo: string;
+  /** The plugin's name in the marketplace manifest. */
+  readonly plugin: string;
+  readonly ref: string | null;
+}
+
+/**
+ * The plugin the install step generates from the local skills (install-plugins.ts). A `plugins:`
+ * entry may not use the name.
+ */
+export const AGENT_SKILLS_PLUGIN = "agent-skills";
+
+/** How an entry is written, for error messages and docs. */
+export const PLUGIN_ENTRY_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
+
+// Owner: GitHub's rules (letters, digits, inner hyphens). Repo and plugin: letters, digits, `.`,
+// `_`, `-`. Ref: the same plus `/`, not starting with `-` or `/`. Kept narrow because later
+// steps pass these to git and use them in paths.
+
+/** Regex source for a plugin name, unanchored. */
+export const PLUGIN_NAME_PATTERN = String.raw`[A-Za-z0-9._-]+`;
+/** Regex source for `<owner>/<repo>`, unanchored. */
+export const PLUGIN_REPO_PATTERN = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+`;
+const PLUGIN_ENTRY = new RegExp(String.raw`^(${PLUGIN_REPO_PATTERN}):(${PLUGIN_NAME_PATTERN})(?:@([A-Za-z0-9._][A-Za-z0-9._/-]*))?$`);
+
+/** Parses `<owner>/<repo>:<plugin>[@<ref>]`, or returns null when the text is not in that form. */
+export const parsePluginEntry = (text: string): PluginEntry | null => {
+  const match = PLUGIN_ENTRY.exec(text);
+  if (!match) return null;
+  const [, repo, plugin, ref] = match;
+  const parts = [...repo.split("/"), plugin, ...(ref ? ref.split("/") : [])];
+  if (parts.some((part) => part === "." || part === ".." || part === "") || ref?.includes("..")) return null;
+  return { repo, plugin, ref: ref ?? null };
+};
+
+/** An entry in its config form, `<owner>/<repo>:<plugin>[@<ref>]`. */
+export const formatPluginEntry = (entry: PluginEntry): string =>
+  `${entry.repo}:${entry.plugin}${entry.ref ? `@${entry.ref}` : ""}`;
+
+/**
+ * The plugins the central prompts depend on, always installed whatever `plugins:` says. A
+ * `plugins:` entry with the same plugin name replaces one (its repo and ref). Central entries
+ * pin a full SHA.
+ */
+export const REQUIRED_PLUGINS: readonly PluginEntry[] = [
+  { repo: "EveryInc/compound-engineering-plugin", plugin: "compound-engineering", ref: "2797c4f322fdd0a11a7f3b1087599fa84442f084" },
+  { repo: "mattpocock/skills", plugin: "mattpocock-skills", ref: "6634aff3416b6cd9cc6ac825ab68349096ff35eb" },
+  { repo: "MoxyWolfLLC/moxywolf-plugins", plugin: "ponytail", ref: "9f66b3cd5801434d1862e5fc2026bfae3db81b8a" },
 ];
+
+/**
+ * The extra plugins when `.agents/config.yaml` has no `plugins:` key. None: Context7 comes as the
+ * vendored find-docs skill in agent-skills, which works on every harness, rather than as the
+ * claude-only context7 MCP plugin. A consumer may still list that plugin as an extra.
+ */
+export const DEFAULT_PLUGINS: readonly PluginEntry[] = [];
+
+/**
+ * The plugins to install: REQUIRED_PLUGINS, each replaced in place by an extra with the same
+ * plugin name, then the other extras in order. The extras must not repeat a plugin name.
+ */
+export const mergePlugins = (extras: readonly PluginEntry[]): PluginEntry[] => {
+  const byName = new Map(extras.map((entry) => [entry.plugin, entry]));
+  const required = REQUIRED_PLUGINS.map((entry) => byName.get(entry.plugin) ?? entry);
+  const requiredNames = new Set(REQUIRED_PLUGINS.map((entry) => entry.plugin));
+  return [...required, ...extras.filter((entry) => !requiredNames.has(entry.plugin))];
+};
 
 /** The base branch when no resolved config exists and BASE_BRANCH is unset. */
 export const DEFAULT_BASE_BRANCH = "main";
@@ -77,7 +145,8 @@ export interface AgentsSettings {
   /** The agent harness. `opencode` requires `model` in `provider/model` form. */
   readonly harness: Harness;
   readonly model: string;
-  readonly plugins: readonly string[];
+  /** The plugins to install: REQUIRED_PLUGINS merged with the repo's extras (mergePlugins). */
+  readonly plugins: readonly PluginEntry[];
   readonly brain: boolean;
   /** A custom provider for opencode; null uses a provider opencode knows by name. */
   readonly provider: OpenCodeProvider | null;
@@ -98,7 +167,7 @@ export const defaultSettings = (): AgentsSettings => ({
   setup: null,
   harness: "claude",
   model: DEFAULT_MODEL,
-  plugins: [...DEFAULT_PLUGINS],
+  plugins: mergePlugins(DEFAULT_PLUGINS),
   brain: true,
   provider: null,
 });
@@ -113,6 +182,28 @@ export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string | 
 
 export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
+
+/** A resolved plugin list: entries that round-trip through the config form, names unique. */
+const checkPlugins = (value: unknown): PluginEntry[] | null => {
+  if (!Array.isArray(value)) return null;
+  const names = new Set<string>();
+  const entries: PluginEntry[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || Object.keys(item).length !== 3) return null;
+    const { repo, plugin, ref } = item;
+    if (typeof repo !== "string" || typeof plugin !== "string" || (ref !== null && typeof ref !== "string")) {
+      return null;
+    }
+    const entry = { repo, plugin, ref };
+    const parsed = parsePluginEntry(formatPluginEntry(entry));
+    if (!parsed || parsed.repo !== repo || parsed.plugin !== plugin || parsed.ref !== ref || names.has(plugin)) {
+      return null;
+    }
+    names.add(plugin);
+    entries.push(parsed);
+  }
+  return entries;
+};
 
 const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   const bad = (field: string) =>
@@ -129,9 +220,8 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
       `${AGENTS_CONFIG_FILE}: \`model\` must be in \`provider/model\` form when \`harness\` is opencode (for example \`anthropic/claude-opus-4-8\`)`,
     );
   }
-  if (!Array.isArray(record.plugins) || !record.plugins.every(isNonEmptyString)) {
-    throw bad("plugins");
-  }
+  const plugins = checkPlugins(record.plugins);
+  if (!plugins) throw bad("plugins");
   if (typeof record.brain !== "boolean") throw bad("brain");
   let provider: OpenCodeProvider | null = null;
   if (record.provider !== null) {
@@ -150,7 +240,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     setup: record.setup,
     harness: record.harness,
     model: record.model,
-    plugins: [...record.plugins],
+    plugins,
     brain: record.brain,
     provider,
     baseBranch: record.baseBranch,

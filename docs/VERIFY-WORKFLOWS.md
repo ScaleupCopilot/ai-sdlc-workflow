@@ -25,10 +25,15 @@ prepare creates and publish finishes.
       comment is posted, the status comment ends ✅ with usage in the footer, and
       `agent:in-progress` is gone. The prepare log shows the central checkout at a SHA equal to
       `main`'s tip, which confirms how `job.workflow_sha` resolves for a local `uses: ./`.
+      In the agent job, the "Install plugins and skills" step summary lists
+      `compound-engineering`, `mattpocock-skills`, `ponytail` and `agent-skills` (with
+      `find-docs` among its skills) with their commits, "Check required skills" passes, and "Run plan agent" shows
+      `compound-engineering:ce-plan` loading, with no "didn't load" message.
 - [ ] **implement.** On a small, well-formed issue, add `agent:implement`. A draft PR opens
       against the default branch from `agent/issue-<n>-<slug>`, and `agent:review` is added.
 - [ ] **review.** Follows from implement. A `COMMENT` review is posted, fixes (if any) are
-      pushed, and the PR is marked ready, which starts verify.
+      pushed, and the PR is marked ready, which starts verify. The run log shows
+      `compound-engineering:ce-code-review` and `ponytail:ponytail-review` loading.
 - [ ] **verify.** Follows from review's `ready_for_review`. The criteria checklist appears in the
       status comment, and met criteria are ticked on the issue.
 - [ ] **implement-pr.** Leave a review comment on the PR and add `agent:implement`. A reply is
@@ -63,6 +68,14 @@ prepare creates and publish finishes.
 - [ ] **Broken settings.** On a scratch branch made the default, set `.agents/config.yaml` to
       `modle: x`, then add `agent:plan`. The status comment says to fix `.agents/config.yaml`
       and names the key. Restore the default branch afterwards.
+- [ ] **Missing plugin.** On a scratch branch made the default, add
+      `- ScaleupCopilot/no-such-marketplace:nothing` to `plugins:` in `.agents/config.yaml`, then
+      add `agent:plan`. The run fails at "Install plugins and skills", before "Project setup",
+      naming the plugin and saying the repo was not found or is private. Restore the default
+      branch afterwards.
+- [ ] **Old plugin ID.** The same, with one of the former default IDs from the v2.0.0
+      migration table (`docs/CONSUMER-SETUP.md`, "Moving to v2"). Prepare fails, and the status
+      comment gives the replacement line.
 - [ ] **Cancelled run.** Cancel a running plan run. The status comment says it was cancelled,
       and `agent:in-progress` is removed.
 
@@ -73,7 +86,8 @@ default, set `.agents/config.yaml` to `harness: opencode` and a `provider/model`
 Restore the default branch afterwards.
 
 - [ ] **Plan runs on opencode.** Add `agent:plan` to an issue. The exploration comment posts. In
-      the run log, "Write opencode config" lists the plugin skill folders, "Run plan agent" shows
+      the run log, "Write opencode config" lists the plugin skill folders under
+      `/opt/agent-plugins` (including `agent-skills`, which holds `find-docs`), "Run plan agent" shows
       the `ce-plan` skill loading (a `skill` tool call), and "Record usage" says usage is not
       recorded.
 - [ ] **Missing key.** Delete the `OPENCODE_API_KEY` repo secret, add `agent:plan`,

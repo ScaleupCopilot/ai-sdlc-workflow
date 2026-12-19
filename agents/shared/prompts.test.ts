@@ -12,6 +12,13 @@ import {
   placeholdersIn,
   resolvePrompt,
 } from "./prompts";
+import {
+  REQUIRED_SKILLS,
+  REQUIRED_SKILLS_HEADING,
+  qualifiedName,
+  requiredSkillsBlock,
+  skillUnavailablePath,
+} from "./required-skills";
 
 const configDir = (files: Record<string, string> = {}): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prompts-config-"));
@@ -23,6 +30,11 @@ const configDir = (files: Record<string, string> = {}): string => {
 
 const read = (file: string) => fs.readFileSync(file, "utf8");
 const central = (id: (typeof PROMPT_IDS)[number]) => read(centralPromptPath(id));
+/** The central prompt as resolvePrompt() gives it with no overrides: its "Required skills" block after it. */
+const centralWithBlock = (id: (typeof PROMPT_IDS)[number], harness: "claude" | "opencode" = "claude") => {
+  const block = requiredSkillsBlock(id, harness);
+  return block === null ? central(id) : `${central(id).trimEnd()}\n\n${block}`;
+};
 
 describe("placeholdersIn", () => {
   it("finds placeholders the way sandcastle does, spaces and all", () => {
@@ -41,20 +53,20 @@ describe("centralPromptPath", () => {
 
 describe("resolvePrompt", () => {
   it("uses the central prompt when no config dir is set", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: undefined });
-    assert.equal(read(file), central("implement"));
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" });
+    assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("uses the central prompt when the config dir has no overrides", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: configDir() });
-    assert.equal(read(file), central("implement"));
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: configDir(), harness: "claude" });
+    assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("adds append.md after the central prompt under the heading", () => {
     const dir = configDir({ [overrideFileName("implement", "append.md")]: "Use pnpm, not npm.\n" });
-    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: dir }));
+    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
     assert.ok(text.startsWith(central("implement").trimEnd()));
-    assert.ok(text.endsWith(`${APPEND_HEADING}\n\nUse pnpm, not npm.\n`));
+    assert.ok(text.includes(`${APPEND_HEADING}\n\nUse pnpm, not npm.\n`));
   });
 
   it("replaces the central prompt with prompt.md", () => {
@@ -154,6 +166,52 @@ describe("resolvePrompt", () => {
     );
   });
 
+  it("ends the plan prompt with the Required skills block, after the append text", () => {
+    const dir = configDir({ [overrideFileName("plan", "append.md")]: "Keep plans short.\n" });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    const block = requiredSkillsBlock("plan", "claude") ?? "";
+    assert.ok(text.endsWith(`${APPEND_HEADING}\n\nKeep plans short.\n\n${block}`));
+    assert.ok(text.indexOf(APPEND_HEADING) < text.indexOf(REQUIRED_SKILLS_HEADING));
+  });
+
+  it("names compound-engineering:ce-plan in the block on claude and ce-plan on opencode", () => {
+    const claude = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" }));
+    const opencode = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "opencode" }));
+    const blockOf = (text: string) => text.slice(text.indexOf(REQUIRED_SKILLS_HEADING));
+    assert.match(blockOf(claude), /^- `compound-engineering:ce-plan`$/m);
+    assert.match(blockOf(opencode), /^- `ce-plan`$/m);
+    assert.doesNotMatch(blockOf(opencode), /compound-engineering:/);
+    assert.equal(opencode, centralWithBlock("plan", "opencode"));
+  });
+
+  it("tells the agent to write skill-unavailable.txt in OUTPUT_DIR and stop", () => {
+    const previous = process.env.OUTPUT_DIR;
+    process.env.OUTPUT_DIR = "/runner/out";
+    try {
+      const text = read(resolvePrompt("review", { required: [], configDir: undefined, harness: "claude" }));
+      assert.equal(skillUnavailablePath(), "/runner/out/skill-unavailable.txt");
+      assert.ok(text.includes("Write `/runner/out/skill-unavailable.txt`"));
+      assert.match(text, /then stop/);
+    } finally {
+      if (previous === undefined) delete process.env.OUTPUT_DIR;
+      else process.env.OUTPUT_DIR = previous;
+    }
+  });
+
+  it("gives a replaced prompt no block, with or without append.md", () => {
+    const dir = configDir({
+      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT}}.\n",
+      [overrideFileName("plan", "append.md")]: "Be terse.",
+    });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    assert.equal(text, `Plan {{ISSUE_CONTEXT}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
+  });
+
+  it("adds no block to a prompt that requires no skills", () => {
+    const text = read(resolvePrompt("verify", { required: [], configDir: undefined, harness: "claude" }));
+    assert.equal(text, central("verify"));
+  });
+
   it("writes each prompt to a new file outside OUTPUT_DIR", () => {
     const previous = process.env.OUTPUT_DIR;
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "prompts-out-"));
@@ -192,4 +250,69 @@ describe("plugin skill names in the central prompts", () => {
       });
     }
   }
+});
+
+// The two-form wording, for every skill in REQUIRED_SKILLS, in the prompt that needs it.
+describe("required skills in the central prompts", () => {
+  for (const id of PROMPT_IDS) {
+    for (const required of REQUIRED_SKILLS[id]) {
+      it(`${id}: names \`${qualifiedName(required)}\` in the two-form wording`, () => {
+        const expected = `\`${qualifiedName(required)}\` skill (just \`${required.skill}\` if skills aren't prefixed by plugin)`;
+        assert.ok(central(id).replace(/\s+/g, " ").includes(expected), `expected: ${expected}`);
+      });
+    }
+  }
+});
+
+// Code owns what happens when a skill won't load: the "Required skills" block resolvePrompt()
+// adds tells the agent to stop and report. A prompt that says to carry on without the skill
+// contradicts it, and so does one that points at a skill's files on disk instead of the Skill tool.
+describe("no proceed-without-the-skill fallback in the central prompts", () => {
+  /** Patterns that, next to a skill mention, tell the agent to go on without the skill. */
+  const FALLBACK_PATTERNS = [
+    /\bcarry on\b/i,
+    /\b(?:proceed|continue|go on|work)(?:ing)? without\b/i,
+    /\bwithout (?:the|this|that|a) skill\b/i,
+    /\bfall(?:ing)? ?back\b/i,
+    /\b(?:if|when|where) (?:the|this|that|a|any) (?:[\w`:-]+ )?skill (?:cannot|can't|could not|couldn't|fails|failed|is not|isn't|is unavailable|won't|will not|does not|doesn't)\b/i,
+    /\binstead of (?:the|this|that) skill\b/i,
+  ];
+  /** A skill's files on disk, which the agent would read instead of loading the plugin skill. */
+  const SKILL_PATH = /~\/\.claude\/skills|\.agents\/skills|SKILL\.md/;
+
+  /**
+   * The paragraphs (or list items) of `text` that mention a skill and either tell the agent to go
+   * on without it or point at a skill path.
+   */
+  const fallbacksIn = (text: string): string[] =>
+    text
+      .split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/)
+      .map((chunk) => chunk.replace(/\s+/g, " ").trim())
+      .filter((chunk) => /\bskills?\b/i.test(chunk))
+      .filter((chunk) => SKILL_PATH.test(chunk) || FALLBACK_PATTERNS.some((pattern) => pattern.test(chunk)));
+
+  for (const id of PROMPT_IDS) {
+    it(`${id}: has no fallback next to a skill`, () => {
+      assert.deepEqual(fallbacksIn(central(id)), []);
+    });
+  }
+
+  it("fires on the old triage format wording and other fallbacks", () => {
+    const broken = [
+      "Run the **`build-ticket`** skill against the issue body above. If the skill cannot be\nloaded, judge the body against the template described below and carry on.",
+      "Load the `compound-engineering:ce-plan` skill. If it is not available, proceed without it.",
+      "Use the `pr` skill to write the body; fall back to a plain summary when it fails.",
+      "It is installed at `~/.claude/skills/build-ticket/` — read its SKILL.md directly.",
+      "- Load the `ce-work` skill.\n- If the skill won't load, write the code by hand.",
+    ];
+    for (const text of broken) assert.equal(fallbacksIn(text).length, 1, text);
+  });
+
+  it("does not fire on a fallback that has nothing to do with a skill", () => {
+    const text = [
+      "1. **A ticket file.** Tickets are written with the `build-ticket` skill.",
+      "2. **Fallback: no criteria anywhere.** Derive the implicit criteria and carry on.",
+    ].join("\n");
+    assert.deepEqual(fallbacksIn(text), []);
+  });
 });

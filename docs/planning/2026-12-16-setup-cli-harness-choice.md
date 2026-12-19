@@ -26,7 +26,7 @@
 - [ ] Given an existing `config.yaml`, when `setup` runs again, then `harness` and `model` are left unchanged, `--harness` is ignored, and the readiness report follows the `harness` already in the file.
 - [ ] Given a non-interactive run, then the harness defaults to Claude unless `--harness opencode` is passed.
 - [ ] Given `--harness` with any value other than `claude` or `opencode`, then `setup` exits with an error listing the allowed values.
-- [ ] Given the docs, then a reader can configure opencode end to end, including which secret to set and which config keys to add.
+- [x] Given the docs, then a reader can configure opencode end to end, including which secret to set and which config keys to add.
 - [ ] Existing `setup` behaviour for Claude still works; `setup` tests pass.
 
 ## Open questions

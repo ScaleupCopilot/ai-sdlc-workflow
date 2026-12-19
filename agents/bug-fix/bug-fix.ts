@@ -13,6 +13,7 @@ import {
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
+import { assertSkillsLoaded, clearSkillUnavailable } from "../shared/required-skills";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -24,6 +25,7 @@ try {
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const config = loadAgentsConfig();
+  clearSkillUnavailable();
   const result = await sandcastle.run({
     name: `fix-bug-#${ISSUE_NUMBER}`,
     agent: agent(),
@@ -40,6 +42,9 @@ try {
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },
   });
+
+  // Before the commit checks, so the agent's reason reaches fail().
+  assertSkillsLoaded();
 
   const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
   if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {

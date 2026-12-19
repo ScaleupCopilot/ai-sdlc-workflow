@@ -12,6 +12,8 @@ import {
   CODING_STANDARDS_COPY,
   DEFAULT_MODEL,
   DEFAULT_PLUGINS,
+  REQUIRED_PLUGINS,
+  formatPluginEntry,
   readAgentsConfig,
 } from "./agents-config";
 import { MAX_OVERRIDE_BYTES, OVERRIDE_FILE_PREFIX, overrideFileName } from "./prompts";
@@ -90,7 +92,7 @@ describe("resolveAgentsConfig", () => {
       setup: null,
       harness: "claude",
       model: DEFAULT_MODEL,
-      plugins: [...DEFAULT_PLUGINS],
+      plugins: [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS],
       brain: true,
       provider: null,
       baseBranch: "main",
@@ -122,7 +124,7 @@ describe("resolveAgentsConfig", () => {
   });
 
   it("fails naming the field when the default branch's config is invalid", () => {
-    const repo = makeClone("main", { ".agents/config.yaml": "plugins: [ok, 3]\n" });
+    const repo = makeClone("main", { ".agents/config.yaml": "plugins: [owner/repo:ok, 3]\n" });
     assert.throws(() => run(repo, "main"), /`plugins\[1\]`/);
   });
 
@@ -135,7 +137,7 @@ describe("resolveAgentsConfig", () => {
 
   it("writes step outputs that survive multiline values", () => {
     const repo = makeClone("main", {
-      ".agents/config.yaml": "setup: |\n  pip install -r a.txt\n  pip install -r b.txt\nplugins: [x/y/z, a/b/c]\n",
+      ".agents/config.yaml": "setup: |\n  pip install -r a.txt\n  pip install -r b.txt\nplugins: [x/y:z, a/b:c@v1]\n",
     });
     const githubOutput = path.join(tempDir("resolve-gh-"), "output");
     run(repo, "main", { githubOutput });
@@ -146,8 +148,46 @@ describe("resolveAgentsConfig", () => {
       harness: "claude",
       // A YAML `|` block keeps its trailing newline.
       setup: "pip install -r a.txt\npip install -r b.txt\n",
-      plugins: "x/y/z\na/b/c",
+      plugins: [...REQUIRED_PLUGINS.map(formatPluginEntry), "x/y:z", "a/b:c@v1"].join("\n"),
     });
+  });
+
+  it("resolves an omitted plugins key to the required set alone", () => {
+    const repo = makeClone("main", { ".agents/config.yaml": "brain: true\n" });
+    const githubOutput = path.join(tempDir("resolve-gh-"), "output");
+    const { config, outputDir } = run(repo, "main", { githubOutput });
+    const expected = [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS];
+    assert.deepEqual(config.plugins, expected);
+    assert.deepEqual(expected, [...REQUIRED_PLUGINS], "no default extras: Context7 comes as the find-docs skill");
+    assert.deepEqual(readAgentsConfig(outputDir, {}).plugins, expected);
+    assert.equal(
+      parseGithubOutput(fs.readFileSync(githubOutput, "utf8")).plugins,
+      expected.map(formatPluginEntry).join("\n"),
+    );
+  });
+
+  it("resolves an empty plugins list to the required set only", () => {
+    const repo = makeClone("main", { ".agents/config.yaml": "plugins: []\n" });
+    const { config, outputDir } = run(repo, "main");
+    assert.deepEqual(config.plugins, [...REQUIRED_PLUGINS]);
+    assert.deepEqual(readAgentsConfig(outputDir, {}).plugins, [...REQUIRED_PLUGINS]);
+  });
+
+  it("lets a consumer entry replace a required plugin's repo and ref", () => {
+    const repo = makeClone("main", {
+      ".agents/config.yaml": "plugins:\n  - fork/ce:compound-engineering@v9\n",
+    });
+    const { config } = run(repo, "main");
+    const ce = config.plugins.filter((entry) => entry.plugin === "compound-engineering");
+    assert.deepEqual(ce, [{ repo: "fork/ce", plugin: "compound-engineering", ref: "v9" }]);
+    assert.equal(config.plugins.length, REQUIRED_PLUGINS.length);
+  });
+
+  it("fails on an old plugin ID, printing its replacement", () => {
+    const repo = makeClone("main", {
+      ".agents/config.yaml": 'plugins: ["@EveryInc/every-marketplace/compound-engineering"]\n',
+    });
+    assert.throws(() => run(repo, "main"), /EveryInc\/compound-engineering-plugin:compound-engineering/);
   });
 
   it("writes the harness output when the config sets opencode", () => {
@@ -319,7 +359,7 @@ describe("resolve-config CLI", () => {
   const tsx = path.join(import.meta.dirname, "..", "..", "node_modules", ".bin", "tsx");
 
   it("exits non-zero and writes the field-naming reason to failure_reason.txt", () => {
-    const repo = makeClone("main", { ".agents/config.yaml": "plugins: [ok, 3]\n" });
+    const repo = makeClone("main", { ".agents/config.yaml": "plugins: [owner/repo:ok, 3]\n" });
     const outputDir = tempDir("resolve-cli-");
     const env: NodeJS.ProcessEnv = { ...process.env, DEFAULT_BRANCH: "main", OUTPUT_DIR: outputDir };
     delete env.GITHUB_OUTPUT;

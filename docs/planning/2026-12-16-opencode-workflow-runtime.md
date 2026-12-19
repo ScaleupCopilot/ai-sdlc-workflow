@@ -24,14 +24,14 @@
 ## 2. Acceptance criteria
 
 - [ ] Given `harness: opencode`, when any agent workflow runs, then a pinned opencode version is installed, the agent completes without `CLAUDE_CODE_OAUTH_TOKEN` set, and the provider secret is in the environment of the agent step only.
-- [ ] Given `harness: opencode` and no provider secret, then the run fails before the agent step (and before project setup runs) with a message naming the missing secret.
-- [ ] Given a PR branch containing `opencode.json`, `opencode.jsonc` or `.opencode/`, when the agent step runs, then they have been removed and the agent uses only the root-owned config.
-- [ ] Given the root-owned opencode config, then sharing and auto-update are off.
+- [x] Given `harness: opencode` and no provider secret, then the run fails before the agent step (and before project setup runs) with a message naming the missing secret.
+- [x] Given a PR branch containing `opencode.json`, `opencode.jsonc` or `.opencode/`, when the agent step runs, then they have been removed and the agent uses only the root-owned config.
+- [x] Given the root-owned opencode config, then sharing and auto-update are off.
 - [ ] Given `harness: opencode` with `plugins` set, when the implement, triage and feature-map agents run, then their skills (`mattpocock-skills:pr`, `build-ticket`, `build-feature-map`) load.
-- [ ] Given `harness: claude`, then every workflow behaves exactly as today; `workflows.test.ts` passes.
+- [x] Given `harness: claude`, then every workflow behaves exactly as today; `workflows.test.ts` passes.
 
 ## Open questions
 
-- [ ] **Agent:** What does the root-owned config contain beyond sharing and auto-update off? — default: whatever the answer to the provider question in `harness-setting-and-agent-factory` requires; start with providers opencode knows by name.
-- [ ] **Agent:** Where does opencode read Claude-format skills from? — default: keep installing Claude Code and `claude-plugins` to `~/.claude/skills`, as LSI-Demo does; copy to opencode's skills directory only if the pinned version doesn't find them.
-- [ ] **Agent:** Skip the usage step on opencode? — default: yes, skip it with a log line.
+- [x] **Agent:** What does the root-owned config contain beyond sharing and auto-update off? — default: whatever the answer to the provider question in `harness-setting-and-agent-factory` requires; start with providers opencode knows by name. — **Resolved:** provider keyed on `{env:OPENCODE_API_KEY}` (custom OpenAI-compatible when `provider` set) plus plugin `skills.paths`
+- [x] **Agent:** Where does opencode read Claude-format skills from? — default: keep installing Claude Code and `claude-plugins` to `~/.claude/skills`, as LSI-Demo does; copy to opencode's skills directory only if the pinned version doesn't find them. — **Resolved:** `skills.paths` in the root-owned config, pointing at each installed plugin's skill folders under `/opt/agent-plugins`
+- [x] **Agent:** Skip the usage step on opencode? — default: yes, skip it with a log line. — **Resolved:** yes, skipped with a log line

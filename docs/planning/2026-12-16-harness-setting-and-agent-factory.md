@@ -23,15 +23,15 @@
 
 ## 2. Acceptance criteria
 
-- [ ] Given no `harness` key, when an agent runs, then it uses Claude Code exactly as today.
-- [ ] Given `harness: opencode` and a `model` in `provider/model` form, when an agent runs, then it is built with `sandcastle.opencode(model, …)` and the provider credential from the environment.
-- [ ] Given `harness: opencode` with a bare model name such as `claude-opus-4-8`, or no `model` key in the file (the Claude default model does not count), when the config is resolved, then it fails with an error naming `model` and the expected `provider/model` form.
-- [ ] Given `harness: codex` or any other value, when the config is resolved, then it fails with an error listing the allowed values.
-- [ ] Given a resolved config, then the `prepare` job outputs `harness` alongside `plugins`, `brain` and `setup` in every reusable workflow.
-- [ ] No agent file still calls `claudeAgent()`; the existing config and agent tests still pass.
+- [x] Given no `harness` key, when an agent runs, then it uses Claude Code exactly as today.
+- [x] Given `harness: opencode` and a `model` in `provider/model` form, when an agent runs, then it is built with `sandcastle.opencode(model, …)` and the provider credential from the environment.
+- [x] Given `harness: opencode` with a bare model name such as `claude-opus-4-8`, or no `model` key in the file (the Claude default model does not count), when the config is resolved, then it fails with an error naming `model` and the expected `provider/model` form.
+- [x] Given `harness: codex` or any other value, when the config is resolved, then it fails with an error listing the allowed values.
+- [x] Given a resolved config, then the `prepare` job outputs `harness` alongside `plugins`, `brain` and `setup` in every reusable workflow.
+- [x] No agent file still calls `claudeAgent()`; the existing config and agent tests still pass.
 
 ## Open questions
 
-- [ ] **User:** How does a consumer supply opencode's provider? Options: (a) only providers opencode knows by name, with a `provider/model` value and a key secret; (b) also a custom OpenAI-compatible provider (name, base URL, key env var) in `.agents/config.yaml`, as LSI-Demo needs for Ollama Cloud.
-- [ ] **Agent:** Which env var carries the opencode credential? — default: one secret, `OPENCODE_API_KEY`, mapped to the provider's expected variable by the factory.
-- [ ] **Agent:** Should `model` have an opencode default? — default: no; require it when `harness: opencode`.
+- [x] **User:** How does a consumer supply opencode's provider? Options: (a) only providers opencode knows by name, with a `provider/model` value and a key secret; (b) also a custom OpenAI-compatible provider (name, base URL, key env var) in `.agents/config.yaml`, as LSI-Demo needs for Ollama Cloud. — **Resolved:** (b): optional `provider:` (`name`, `base_url`) for a custom OpenAI-compatible endpoint, alongside named providers
+- [x] **Agent:** Which env var carries the opencode credential? — default: one secret, `OPENCODE_API_KEY`, mapped to the provider's expected variable by the factory. — **Resolved:** one secret, `OPENCODE_API_KEY`, wired as the provider key via `{env:OPENCODE_API_KEY}` in the root-owned opencode config
+- [x] **Agent:** Should `model` have an opencode default? — default: no; require it when `harness: opencode`. — **Resolved:** no default; `model` required in `provider/model` form

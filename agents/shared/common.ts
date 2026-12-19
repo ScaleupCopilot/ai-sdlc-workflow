@@ -4,6 +4,7 @@ import { execFileSync, execSync } from "node:child_process";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import * as sandcastle from "@ai-hero/sandcastle";
 import { type AgentsSettings, loadAgentsConfig } from "./agents-config";
+import { agentPluginsDir, readPluginManifest } from "./plugin-manifest";
 
 export const outputDir = (): string => process.env.OUTPUT_DIR ?? "/tmp";
 
@@ -84,13 +85,20 @@ export const writeText = (filename: string, value: string): void => {
   fs.writeFileSync(path.join(outputDir(), filename), value);
 };
 
+/** Single-quotes `value` for a POSIX shell, the way sandcastle quotes `--model`. */
+export const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
+
 /**
  * The agent provider for this run, on the harness and model the consumer's `.agents/config.yaml`
  * sets (or `config`, when given). `claude` (the default) is Claude Code on
- * `CLAUDE_CODE_OAUTH_TOKEN`; `opencode` is the opencode CLI on `OPENCODE_API_KEY`.
+ * `CLAUDE_CODE_OAUTH_TOKEN`, with the plugins in the manifest at `pluginsDir` (default
+ * AGENT_PLUGINS_DIR, else /opt/agent-plugins); a missing or malformed manifest throws.
+ * `opencode` is the opencode CLI on `OPENCODE_API_KEY`; its skills come from the root-owned
+ * opencode config (opencode-config.ts), so it reads no manifest here.
  */
 export const agent = (
   config: Pick<AgentsSettings, "harness" | "model"> = loadAgentsConfig(),
+  pluginsDir: string = agentPluginsDir(),
 ) => {
   if (config.harness === "opencode") {
     return sandcastle.opencode(config.model, {
@@ -104,18 +112,22 @@ export const agent = (
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
     },
   });
-  // Headless `claude --print` loads no filesystem settings unless told which sources to read.
-  // Without this the enabledPlugins in ~/.claude/settings.json and the personal skills dir are
-  // never loaded, so the plugins the workflows install and the skills the prompts name (e.g.
-  // compound-engineering:ce-work, the triage build-ticket skill) silently fail to load.
+  // The plugins load from the root-owned folder the install step wrote, one --plugin-dir each,
+  // in manifest order. Read when the agent is built, so a run without its plugins fails before
+  // any agent work. User settings are not a source: ~/.claude is writable by the consumer's
+  // setup command, so its settings, skills and plugins must not load (only project and local,
+  // which the workflow strips of repo-supplied settings before the agent runs).
   // Sandcastle builds the command and exposes no flag for this, so wrap buildPrintCommand.
+  const pluginFlags = readPluginManifest(pluginsDir).plugins
+    .map((plugin) => ` --plugin-dir ${shellQuote(plugin.dir)}`)
+    .join("");
   const buildPrintCommand: typeof claude.buildPrintCommand = (args) => {
     const printCommand = claude.buildPrintCommand(args);
     const command = printCommand.command.replace(
       /^claude /,
-      "claude --setting-sources user,project,local ",
+      () => `claude --setting-sources project,local${pluginFlags} `,
     );
-    // If the prefix ever stops matching, the flag is silently dropped and plugins/skills go
+    // If the prefix ever stops matching, the flags are silently dropped and plugins/skills go
     // un-loaded. Fail loudly so a future sandcastle command-shape change surfaces here.
     if (command === printCommand.command) {
       throw new Error(

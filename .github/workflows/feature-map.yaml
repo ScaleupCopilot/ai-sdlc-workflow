@@ -268,35 +268,13 @@ jobs:
             fi
           done
 
-      # Claude Code, plugins, skills and brain go in before any consumer code runs.
-      - name: Install Claude Code and plugins
+      # Claude Code, the plugins and the brain tools go in before any consumer code runs.
+      - name: Install Claude Code
         working-directory: ${{ runner.temp }}
-        env:
-          PLUGINS: ${{ needs.prepare.outputs.plugins }}
         run: |
-          npm install -g @anthropic-ai/claude-code@2.1.348 claude-plugins@0.2.0
-          # opencode runs the agent instead; the plugins still install, for their skills.
+          npm install -g @anthropic-ai/claude-code@2.1.348
+          # opencode runs the agent instead; it loads the same installed plugins' skills.
           if [ "$HARNESS" = opencode ]; then npm install -g opencode-ai@1.19.6; fi
-          while IFS= read -r plugin; do
-            if [ -n "$plugin" ]; then claude-plugins install "$plugin" < /dev/null; fi
-          done <<< "$PLUGINS"
-
-      # opencode reads /etc/opencode last, over any user, env or project config, so the provider,
-      # its key ({env:OPENCODE_API_KEY}), the plugin skill folders and sharing/auto-update off come
-      # only from the default branch's settings. Written as root before sudo is dropped.
-      - name: Write opencode config
-        if: env.HARNESS == 'opencode'
-        run: |
-          agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
-          sudo install -d -o root -g root -m 755 /etc/opencode
-          sudo install -o root -g root -m 444 "$RUNNER_TEMP/opencode.json" /etc/opencode/opencode.json
-
-      # The vendored copy from this repo, at the pinned commit. Outside the workspace, so the
-      # path fence never sees it.
-      - name: Install build-feature-map skill
-        run: |
-          mkdir -p "$HOME/.claude/skills"
-          cp -R /opt/agent-code/skills/build-feature-map "$HOME/.claude/skills/build-feature-map"
 
       - name: Check out brain tools
         if: needs.prepare.outputs.brain == 'true'
@@ -307,17 +285,41 @@ jobs:
           path: .brain-src
           persist-credentials: false
 
-      # Outside the workspace, so the path fence never sees it as an untracked file.
+      # Moved outside the workspace, so the agent never sees it as an untracked file. Its skills
+      # go into the agent-skills plugin below; the brain command runs that root-owned copy.
       - name: Install brain tools
         if: needs.prepare.outputs.brain == 'true'
         run: |
-          brain_dir="$RUNNER_TEMP/brain"
-          mv .brain-src "$brain_dir"
-          (cd "$brain_dir" && ./setup)
+          mv .brain-src "$RUNNER_TEMP/brain"
           mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/usr/bin/env bash\nexec node "%s/skills/brain-page/bin/brain.mjs" "$@"\n' "$brain_dir" > "$RUNNER_TEMP/bin/brain"
+          printf '#!/usr/bin/env bash\nexec node /opt/agent-plugins/agent-skills/skills/brain-page/bin/brain.mjs "$@"\n' > "$RUNNER_TEMP/bin/brain"
           chmod +x "$RUNNER_TEMP/bin/brain"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Fetches each resolved plugin (public repos, no credentials) and builds the agent-skills
+      # plugin (brain skills, build-ticket, build-feature-map), then installs them root-owned and
+      # read-only in /opt/agent-plugins with a manifest. The agent loads only these. Needs sudo.
+      - name: Install plugins and skills
+        env:
+          PLUGINS: ${{ needs.prepare.outputs.plugins }}
+          BRAIN_SKILLS_DIR: ${{ needs.prepare.outputs.brain == 'true' && format('{0}/brain/skills', runner.temp) || '' }}
+        run: agent-tsx agents/shared/install-plugins.ts
+
+      # opencode reads /etc/opencode last, over any user, env or project config, so the provider,
+      # its key ({env:OPENCODE_API_KEY}), the installed plugins' skill folders (from the manifest)
+      # and sharing/auto-update off come only from the default branch's settings. Written as root
+      # before sudo is dropped.
+      - name: Write opencode config
+        if: env.HARNESS == 'opencode'
+        run: |
+          agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
+          sudo install -d -o root -g root -m 755 /etc/opencode
+          sudo install -o root -g root -m 444 "$RUNNER_TEMP/opencode.json" /etc/opencode/opencode.json
+
+      # Fails here, before any consumer code runs, when the installed plugins lack a skill the
+      # prompt needs. Run even for a prompt that needs none, so every workflow has the same shape.
+      - name: Check required skills
+        run: agent-tsx agents/shared/check-required-skills.ts feature-map "$HARNESS"
 
       - name: Checkout PR head
         uses: actions/checkout@v7
@@ -355,14 +357,19 @@ jobs:
         run: bash -c "$SETUP"
 
       # Claude Code, opencode and sandcastle would load these from the working tree, and opencode
-      # from the user config dir, which the setup command could write.
+      # from the user config dir, which the setup command could write. The user settings and the
+      # skill and plugin folders both harnesses scan go too: the agent loads only the plugins in
+      # /opt/agent-plugins, never a skill PR code planted.
       - name: Remove repo-supplied agent settings
-        run: rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode" "$HOME/.opencode"
+        run: |
+          rm -rf .sandcastle/.env .claude opencode.json opencode.jsonc .opencode "$HOME/.config/opencode" "$HOME/.opencode" \
+            "$HOME/.claude/settings.json" "$HOME/.claude/skills" "$HOME/.claude/plugins" "$HOME/.agents/skills" .agents/skills
 
       - name: Run feature-map agent
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           OPENCODE_API_KEY: ${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}
+          AGENT_PLUGINS_DIR: /opt/agent-plugins
         run: agent-tsx agents/feature-map/feature-map.ts
 
       # ccusage reads Claude Code's session files, so an opencode run records no usage.

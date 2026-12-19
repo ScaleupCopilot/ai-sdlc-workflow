@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import {
   AGENTS_CONFIG_FILE,
   CODING_STANDARDS_COPY,
+  formatPluginEntry,
   type ResolvedAgentsConfig,
 } from "./agents-config";
 import { parseAgentsConfig } from "./parse-agents-config";
@@ -243,7 +244,8 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
         brain: String(settings.brain),
         harness: settings.harness,
         setup: settings.setup ?? "",
-        plugins: settings.plugins.join("\n"),
+        // The merged list (required plus extras), one `<owner>/<repo>:<plugin>[@<ref>]` per line.
+        plugins: settings.plugins.map(formatPluginEntry).join("\n"),
       }),
     );
   }

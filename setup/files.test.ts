@@ -4,13 +4,22 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { DEFAULT_MODEL, DEFAULT_PLUGINS, defaultSettings } from "../agents/shared/agents-config";
-import { AGENT_NAMES, parseAgentsConfig } from "../agents/shared/parse-agents-config";
+import { parse, parseAllDocuments } from "yaml";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_PLUGINS,
+  REQUIRED_PLUGINS,
+  defaultSettings,
+  formatPluginEntry,
+} from "../agents/shared/agents-config";
+import { AGENT_NAMES, LEGACY_PLUGIN_IDS, parseAgentsConfig } from "../agents/shared/parse-agents-config";
 import { PROMPT_IDS } from "../agents/shared/prompts";
 import {
   DEFAULTS,
+  LEGACY_PLUGIN_IDS as SETUP_LEGACY_PLUGIN_IDS,
   codingStandardsStarter,
   configStarter,
+  migratePlugins as migrateConfigPlugins,
   promptIdReadme,
   promptsReadme,
   readConfiguredAgents,
@@ -55,7 +64,8 @@ const allStarterPaths = [
 describe("starter defaults", () => {
   it("match agents-config.ts and the resolver's agent names", () => {
     assert.equal(DEFAULTS.model, DEFAULT_MODEL);
-    assert.deepEqual(DEFAULTS.plugins, [...DEFAULT_PLUGINS]);
+    assert.deepEqual(DEFAULTS.plugins, DEFAULT_PLUGINS.map(formatPluginEntry));
+    assert.deepEqual(DEFAULTS.requiredPlugins, REQUIRED_PLUGINS.map((entry) => entry.plugin));
     assert.deepEqual(DEFAULTS.brain, defaultSettings().brain);
     assert.deepEqual(DEFAULTS.agents, [...AGENT_NAMES]);
   });
@@ -67,7 +77,13 @@ describe("starter defaults", () => {
     for (const key of ["setup", "model", "plugins", "brain", "agents"]) {
       assert.match(text, new RegExp(`^# ${key}:`, "m"));
     }
-    assert.ok(DEFAULT_PLUGINS.every((plugin) => text.includes(plugin)));
+    assert.ok(DEFAULT_PLUGINS.every((entry) => text.includes(`#   - "${formatPluginEntry(entry)}"`)));
+    const example = /^# plugins:\n((?:#   - .*\n)+)/m.exec(text);
+    assert.ok(example, "the plugins key shows an example entry");
+    const uncommented = parseAgentsConfig(`plugins:\n${example[1].replaceAll(/^# /gm, "")}`);
+    assert.deepEqual(uncommented.plugins.at(-1)?.plugin, "context7", "the example entry is valid when uncommented");
+    assert.ok(REQUIRED_PLUGINS.every((entry) => text.includes(entry.plugin)));
+    assert.doesNotMatch(text, /"@/);
     assert.ok(text.includes(DEFAULT_MODEL));
   });
 
@@ -283,5 +299,330 @@ describe("planFiles", () => {
     planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: true });
     planFiles({ repoDir: dir, agents: [...AGENT_NAMES], ref: "v2", writeAgentsToConfig: false });
     assert.deepEqual(snapshot(dir), before);
+  });
+});
+
+describe("migratePlugins", () => {
+  const OLD = {
+    ce: "@EveryInc/every-marketplace/compound-engineering",
+    mp: "@mattpocock/mattpocock/mattpocock-skills",
+    pt: "@MoxyWolfLLC/moxywolf-plugins/ponytail",
+    c7: "@anthropics/claude-plugins-official/context7",
+  };
+  const C7 = "anthropics/claude-plugins-official:context7";
+  /** Every input this suite migrates, for the YAML check at the end. */
+  const fixtures: string[] = [];
+  const migratePlugins = (text: string) => {
+    fixtures.push(text);
+    return migrateConfigPlugins(text);
+  };
+
+  it("mirrors LEGACY_PLUGIN_IDS", () => {
+    assert.deepEqual(SETUP_LEGACY_PLUGIN_IDS, LEGACY_PLUGIN_IDS);
+    assert.deepEqual(Object.keys(SETUP_LEGACY_PLUGIN_IDS).sort(), Object.values(OLD).sort());
+  });
+
+  it("drops a list of only the four former defaults, keeping every other byte", () => {
+    const before = [
+      "# Our agent settings",
+      "setup: npm ci",
+      "",
+      "plugins: # extras",
+      `  - "${OLD.ce}"`,
+      `  - "${OLD.mp}"   # skills`,
+      "  # context7 for docs lookups",
+      `  - "${OLD.c7}"  # docs`,
+      `  - "${OLD.pt}"`,
+      "",
+      "brain: false",
+      "",
+    ].join("\n");
+    const after = ["# Our agent settings", "setup: npm ci", "", "", "brain: false", ""].join("\n");
+    const result = migratePlugins(before);
+    assert.equal(result.text, after);
+    assert.equal(result.migrated, 4);
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(parseAgentsConfig(result.text).plugins, defaultSettings().plugins);
+    assert.deepEqual(migratePlugins(result.text), { text: result.text, migrated: 0, warnings: [] });
+  });
+
+  it("keeps the rewritten context7 line when the list holds another extra", () => {
+    const before = [
+      "plugins:",
+      `  - "${OLD.ce}"`,
+      `  - "${OLD.mp}"`,
+      `  - "${OLD.pt}"`,
+      `  - "${OLD.c7}"  # docs`,
+      "  - owner/repo:thing@v1.2",
+      "brain: false",
+      "",
+    ].join("\n");
+    const result = migratePlugins(before);
+    assert.equal(result.text, `plugins:\n  - "${C7}"  # docs\n  - owner/repo:thing@v1.2\nbrain: false\n`);
+    assert.equal(result.migrated, 4);
+    const parsed = parseAgentsConfig(result.text).plugins.map((entry) => entry.plugin);
+    assert.deepEqual(parsed, [...DEFAULTS.requiredPlugins, "context7", "thing"]);
+    assert.deepEqual(migratePlugins(result.text), { text: result.text, migrated: 0, warnings: [] });
+  });
+
+  it("leaves a new-form context7 the user wrote, even alone", () => {
+    const before = `plugins:\n  - ${C7}\n`;
+    assert.deepEqual(migratePlugins(before), { text: before, migrated: 0, warnings: [] });
+  });
+
+  it("writes plugins: [] when only the required plugins were listed", () => {
+    const before = `model: x\nplugins:   # ours\n- '${OLD.ce}'\n- '${OLD.mp}'\n- '${OLD.pt}'\nbrain: true\n`;
+    const result = migratePlugins(before);
+    assert.equal(result.text, "model: x\nplugins: []   # ours\nbrain: true\n");
+    assert.equal(result.migrated, 3);
+    assert.deepEqual(parseAgentsConfig(result.text).plugins.map((entry) => entry.plugin), DEFAULTS.requiredPlugins);
+  });
+
+  it("handles single, double and no quotes, inline comments and CRLF", () => {
+    const before = [
+      "plugins:",
+      `    - ${OLD.ce}`,
+      `    -   '${OLD.c7}' # docs`,
+      `    - "${OLD.pt}"#not a comment, part of the line`,
+      "agents: [review]",
+      "",
+    ].join("\r\n");
+    const result = migratePlugins(before);
+    // The third line isn't a valid item (no space before #), so the whole list is left for a hand edit.
+    assert.equal(result.text, before);
+    assert.match(result.warnings.join("\n"), /edit it by hand/i);
+
+    const clean = ["plugins:", `    - ${OLD.ce}`, `    -   '${OLD.c7}' # docs`, `    - "${OLD.pt}"`, "    - o/r:x", "agents: [review]", ""].join("\r\n");
+    const migrated = migratePlugins(clean);
+    assert.equal(migrated.text, ["plugins:", `    -   '${C7}' # docs`, "    - o/r:x", "agents: [review]", ""].join("\r\n"));
+    assert.equal(migrated.migrated, 3);
+
+    const plain = migratePlugins(`plugins:\n  - ${OLD.c7}\n  - o/r:x\n`);
+    assert.equal(plain.text, `plugins:\n  - ${C7}\n  - o/r:x\n`);
+
+    const dropped = migratePlugins(["a: 1", "plugins:", `  - ${OLD.ce}`, `  - '${OLD.c7}'`, "b: 2", ""].join("\r\n"));
+    assert.equal(dropped.text, "a: 1\r\nb: 2\r\n");
+  });
+
+  it("leaves an unknown old ID and warns about it", () => {
+    const before = `plugins:\n  - "${OLD.ce}"\n  - "@x/y/z" # ours\n`;
+    const result = migratePlugins(before);
+    assert.equal(result.text, `plugins:\n  - "@x/y/z" # ours\n`);
+    assert.equal(result.migrated, 1);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /`@x\/y\/z` is an old plugin ID/);
+    assert.match(result.warnings[0], /<owner>\/<repo>:<plugin>\[@<ref>\]/);
+    assert.match(result.warnings[0], /docs\/SETUP\.md#plugins/);
+  });
+
+  it("leaves new-form entries alone", () => {
+    const before = `plugins:\n  - owner/repo:thing@v1.2\n  - "${C7}@main"\n`;
+    assert.deepEqual(migratePlugins(before), { text: before, migrated: 0, warnings: [] });
+    const mixed = migratePlugins(`plugins:\n  - "${OLD.mp}"\n  - owner/repo:thing@v1.2\n`);
+    assert.equal(mixed.text, "plugins:\n  - owner/repo:thing@v1.2\n");
+  });
+
+  it("doesn't edit a flow list, and warns only when it holds an old ID", () => {
+    const flow = `plugins: ["${OLD.ce}", "${OLD.c7}"]\n`;
+    const result = migratePlugins(flow);
+    assert.equal(result.text, flow);
+    assert.equal(result.migrated, 0);
+    assert.match(result.warnings[0], /Edit it by hand/);
+    assert.ok(Object.entries(LEGACY_PLUGIN_IDS).every(([old]) => result.warnings[0].includes(old)));
+    assert.ok(result.warnings[0].includes(C7));
+
+    const multiline = `plugins: [\n  "${OLD.ce}",\n]\n`;
+    assert.equal(migratePlugins(multiline).warnings.length, 1);
+
+    for (const fine of ["plugins: []\n", `plugins: [${C7}]\n`, "plugins:\n", "plugins: # none\nbrain: true\n"]) {
+      assert.deepEqual(migratePlugins(fine), { text: fine, migrated: 0, warnings: [] }, fine);
+    }
+  });
+
+  it("changes nothing without a plugins: key, or in the starter", () => {
+    for (const text of ["model: x\n", "", configStarter({}), configStarter({ agents: ["review"] }), `# plugins:\n#   - "${OLD.ce}"\n`]) {
+      assert.deepEqual(migratePlugins(text), { text, migrated: 0, warnings: [] });
+    }
+  });
+
+  it("is idempotent", () => {
+    const before = `plugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n  - "@x/y/z"\n`;
+    const once = migratePlugins(before);
+    const twice = migratePlugins(once.text);
+    assert.equal(twice.text, once.text);
+    assert.equal(twice.migrated, 0);
+    const empty = migratePlugins(`plugins:\n  - "${OLD.ce}"\n`);
+    assert.deepEqual(migratePlugins(empty.text), { text: empty.text, migrated: 0, warnings: [] });
+  });
+
+  it("drops the key's indented comments so they can't join a block scalar above it", () => {
+    const before = `notes: |\n  hello\nplugins:\n  # pinned by us\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n`;
+    const result = migratePlugins(before);
+    assert.equal(result.text, "notes: |\n  hello\n");
+    assert.equal(result.migrated, 2);
+    assert.equal(parse(result.text).notes, parse(before).notes);
+    assert.equal(parse(result.text).notes, "hello\n");
+
+    const column0 = `# about plugins\nplugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"\nbrain: true\n`;
+    assert.equal(migratePlugins(column0).text, "# about plugins\nbrain: true\n");
+  });
+
+  it("leaves a list for a hand edit when the edit would change another setting", () => {
+    // The blank line under the key would join the |+ scalar, which keeps trailing blank lines.
+    const before = `notes: |+\n  hello\nplugins:\n\n  - "${OLD.ce}"\n  - "${OLD.c7}"\nbrain: true\n`;
+    const result = migratePlugins(before);
+    assert.equal(result.text, before);
+    assert.equal(result.migrated, 0);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /Edit it by hand/);
+  });
+
+  it("keeps a leading BOM", () => {
+    const before = `\uFEFFplugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n  - o/r:x\n`;
+    const result = migratePlugins(before);
+    assert.equal(result.text, `\uFEFFplugins:\n  - "${C7}"\n  - o/r:x\n`);
+    assert.equal(result.migrated, 2);
+    assert.deepEqual(migratePlugins(result.text), { text: result.text, migrated: 0, warnings: [] });
+    assert.equal(migratePlugins(`\uFEFFa: 1\nplugins:\n  - "${OLD.c7}"\n`).text, "\uFEFFa: 1\n");
+  });
+
+  it("accepts a quoted key", () => {
+    const single = migratePlugins(`'plugins':\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n  - o/r:x\n`);
+    assert.equal(single.text, `'plugins':\n  - "${C7}"\n  - o/r:x\n`);
+    assert.equal(single.migrated, 2);
+    const double = migratePlugins(`"plugins":  # ours\n  - "${OLD.ce}"\nbrain: true\n`);
+    assert.equal(double.text, '"plugins": []  # ours\nbrain: true\n');
+    assert.deepEqual(parseAgentsConfig(double.text).plugins.map((entry) => entry.plugin), DEFAULTS.requiredPlugins);
+    const flow = migratePlugins(`"plugins": ["${OLD.ce}"]\n`);
+    assert.equal(flow.warnings.length, 1);
+  });
+
+  it("deletes a former context7 whose v2 entry is already listed", () => {
+    const half = `plugins:\n  - "${C7}"\n  - "${OLD.c7}"\n  - o/r:x\n`;
+    const result = migratePlugins(half);
+    assert.equal(result.text, `plugins:\n  - "${C7}"\n  - o/r:x\n`);
+    assert.equal(result.migrated, 1);
+    assert.deepEqual(parseAgentsConfig(result.text).plugins.map((entry) => entry.plugin), [...DEFAULTS.requiredPlugins, "context7", "x"]);
+
+    const later = migratePlugins(`plugins:\n  - "${OLD.c7}"\n  - ${C7}@main\n`);
+    assert.equal(later.text, `plugins:\n  - ${C7}@main\n`);
+
+    const twice = migratePlugins(`plugins:\n  - "${OLD.c7}"\n  - '${OLD.c7}'\n  - o/r:x\n`);
+    assert.equal(twice.text, `plugins:\n  - "${C7}"\n  - o/r:x\n`);
+    assert.equal(twice.migrated, 2);
+  });
+
+  it("drops the key for a list of only the former context7", () => {
+    const result = migratePlugins(`model: x\nplugins:\n  - "${OLD.c7}"\n`);
+    assert.equal(result.text, "model: x\n");
+    assert.equal(result.migrated, 1);
+    assert.deepEqual(parseAgentsConfig(result.text).plugins, defaultSettings().plugins);
+  });
+
+  it("handles a list at the end of a file with no trailing newline", () => {
+    assert.equal(migratePlugins(`a: 1\nplugins:\n  - "${OLD.ce}"`).text, "a: 1\nplugins: []\n");
+    assert.equal(migratePlugins(`a: 1\nplugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"`).text, "a: 1\n");
+    assert.equal(migratePlugins(`a: 1\nplugins:\n  - "${OLD.c7}"\n  - o/r:x`).text, `a: 1\nplugins:\n  - "${C7}"\n  - o/r:x`);
+  });
+
+  it("stops the list at a document marker or a column-0 comment", () => {
+    const docs = migratePlugins(`plugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n  - o/r:x\n---\nother: 1\n`);
+    assert.equal(docs.text, `plugins:\n  - "${C7}"\n  - o/r:x\n---\nother: 1\n`);
+    const end = migratePlugins(`plugins:\n- "${OLD.ce}"\n...\n`);
+    assert.equal(end.text, "plugins: []\n...\n");
+    const comment = migratePlugins(`plugins:\n  - "${OLD.ce}"\n  - "${OLD.c7}"\n# trailing note\nbrain: true\n`);
+    assert.equal(comment.text, "# trailing note\nbrain: true\n");
+  });
+
+  it("gives no warning for a list it can't edit that holds no old ID", () => {
+    for (const text of ["plugins:\n  - name: x\n    ref: y\n", "plugins:\n  - o/r:x\n    more\n"]) {
+      assert.deepEqual(migratePlugins(text), { text, migrated: 0, warnings: [] }, text);
+    }
+  });
+
+  it("never changes another top-level setting (checked with a YAML parser)", () => {
+    const settings = (text: string) => {
+      const docs = parseAllDocuments(text);
+      if (docs.length === 0) return [{}];
+      if (docs.some((doc) => doc.errors.length > 0)) return null;
+      return docs.map((doc) => {
+        const { plugins: _plugins, ...rest } = (doc.toJS() ?? {}) as Record<string, unknown>;
+        return rest;
+      });
+    };
+    let checked = 0;
+    for (const before of fixtures) {
+      const expected = settings(before);
+      if (expected === null) continue; // not valid YAML to begin with
+      assert.deepEqual(settings(migrateConfigPlugins(before).text), expected, before);
+      checked += 1;
+    }
+    assert.ok(checked >= 30, `checked ${checked} fixtures`);
+  });
+});
+
+describe("planFiles and an existing config.yaml", () => {
+  const v1 = [
+    "# ours",
+    "plugins:",
+    '  - "@EveryInc/every-marketplace/compound-engineering"',
+    '  - "@mattpocock/mattpocock/mattpocock-skills"',
+    '  - "@MoxyWolfLLC/moxywolf-plugins/ponytail"',
+    '  - "@anthropics/claude-plugins-official/context7"',
+    "",
+  ].join("\r\n");
+
+  it("plans an update, writes it, then finds it unchanged", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", v1);
+    const plan = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }));
+    const config = plan[".agents/config.yaml"];
+    assert.equal(config.kind, "update");
+    assert.equal(config.reason, "migrated 4 `plugins:` entries to v2");
+    assert.equal(read(dir, ".agents/config.yaml"), v1, "planning wrote");
+
+    applyFiles(dir, Object.values(plan));
+    assert.equal(read(dir, ".agents/config.yaml"), "# ours\r\n");
+
+    const again = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }));
+    assert.equal(again[".agents/config.yaml"].kind, "unchanged");
+  });
+
+  it("reports a config with nothing to migrate as unchanged, and never rewrites it", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", "setup: npm ci\n");
+    const config = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: true }))[".agents/config.yaml"];
+    assert.equal(config.kind, "unchanged");
+    assert.equal(config.content, undefined);
+  });
+
+  it("keeps a BOM in the written file", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", `\uFEFFmodel: x\r\nplugins:\r\n  - "@EveryInc/every-marketplace/compound-engineering"\r\n`);
+    const plan = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }));
+    assert.equal(plan[".agents/config.yaml"].kind, "update");
+    applyFiles(dir, Object.values(plan));
+    assert.equal(read(dir, ".agents/config.yaml"), "\uFEFFmodel: x\r\nplugins: []\r\n");
+  });
+
+  it("warns about an old ID the line reader can't find", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", '{ plugins: ["@x/y/z"] }\n');
+    const config = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }))[".agents/config.yaml"];
+    assert.equal(config.kind, "unchanged");
+    assert.equal(config.warnings?.length, 1);
+    assert.match(config.warnings![0], /Edit it by hand/);
+
+    write(dir, ".agents/config.yaml", "{ plugins: [o/r:x] }\n");
+    const fine = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }))[".agents/config.yaml"];
+    assert.equal(fine.warnings, undefined);
+  });
+
+  it("carries warnings on the action", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", 'plugins: ["@x/y/z"]\n');
+    const config = byPath(planFiles({ repoDir: dir, agents: ["review"], ref: "v2", writeAgentsToConfig: false }))[".agents/config.yaml"];
+    assert.equal(config.kind, "unchanged");
+    assert.equal(config.warnings?.length, 1);
   });
 });
