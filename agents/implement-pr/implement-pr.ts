@@ -5,6 +5,7 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import {
   claudeAgent,
   fail,
+  failureFile,
   required,
   writeJson,
   writeText,
@@ -43,6 +44,7 @@ try {
       DIFF_TO_MAIN: context.diff,
       PROJECT_DOCS: projectDocs(config),
       PR_COMMENTS_JSON: context.prCommentsJson,
+      FAILURE_FILE: failureFile(),
     },
     output: sandcastle.Output.object({
       tag: "output",

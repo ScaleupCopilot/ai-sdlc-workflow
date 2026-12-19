@@ -8,6 +8,7 @@ import {
   asString,
   claudeAgent,
   fail,
+  failureFile,
   ISSUE_CONTEXT_FILE,
   readContextFile,
   required,
@@ -66,6 +67,7 @@ try {
       ISSUE_TITLE,
       ISSUE_CONTEXT: issueContext,
       PROJECT_DOCS: projectDocs(loadAgentsConfig()),
+      FAILURE_FILE: failureFile(),
     },
     output: sandcastle.Output.object({
       tag: "output",

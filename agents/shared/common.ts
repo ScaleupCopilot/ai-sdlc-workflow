@@ -16,11 +16,32 @@ export const required = (name: string): string => {
   return value;
 };
 
+/** The reason file finish-run.sh reads (via FAILURE_FILES) when the run fails. The YAML repeats this name. */
+export const FAILURE_FILE_NAME = "failure_reason.txt";
+
+/** Where a failure reason goes. Prompts get it as {{FAILURE_FILE}} so the agent can stop a run. */
+export const failureFile = (): string => path.join(outputDir(), FAILURE_FILE_NAME);
+
 export const fail = (message: string): never => {
   console.error(`\nFAILED: ${message}`);
   fs.mkdirSync(outputDir(), { recursive: true });
-  fs.writeFileSync(path.join(outputDir(), "failure_reason.txt"), message);
+  fs.writeFileSync(failureFile(), message);
   process.exit(1);
+};
+
+/**
+ * Throws the reason the agent wrote to the failure file, if it wrote one: the agent stopped
+ * (say, a skill its prompt names did not load), so the script must not extract or publish its
+ * output. The script's catch passes the reason to fail(), which fails the agent job.
+ */
+export const throwIfAgentStopped = (): void => {
+  let reason = "";
+  try {
+    reason = fs.readFileSync(failureFile(), "utf8").trim();
+  } catch {
+    return;
+  }
+  if (reason) throw new Error(reason);
 };
 
 export const sh = (cmd: string): string =>

@@ -2,6 +2,8 @@
 
 /ce-code-review review PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
+If the `ce-code-review` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no review, no comments, no commits).
+
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
 

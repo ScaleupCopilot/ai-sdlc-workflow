@@ -169,3 +169,48 @@ describe("resolvePrompt", () => {
     }
   });
 });
+
+// v1 installs plugins with a tool that never really installs them, so an agent can start
+// without the skills its prompt names. It must then fail the run, not improvise the output.
+describe("skills the central prompts name", () => {
+  /** Skills a prompt tells the agent to run: a leading `/skill` command, or "use/run the `x` skill". */
+  const namedSkills = (text: string): string[] => [
+    ...new Set([
+      ...[...text.matchAll(/^\/([a-z][\w:-]*)\s/gm)].map((match) => match[1]),
+      ...[...text.matchAll(/\b(?:use|run|invoke) the \**`([\w:-]+)`\** skill/gi)].map((match) => match[1]),
+    ]),
+  ];
+
+  /** The paragraph holding the stop instruction, or undefined when the prompt has none. */
+  const stopParagraph = (text: string): string | undefined =>
+    text.split(/\n\s*\n/).find((paragraph) => /does\s+not\s+load,\s+stop/.test(paragraph));
+
+  it("finds the skill-driven prompts", () => {
+    assert.deepEqual(
+      PROMPT_IDS.filter((id) => namedSkills(central(id)).length > 0).sort(),
+      ["bug-fix", "explore", "feature-map", "implement", "implement-pr", "review", "triage-format"],
+    );
+  });
+
+  it("no prompt tells the agent to carry on without its skill", () => {
+    for (const id of PROMPT_IDS) {
+      const text = central(id);
+      assert.doesNotMatch(text, /(?:cannot|can't|does not|doesn't|fails to)\s+(?:be\s+)?load[^.]*\b(?:carry\s+on|continue|proceed)\b/i, id);
+      assert.doesNotMatch(text, /\b(?:carry\s+on|continue|proceed|go\s+on)\s+without\s+(?:the|this|that|a|its)\s+skill/i, id);
+    }
+  });
+
+  it("every prompt that names a skill says to stop and write the failure file when it does not load", () => {
+    for (const id of PROMPT_IDS) {
+      const skills = namedSkills(central(id));
+      if (skills.length === 0) continue;
+      const paragraph = stopParagraph(central(id));
+      assert.ok(paragraph, `${id}: no "does not load, stop" instruction`);
+      assert.match(paragraph, /\{\{FAILURE_FILE\}\}/, `${id}: stop instruction does not name {{FAILURE_FILE}}`);
+      assert.match(paragraph, /do\s+not\s+(?:produce|write|make|do)/i, `${id}: stop instruction does not withhold the output`);
+      for (const skill of skills) {
+        assert.ok(paragraph.includes(`\`${skill}\``), `${id}: stop instruction does not name \`${skill}\``);
+      }
+    }
+  });
+});
