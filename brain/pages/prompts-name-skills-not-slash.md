@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, plugins, skills]
 created: "2026-12-17T19:08:29"
-updated: "2026-12-18T16:23:05"
+updated: "2026-12-19T13:16:52"
 ---
 
 <!-- compiled_truth -->
@@ -57,3 +57,15 @@ Related: [[label-driven-pipeline]], [[consumer-agents-config]].
   summary: "Prompts now give each skill in dual form, qualified then bare, because opencode may load plugin skills without the plugin prefix (issue #29, OQ2)"
   source: "issue #29"
   affects: [prompts-name-skills-not-slash]
+
+- time: 2026-12-19T13:16:52
+  kind: evidence
+  summary: "claude-plugins@0.2.0 never makes plugins loadable: it clones the marketplace and sets enabledPlugins but writes no plugins/installed_plugins.json or plugins/cache, so Claude Code ignores every plugin even with stdin closed and --setting-sources set. Native loading via --plugin-dir works headless. Ticket docs/planning/2026-12-19-agent-plugins-never-load.md (#45)."
+  source: "plan run 50517528056; local repro 2026-12-19"
+  affects: [prompts-name-skills-not-slash]
+
+- time: 2026-12-19T13:16:52
+  kind: decision
+  summary: "Fix (#45): plugins are fetched by a trusted step into root-owned /opt/agent-plugins; claude loads them with --plugin-dir, opencode via skills.paths. Each agent checks its required skills before setup and fails visibly (skill-unavailable.txt) instead of improvising. Prompts keep the two-form skill name because opencode names skills bare. Ships as v2.0.0, plus a v1.x patch that removes the carry-on fallbacks."
+  source: docs/plans/2026-12-19-1302-fix-agent-plugins-and-skills-plan.md
+  affects: [prompts-name-skills-not-slash, consumer-agents-config]

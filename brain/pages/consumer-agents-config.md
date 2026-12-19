@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, security, consumers]
 created: "2026-12-15T14:42:11"
-updated: "2026-12-15T17:18:10"
+updated: "2026-12-19T13:16:52"
 ---
 
 <!-- compiled_truth -->
@@ -53,3 +53,9 @@ Code and docs landed for #5 on 2026-12-15. Wiring into the workflows is #4 (`doc
   summary: "Workflow half of #5 wired: prepare runs the resolver and passes settings to the agent job by digest-checked artifact; plugins/brain/Claude Code installed before the consumer setup command; issue agents branch from and open PRs against the default branch."
   source: "issue #4/#5 branch"
   affects: [consumer-agents-config]
+
+- time: 2026-12-19T13:16:52
+  kind: decision
+  summary: "plugins: entries move to one harness-neutral format <owner>/<repo>:<plugin>[@<ref>]; old claude-plugins IDs are rejected (breaking, user-directed over mapping). The plugins the central prompts need are always installed; consumer plugins: lists extras and may replace a required entry by name."
+  source: "chat 2026-12-19; docs/plans/2026-12-19-1302-fix-agent-plugins-and-skills-plan.md"
+  affects: [consumer-agents-config, prompts-name-skills-not-slash]
