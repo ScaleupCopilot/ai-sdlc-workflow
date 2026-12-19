@@ -27,7 +27,8 @@ Read the ticket, then search the source for every passage on this theme. The bui
 - For a spike, "Done when" items are concrete findings someone can check, not "investigate X".
 
 **Concise** — readable and reviewable in under 2 minutes: roughly 300 words of body text, ~6 acceptance criteria, ~5 open questions at most. If it can't get there without losing agreed scope, return `restructure` and propose the split. The finished ticket has this shape:
-- Header: the brief's date, then the template's metadata table with **every row present** and filled (short values; Complexity and Blast radius as Low/Medium/High + a few words; "TBD" where the source gives nothing). **Links** holds the source path and any recording or other links. No Source section, quotes, timestamps, or speaker attributions anywhere.
+- Header: the title, then the template's metadata table with **every row present** and filled (short values; **Create date** as the brief's date in YYYY-MM-DD; Complexity and Blast radius as Low/Medium/High + a few words; "TBD" where the source gives nothing). No separate date line under the title. **Links** holds the source path and any recording or other links. No Source section, quotes, timestamps, or speaker attributions anywhere.
+- Links are clickable markdown links: repo files as paths relative to the ticket's folder (check they resolve), files in other repos and issues or tracker tickets as full URLs. Anything with no stable location (scratchpad file, conversation) stays plain text. Remove any URL that isn't backed by a visible remote or the source.
 - Below the table, only template sections and fields with real content. Cut empty, "N/A", "None", speculative-metric, and boilerplate-checklist items.
 - Today / Proposed / Why: one or two plain sentences each, stating what is or must be — no rationale.
 - Open questions: one line each, as `- [ ] **User:** …` or `- [ ] **Agent:** … — default: …` items, user questions first, or the section is absent.
