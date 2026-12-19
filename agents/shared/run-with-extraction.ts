@@ -4,6 +4,7 @@ import {
   type RunOptions,
   type RunResult,
 } from "@ai-hero/sandcastle";
+import { throwIfAgentStopped } from "./common";
 
 export interface RunWithExtractionOptions<T> extends Omit<
   RunOptions,
@@ -20,33 +21,42 @@ export interface RunWithExtractionOptions<T> extends Omit<
   readonly maxRetries?: number;
 }
 
-export async function runWithExtraction<T>(
-  options: RunWithExtractionOptions<T>,
-): Promise<RunResult & { output: T }> {
-  const {
-    output,
-    extractionPrompt,
-    maxRetries = 2,
-    ...produceOptions
-  } = options;
-  const produce = await run(produceOptions);
-  const sessionId = produce.iterations.at(-1)?.sessionId;
+/** Builds runWithExtraction on a given run function, so tests can stand in for sandcastle. */
+export const makeRunWithExtraction = (runAgent: typeof run) =>
+  async function runWithExtraction<T>(
+    options: RunWithExtractionOptions<T>,
+  ): Promise<RunResult & { output: T }> {
+    const {
+      output,
+      extractionPrompt,
+      maxRetries = 2,
+      ...produceOptions
+    } = options;
+    const produce = await runAgent(produceOptions);
 
-  if (!sessionId) {
-    throw new Error(
-      "Cannot extract structured output because the produce run had no session id.",
-    );
-  }
+    // An agent that wrote the failure file stopped on purpose. Extracting would turn its
+    // refusal into output the workflow publishes, so fail here instead.
+    throwIfAgentStopped();
 
-  const { promptArgs: _promptArgs, ...extractionOptions } = produceOptions;
-  const extraction = await run({
-    ...extractionOptions,
-    name: produceOptions.name ? `${produceOptions.name} (extract)` : undefined,
-    promptFile: undefined,
-    prompt: extractionPrompt,
-    resumeSession: sessionId,
-    output: { ...output, maxRetries },
-  });
+    const sessionId = produce.iterations.at(-1)?.sessionId;
 
-  return { ...produce, output: extraction.output };
-}
+    if (!sessionId) {
+      throw new Error(
+        "Cannot extract structured output because the produce run had no session id.",
+      );
+    }
+
+    const { promptArgs: _promptArgs, ...extractionOptions } = produceOptions;
+    const extraction = await runAgent({
+      ...extractionOptions,
+      name: produceOptions.name ? `${produceOptions.name} (extract)` : undefined,
+      promptFile: undefined,
+      prompt: extractionPrompt,
+      resumeSession: sessionId,
+      output: { ...output, maxRetries },
+    });
+
+    return { ...produce, output: extraction.output };
+  };
+
+export const runWithExtraction = makeRunWithExtraction(run);

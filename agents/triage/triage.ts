@@ -13,6 +13,7 @@ import {
   asString,
   claudeAgent,
   fail,
+  failureFile,
   required,
   standardSchema,
   writeJson,
@@ -109,6 +110,7 @@ try {
       EXISTING_LABELS: existingLabels.length
         ? existingLabels.map((label) => `- ${label}`).join("\n")
         : "(none)",
+      FAILURE_FILE: failureFile(),
     },
     output: sandcastle.Output.object({ tag: "output", schema: formatOutputSchema }),
     extractionPrompt: fs.readFileSync(

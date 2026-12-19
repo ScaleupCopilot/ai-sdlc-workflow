@@ -2,6 +2,8 @@
 
 Load the `compound-engineering:ce-work` skill with the Skill tool and use it to address unresolved review feedback on PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
+If the `compound-engineering:ce-work` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no code changes, no commits, no replies).
+
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
 

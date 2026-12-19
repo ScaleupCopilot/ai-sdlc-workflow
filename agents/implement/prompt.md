@@ -4,6 +4,8 @@ Load the `compound-engineering:ce-work` skill with the Skill tool and use it to 
 
 When the work is committed, use the `mattpocock-skills:pr` skill to write the PR body and save it to `{{PR_BODY_FILE}}`. Do not create the PR yourself — the workflow opens it with this body.
 
+If the `compound-engineering:ce-work` or `mattpocock-skills:pr` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no implementation, no commits, no PR body).
+
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # ISSUE

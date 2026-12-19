@@ -2,6 +2,8 @@
 
 Load the `compound-engineering:ce-code-review` skill with the Skill tool and use it to review PR #{{PR_NUMBER}} on branch `{{BRANCH}}`.
 
+If the `compound-engineering:ce-code-review` or `ponytail:ponytail-review` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no review, no comments, no commits).
+
 PR title: {{PR_TITLE}}
 Linked issue: #{{ISSUE_NUMBER}} {{ISSUE_TITLE}}
 

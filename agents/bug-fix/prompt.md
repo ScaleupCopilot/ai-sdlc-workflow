@@ -2,6 +2,8 @@
 
 Load the `compound-engineering:ce-debug` skill with the Skill tool and use it to triage and fix the defect outlined in issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
+If the `compound-engineering:ce-debug` or `mattpocock-skills:pr` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no fix, no commits, no PR body).
+
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # ISSUE
