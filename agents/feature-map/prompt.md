@@ -2,7 +2,7 @@
 
 Update the feature map for PR #{{PR_NUMBER}}.
 
-Run the `build-feature-map` skill in **update mode**. It is installed on this runner. Do not switch to create mode unless the skill requires it because the synced commit is missing from history.
+Load the `agent-skills:build-feature-map` skill (just `build-feature-map` if skills aren't prefixed by plugin) with the Skill tool and run it in **update mode**. Do not switch to create mode unless the skill requires it because the synced commit is missing from history.
 
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 

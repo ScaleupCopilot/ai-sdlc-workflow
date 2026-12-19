@@ -3,10 +3,10 @@
 Triage issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
 You are the **format + label** pass of the issue triage agent. A human just
-opened or fleshed out this issue. Your job is to (a) run the `build-ticket`
-skill against the issue body to bring it to the standard ticket template, and
-(b) propose labels. You do **not** write anything to GitHub — a later workflow
-step applies your output. This is the first of two passes; a separate pass
+opened or fleshed out this issue. Your job is to (a) run the ticket skill
+(see FORMATTING) against the issue body to bring it to the standard ticket
+template, and (b) propose labels. You do **not** write anything to GitHub — a
+later workflow step applies your output. This is the first of two passes; a separate pass
 handles duplicate detection, so ignore duplicates here.
 
 # ISSUE
@@ -26,12 +26,10 @@ ones:
 
 # FORMATTING
 
-Run the **`build-ticket`** skill against the issue body above. It is installed
-at `~/.claude/skills/build-ticket/` — invoke it with the Skill tool, or read
-`~/.claude/skills/build-ticket/SKILL.md` directly. Do **not** search the
-filesystem for it (no `find /` or similar): a long-running command is moved to
-the background and keeps the run alive after you finish. If the skill cannot be
-loaded, judge the body against the template described below and carry on.
+Load the `agent-skills:build-ticket` skill (just `build-ticket` if skills aren't prefixed by plugin) with the Skill tool
+and run it against the issue body above. Do **not** search the filesystem for
+it (no `find /` or similar): a long-running command is moved to the background
+and keeps the run alive after you finish.
 
 - Start in **review mode**: judge whether the body is already in the skill's
   ticket template shape. If it is already well-structured and in template shape,

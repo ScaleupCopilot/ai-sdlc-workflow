@@ -12,7 +12,13 @@ import {
   placeholdersIn,
   resolvePrompt,
 } from "./prompts";
-import { REQUIRED_SKILLS_HEADING, requiredSkillsBlock, skillUnavailablePath } from "./required-skills";
+import {
+  REQUIRED_SKILLS,
+  REQUIRED_SKILLS_HEADING,
+  qualifiedName,
+  requiredSkillsBlock,
+  skillUnavailablePath,
+} from "./required-skills";
 
 const configDir = (files: Record<string, string> = {}): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prompts-config-"));
@@ -244,4 +250,69 @@ describe("plugin skill names in the central prompts", () => {
       });
     }
   }
+});
+
+// The two-form wording, for every skill in REQUIRED_SKILLS, in the prompt that needs it.
+describe("required skills in the central prompts", () => {
+  for (const id of PROMPT_IDS) {
+    for (const required of REQUIRED_SKILLS[id]) {
+      it(`${id}: names \`${qualifiedName(required)}\` in the two-form wording`, () => {
+        const expected = `\`${qualifiedName(required)}\` skill (just \`${required.skill}\` if skills aren't prefixed by plugin)`;
+        assert.ok(central(id).replace(/\s+/g, " ").includes(expected), `expected: ${expected}`);
+      });
+    }
+  }
+});
+
+// Code owns what happens when a skill won't load: the "Required skills" block resolvePrompt()
+// adds tells the agent to stop and report. A prompt that says to carry on without the skill
+// contradicts it, and so does one that points at a skill's files on disk instead of the Skill tool.
+describe("no proceed-without-the-skill fallback in the central prompts", () => {
+  /** Patterns that, next to a skill mention, tell the agent to go on without the skill. */
+  const FALLBACK_PATTERNS = [
+    /\bcarry on\b/i,
+    /\b(?:proceed|continue|go on|work)(?:ing)? without\b/i,
+    /\bwithout (?:the|this|that|a) skill\b/i,
+    /\bfall(?:ing)? ?back\b/i,
+    /\b(?:if|when|where) (?:the|this|that|a|any) (?:[\w`:-]+ )?skill (?:cannot|can't|could not|couldn't|fails|failed|is not|isn't|is unavailable|won't|will not|does not|doesn't)\b/i,
+    /\binstead of (?:the|this|that) skill\b/i,
+  ];
+  /** A skill's files on disk, which the agent would read instead of loading the plugin skill. */
+  const SKILL_PATH = /~\/\.claude\/skills|\.agents\/skills|SKILL\.md/;
+
+  /**
+   * The paragraphs (or list items) of `text` that mention a skill and either tell the agent to go
+   * on without it or point at a skill path.
+   */
+  const fallbacksIn = (text: string): string[] =>
+    text
+      .split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/)
+      .map((chunk) => chunk.replace(/\s+/g, " ").trim())
+      .filter((chunk) => /\bskills?\b/i.test(chunk))
+      .filter((chunk) => SKILL_PATH.test(chunk) || FALLBACK_PATTERNS.some((pattern) => pattern.test(chunk)));
+
+  for (const id of PROMPT_IDS) {
+    it(`${id}: has no fallback next to a skill`, () => {
+      assert.deepEqual(fallbacksIn(central(id)), []);
+    });
+  }
+
+  it("fires on the old triage format wording and other fallbacks", () => {
+    const broken = [
+      "Run the **`build-ticket`** skill against the issue body above. If the skill cannot be\nloaded, judge the body against the template described below and carry on.",
+      "Load the `compound-engineering:ce-plan` skill. If it is not available, proceed without it.",
+      "Use the `pr` skill to write the body; fall back to a plain summary when it fails.",
+      "It is installed at `~/.claude/skills/build-ticket/` — read its SKILL.md directly.",
+      "- Load the `ce-work` skill.\n- If the skill won't load, write the code by hand.",
+    ];
+    for (const text of broken) assert.equal(fallbacksIn(text).length, 1, text);
+  });
+
+  it("does not fire on a fallback that has nothing to do with a skill", () => {
+    const text = [
+      "1. **A ticket file.** Tickets are written with the `build-ticket` skill.",
+      "2. **Fallback: no criteria anywhere.** Derive the implicit criteria and carry on.",
+    ].join("\n");
+    assert.deepEqual(fallbacksIn(text), []);
+  });
 });

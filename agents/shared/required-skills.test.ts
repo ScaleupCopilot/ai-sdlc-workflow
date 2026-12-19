@@ -256,18 +256,6 @@ describe("assertSkillsLoaded", () => {
 // The table must match the skills the central prompts tell the agent to load, the way
 // prompt-args.test.ts checks placeholders against the scripts.
 describe("REQUIRED_SKILLS matches the central prompts", () => {
-  /**
-   * Skills a prompt still names by bare name only. Until U7 rewrites them, the triage format and
-   * feature-map prompts say `build-ticket` / `build-feature-map`, not `agent-skills:<name>`, so
-   * for these ids (and only these) a backticked bare name counts as naming the agent-skills skill.
-   * U7 adds the qualified names; then the "still needed" test below fails and this map must be
-   * emptied, so the qualified name alone is matched.
-   */
-  const BARE_UNTIL_U7: Partial<Record<PromptId, readonly string[]>> = {
-    "feature-map": ["build-feature-map"],
-    "triage-format": ["build-ticket"],
-  };
-
   const promptText = (id: PromptId) => fs.readFileSync(centralPromptPath(id), "utf8");
 
   /**
@@ -278,23 +266,11 @@ describe("REQUIRED_SKILLS matches the central prompts", () => {
   const qualifiedIn = (text: string): string[] =>
     [...text.replace(/\s+/g, " ").matchAll(/`([A-Za-z0-9_-]+):([A-Za-z0-9._-]+)` skill/g)].map((match) => `${match[1]}:${match[2]}`);
 
-  const namedSkills = (id: PromptId): string[] => {
-    const text = promptText(id);
-    const bare = (BARE_UNTIL_U7[id] ?? []).filter((name) => text.includes(`\`${name}\``)).map((name) => `agent-skills:${name}`);
-    return [...new Set([...qualifiedIn(text), ...bare])].sort();
-  };
+  const namedSkills = (id: PromptId): string[] => [...new Set(qualifiedIn(promptText(id)))].sort();
 
   for (const id of PROMPT_IDS) {
     it(`${id}: the table lists exactly the skills its prompt names`, () => {
       assert.deepEqual([...REQUIRED_SKILLS[id].map(qualifiedName)].sort(), namedSkills(id));
-    });
-  }
-
-  for (const [id, names] of Object.entries(BARE_UNTIL_U7) as [PromptId, readonly string[]][]) {
-    it(`${id}: the bare-name exception is still needed (the prompt does not yet give agent-skills:<name>)`, () => {
-      for (const name of names) {
-        assert.ok(!promptText(id).includes(`agent-skills:${name}`), `${id} now names agent-skills:${name}; remove it from BARE_UNTIL_U7`);
-      }
     });
   }
 
