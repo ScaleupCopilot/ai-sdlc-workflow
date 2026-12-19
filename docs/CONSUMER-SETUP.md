@@ -155,6 +155,59 @@ A major release (`v2`) may need changes a version bump can't make, such as a new
 release notes say what to do. For an edited shim, make that change by hand, or delete the file
 and run setup again.
 
+## Moving to v2
+
+v2.0.0 changes how `plugins:` in `.agents/config.yaml` names a plugin. A repo with no `plugins:`
+key needs no change: run setup with `#v2` to move the shims, and merge.
+
+If your config has a `plugins:` list, a v2 run fails in its prepare step until you change it.
+The status comment names the entry and, for a former default, the line to use instead.
+
+**The new form** is `<owner>/<repo>:<plugin>[@<ref>]`: the public GitHub repo that holds the
+marketplace (`.claude-plugin/marketplace.json`), the plugin's name in it, and an optional
+branch, tag or commit SHA. See [SETUP.md, "Plugins"](SETUP.md#plugins).
+
+**The required plugins are always installed.** `compound-engineering`, `mattpocock-skills` and
+`ponytail` are installed whatever `plugins:` says, so `plugins:` now lists only extras. The
+former defaults map like this:
+
+| Old line | New line |
+|---|---|
+| `- "@EveryInc/every-marketplace/compound-engineering"` | Delete it (always installed), or `- EveryInc/compound-engineering-plugin:compound-engineering` |
+| `- "@mattpocock/mattpocock/mattpocock-skills"` | Delete it (always installed), or `- mattpocock/skills:mattpocock-skills` |
+| `- "@MoxyWolfLLC/moxywolf-plugins/ponytail"` | Delete it (always installed), or `- MoxyWolfLLC/moxywolf-plugins:ponytail` |
+| `- "@anthropics/claude-plugins-official/context7"` | `- anthropics/claude-plugins-official:context7` |
+
+A new line for a required plugin, with no ref, replaces this repo's pinned version with the
+plugin repo's default branch. Deleting the line keeps the pinned version, so that is usually
+the better choice. If your list held only former defaults, delete the whole `plugins:` key to
+get the defaults (the required plugins plus `context7`), or write `plugins: []` for the required
+plugins without `context7`.
+
+For any other plugin, find the GitHub repo that holds its marketplace. The old ID named the
+marketplace, which is not always the repo's name (`every-marketplace` lives in
+`EveryInc/compound-engineering-plugin`). The repo must be public, because the agent job fetches
+it with no token.
+
+**On opencode** only a plugin's skills load. Its MCP servers, hooks and commands load only with
+`harness: claude`, so `context7` has no effect there.
+
+The steps, from the repo's root folder:
+
+1. Edit `plugins:` in `.agents/config.yaml` as above.
+2. Run setup at the new major to move the shims:
+
+   ```sh
+   npx 'github:ScaleupCopilot/ai-sdlc-workflow#v2' setup
+   ```
+
+   An edited shim keeps your edits and gets only the new `uses:` ref.
+3. Commit both changes together and merge them into the default branch. A v2 shim with an old
+   `plugins:` list fails, and v1 doesn't read the new form, so neither change works alone.
+
+A repo that stays on `@v1` keeps the old form. The latest v1 patch makes an agent stop and fail
+the run, rather than carry on, when a skill its prompt names doesn't load.
+
 ## Moving from `explore` to `plan`
 
 The `explore` agent is now called `plan`. Its label is `agent:plan`, its shim is

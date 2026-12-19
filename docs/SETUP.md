@@ -26,7 +26,7 @@ duplicate candidates (`gh issue list --state all`) and the existing labels into
 `$RUNNER_TEMP`, the agent step reads those, and a publish step does every write.
 It makes **two agent calls**: one runs the `build-ticket` skill against the body
 (vendored in this repo's `skills/` and installed on the runner from the pinned
-agent code, as feature-map does with `build-feature-map`) to bring it to the
+agent code in the `agent-skills` plugin, with feature-map's `build-feature-map`) to bring it to the
 same ticket template downstream agents expect — review mode when it is already
 in shape, reformat mode when it is not, never inventing requirements — and
 proposes labels; a second, handed the candidate issues, decides whether the
@@ -228,20 +228,28 @@ never uses code from the consumer's branch or from the PR.
 
 ### Updating pinned tools
 
-The agent job installs Claude Code and `claude-plugins` at exact npm versions,
-and checks out the `mindmuxai/brain.md` brain tools at a full commit SHA with
-the tag in a comment. A release of this repo changes them; a consumer's pin
-never does. To update them:
+The agent job installs Claude Code (and opencode) at exact npm versions, and
+checks out the `mindmuxai/brain.md` brain tools at a full commit SHA with the
+tag in a comment. The required plugins and the default extra plugin are pinned
+to full commit SHAs in `REQUIRED_PLUGINS` and `DEFAULT_PLUGINS`
+(`agents/shared/agents-config.ts`). A release of this repo changes them; a
+consumer's pin never does. To update them:
 
 1. Pick the versions: `npm view @anthropic-ai/claude-code version`,
-   `npm view claude-plugins version`, and the commit of the brain tag
-   (`git ls-remote https://github.com/mindmuxai/brain.md 'refs/tags/v*'`).
-2. Change the `Install Claude Code and plugins` and `Check out brain tools`
-   steps in all nine called workflows to the same values. The workflow tests
-   fail if a copy differs, if a version isn't exact (`pkg@x.y.z`), or if a
-   third-party checkout isn't at a full SHA.
+   `npm view opencode-ai version`, the commit of the brain tag
+   (`git ls-remote https://github.com/mindmuxai/brain.md 'refs/tags/v*'`), and
+   for a plugin the commit of its marketplace repo
+   (`git ls-remote https://github.com/<owner>/<repo> HEAD`).
+2. Change the `Install Claude Code` and `Check out brain tools` steps in all
+   nine called workflows to the same values. The workflow tests fail if a copy
+   differs, if a version isn't exact (`pkg@x.y.z`), or if a third-party
+   checkout isn't at a full SHA. For a plugin, change its `ref` in
+   `agents/shared/agents-config.ts`, and for the default extra also the line in
+   `setup/agents-dir.mjs` (a test checks they match).
 3. Run `npm run test:agents`, then run an agent end to end after merging (see
-   `docs/VERIFY-WORKFLOWS.md`).
+   `docs/VERIFY-WORKFLOWS.md`). Do this whenever the Claude Code version
+   changes: the required-skills check reads only the plugin manifest, so only a
+   real run shows that Claude Code still loads plugins from `--plugin-dir`.
 
 ## How a run is split
 
@@ -256,9 +264,14 @@ Each called workflow runs three jobs, each on a fresh runner:
 A PR's code (its install scripts, and whatever the agent runs) only ever runs
 in the agent job. That job has no GitHub token and no App key, so PR code
 can't push, comment or read either. Before the agent starts, the agent job
-deletes `.sandcastle/.env`, `.claude/`, `opencode.json`, `opencode.jsonc` and
-`.opencode/` from the working tree (and `~/.config/opencode` and `~/.opencode`,
-which the setup command could write), so the repo can't change the agent's own settings.
+deletes `.sandcastle/.env`, `.claude/`, `opencode.json`, `opencode.jsonc`,
+`.opencode/` and `.agents/skills/` from the working tree, and
+`~/.config/opencode`, `~/.opencode`, `~/.claude/settings.json`,
+`~/.claude/skills`, `~/.claude/plugins` and `~/.agents/skills`, which the setup
+command could write. So the repo can't change the agent's own settings or plant
+a skill that the agent would load in place of a plugin's. The agent loads
+plugins and skills only from the root-owned `/opt/agent-plugins`, and Claude
+Code reads no user settings (`--setting-sources project,local`).
 
 **No `sudo` from the setup command on.** The agent job deletes the runner's
 passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`
@@ -308,9 +321,10 @@ turns out to be hostile.
      `.github/workflows/`, e.g. when update-branch merges in workflow changes)
    - Metadata: Read
 2. **Generate a private key** on the App's page and download the `.pem` file.
-3. **Install the App** on each repo that runs the agents. The skills the
-   agents use are vendored in this repo, and the public `mindmuxai/brain.md`
-   checkout uses no token, so neither needs an install. The App must allow
+3. **Install the App** on each repo that runs the agents. The plugins
+   and the `mindmuxai/brain.md` brain tools come from public repos fetched
+   without a token, and the other skills are vendored in this repo, so none of
+   them needs an install. The App must allow
    installs on *Any account* to be installed outside the account that owns it.
 4. **Add the repo variable and secrets** under Settings → Secrets and variables
    → Actions on each of those repos. The wrappers pass them to the called
@@ -397,6 +411,10 @@ map update or fails.
   vendored `skills/`. Every agent script runs as
   `agent-tsx agents/<agent>/<script>.ts`, which uses the installed `tsx` and
   `tsconfig.json`, never the working directory's.
+- `install-plugins.sh` copies the plugins that `agents/shared/install-plugins.ts`
+  fetched and staged into a root-owned, read-only `/opt/agent-plugins`, with
+  the manifest the harnesses and the required-skills check read. Like
+  `install-central.sh`, it refuses to overwrite an existing folder.
 - `gh-retry.sh` is installed as `gh` at the front of `PATH`, so every `gh` call
   retries transient GitHub failures (5xx, timeouts, dropped connections, and a
   call that hangs past 120s) up to four times with backoff, and returns other
@@ -446,8 +464,8 @@ can also hold prompt overrides (see "Prompt overrides" below).
   setup: npm ci          # installs the project's dependencies; omit to run no project install
   harness: claude        # the agent harness: claude (default) or opencode
   model: claude-opus-4-8 # the model the agents run on
-  plugins:               # Claude Code plugins to install (feature-map installs its own skill instead)
-    - "@EveryInc/every-marketplace/compound-engineering"
+  plugins:               # extra plugins, each <owner>/<repo>:<plugin>[@<ref>]
+    - "anthropics/claude-plugins-official:context7"
   brain: false           # whether to install and mention the brain tools
   provider:              # opencode only: a custom OpenAI-compatible provider
     base_url: https://ollama.com/v1
@@ -459,10 +477,103 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | `setup` | No project install. A new consumer may not use npm. |
 | `harness` | `claude`. The only other value is `opencode`; any other value fails the run. |
 | `model` | `claude-opus-4-8`. With `harness: opencode` there is no default: you must set `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`). A bare name or a missing key fails the run. |
-| `plugins` | `@MoxyWolfLLC/moxywolf-plugins/ponytail`, `@EveryInc/every-marketplace/compound-engineering`, `@anthropics/claude-plugins-official/context7`, `@mattpocock/mattpocock/mattpocock-skills`. An empty list installs none. |
+| `plugins` | `anthropics/claude-plugins-official:context7` at a pinned SHA. The required plugins are installed whatever the list says (see "Plugins" below). `plugins: []` installs only the required plugins. |
 | `brain` | `true` |
 | `provider` | None: opencode uses the provider named by `model`'s first segment, which it must know by name (`anthropic`, `openai`, `openrouter`, ...). Set it only with `harness: opencode`; see "Running on opencode". |
 | `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
+
+### Plugins
+
+Each `plugins:` entry names a plugin in a public GitHub marketplace repo (one with
+`.claude-plugin/marketplace.json`), and optionally a git ref:
+
+```yaml
+plugins:
+  - anthropics/claude-plugins-official:context7            # the repo's default branch
+  - owner/repo:my-plugin@v1.2                              # a branch or tag
+  - owner/repo:other-plugin@<40-character commit SHA>      # an exact commit
+```
+
+The form is `<owner>/<repo>:<plugin>[@<ref>]`. `<plugin>` is the plugin's name in the
+marketplace, which is also the prefix of its skills (`compound-engineering:ce-plan`). Without a
+ref, the run fetches the repo's default branch, so a pinned SHA is the safer choice. Two entries
+with the same plugin name fail the run, and so does the name `agent-skills`, which the workflow
+uses itself (below).
+
+**Required plugins and extras.** The agents' prompts depend on three plugins, so every run
+installs them, at the commits this repo pins:
+
+| Plugin | Repo | Used by |
+|---|---|---|
+| `compound-engineering` | `EveryInc/compound-engineering-plugin` | plan, implement, implement-pr, review, bug-fix |
+| `mattpocock-skills` | `mattpocock/skills` | implement, bug-fix |
+| `ponytail` | `MoxyWolfLLC/moxywolf-plugins` | review |
+
+`plugins:` lists extras on top of those. Without the key you get one extra, `context7`. With
+`plugins: []` you get only the required plugins. An entry with the same plugin name as a
+required plugin replaces that plugin's repo and ref, for example to try a newer
+`compound-engineering`. A list can't remove a required plugin.
+
+**Old IDs fail.** Before v2.0.0 an entry was a registry ID in the form
+`@owner/marketplace/plugin`. Those now fail the prepare step, and for a
+former default the status comment gives the exact line to use instead. See
+[CONSUMER-SETUP.md, "Moving to v2"](CONSUMER-SETUP.md#moving-to-v2).
+
+**Public repos only.** The agent job holds no GitHub token, so it fetches each repo without
+credentials. A private repo fails the same way as a missing one ("not found or private").
+
+**Marketplace sources.** In the marketplace manifest, the plugin's `source` must be one of:
+
+- a relative path in the marketplace repo (a bare name is under `metadata.pluginRoot`);
+- `{"source": "url", "url": ..., "sha": ..., "path": ...}`, another git repo;
+- `{"source": "github", "repo": "owner/repo", "sha": ..., "path": ...}`.
+
+`sha` and `path` are optional. Without `sha` the run fetches that repo's default branch, and
+`path` is the plugin's folder inside it. Any other source (npm, git-subdir, an entry with no
+`plugin.json`) fails the run and names the plugin. The plugin's `.claude-plugin/plugin.json`
+`name` must match the entry's plugin name.
+
+**When and where they are installed.** In the agent job, before `sudo` is dropped and before any
+consumer code runs, the "Install plugins and skills" step fetches each plugin into
+`$RUNNER_TEMP`, checks it, and copies it root-owned and read-only into `/opt/agent-plugins`, with
+a manifest. Its step summary lists each plugin's repo, ref, commit and skill count, so you can
+see exactly what a run used. If any plugin can't be fetched or resolved, the step fails, naming
+the plugin, and nothing is installed.
+
+The same step builds one more plugin, `agent-skills`, from trusted local files: the brain skills
+(`brain-page`, `brain-ingest`, `brain-bootstrap`, `brain-setup`) when `brain` is on, and the
+vendored `build-ticket` and `build-feature-map` skills. The prompts name them as
+`agent-skills:build-ticket` and so on.
+
+**How each harness loads them.** Claude Code gets one `--plugin-dir` per installed plugin, so a
+plugin's skills, MCP servers, hooks and commands all load. opencode gets each plugin's skill
+folders in `skills.paths` and loads **only the skills**. MCP servers, hooks and commands load
+only on `claude`. `context7` is an MCP server with no skills, so on opencode it does nothing.
+
+**Required skills.** Each agent needs certain skills from those plugins:
+
+| Prompt id | Required skills |
+|---|---|
+| `plan` | `compound-engineering:ce-plan` |
+| `implement` | `compound-engineering:ce-work`, `mattpocock-skills:pr` |
+| `implement-pr` | `compound-engineering:ce-work` |
+| `review` | `compound-engineering:ce-code-review`, `ponytail:ponytail-review` |
+| `bug-fix` | `compound-engineering:ce-debug`, `mattpocock-skills:pr` |
+| `feature-map` | `agent-skills:build-feature-map` |
+| `triage-format` | `agent-skills:build-ticket` |
+| `verify`, `update-branch`, `triage-dedupe` | none |
+
+The "Check required skills" step, after the install and before the `setup` command, fails the
+run when an installed plugin doesn't provide one, naming the skill and its plugin. That can
+happen when a `plugins:` entry replaces a required plugin with a version that lacks the skill. On
+opencode, where skills have bare names, it also fails when two installed plugins provide the
+same required skill name. The check is skipped for a prompt your repo replaces with
+`.agents/prompts/<id>/prompt.md`, since your prompt decides which skills it uses. An `append.md`
+doesn't skip it.
+
+The agent's prompt ends with a "Required skills" block that names the same skills. If one still
+won't load when the agent runs, the agent writes `skill-unavailable.txt` and stops. The run
+fails with the agent's reason, and nothing is posted. A replaced `prompt.md` gets no block.
 
 ### Running on opencode
 
@@ -490,17 +601,19 @@ provider:
 
 What changes in the agent job on opencode:
 
-- It installs a pinned `opencode-ai` next to Claude Code, and still installs the `plugins`:
-  opencode can't use Claude Code plugins, but it loads their skills.
+- It installs a pinned `opencode-ai` next to Claude Code, and installs the same plugins (see
+  "Plugins"). opencode loads their skills, but not their MCP servers, hooks or commands, so an
+  MCP-only plugin such as `context7` has no effect, and the "Write opencode config" log notes it.
 - Before `sudo` is dropped, it writes `/etc/opencode/opencode.json`, root-owned
   (`agents/shared/opencode-config.ts`). opencode reads that file last, over any user, env or
   project config. It sets the provider's key to `{env:OPENCODE_API_KEY}` (only the agent step
   holds that secret), declares the custom `provider` when set, turns sharing and auto-update
-  off, and lists each enabled plugin's skill folders in `skills.paths`, because opencode doesn't
-  look in `~/.claude/plugins`. The vendored `build-ticket` and `build-feature-map` skills are in
-  `~/.claude/skills`, which opencode scans itself.
+  off, and lists each installed plugin's skill folders under `/opt/agent-plugins` in
+  `skills.paths`, read from the plugin manifest. That includes the `agent-skills` plugin with
+  `build-ticket`, `build-feature-map` and the brain skills.
 - opencode names a plugin's skill by its bare name (`ce-work`), not Claude Code's
-  `compound-engineering:ce-work`, so the prompts give both.
+  `compound-engineering:ce-work`, so the prompts give both, and the "Required skills" block names
+  the bare form.
 - The structured-output agents (plan, triage, review, verify, implement-pr, update-branch) get
   their output from a single run, the task prompt followed by the extraction instructions. Its
   tagged block is parsed and validated, because opencode can't resume a session the way the
@@ -527,7 +640,8 @@ and `.agents/prompts/<id>/` may hold either or both of these files:
   heading. This is the usual choice.
 - `prompt.md`: replaces the central prompt. It must keep the agent's required placeholders
   (table below); the run fails naming any that are missing. With both files, `append.md` follows
-  the replacement.
+  the replacement. A replacement owns its skills: the agent's required-skills check and the
+  "Required skills" block are left out (see "Plugins").
 
 | Id | Agent | Required placeholders in a replacement `prompt.md` |
 |---|---|---|
@@ -586,12 +700,16 @@ Rules:
 3. The agent job copies the settings files and prompt overrides into a
    root-owned, read-only `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for
    its steps.
-4. It checks that the harness's secret is set, then installs Claude Code (and,
-   on `harness: opencode`, opencode and its root-owned config), then each
-   configured plugin, then the brain tools when `brain` is on. Only then does it check out the consumer code and run the
-   `setup` command (skipped when empty). Values reach `run:` scripts only through
-   `env:`, so shell characters in a setup command can't change the script around
-   it.
+4. It checks that the harness's secret is set, then, in this order:
+   "Install Claude Code" (and opencode on `harness: opencode`), "Check out brain
+   tools" and "Install brain tools" when `brain` is on, "Install plugins and
+   skills" (the required plugins, the extras and `agent-skills`), "Write
+   opencode config" on opencode, and "Check required skills". Only then does it
+   check out the consumer code, drop `sudo` and run the `setup` command (skipped
+   when empty). After the setup command, "Remove repo-supplied agent settings"
+   deletes the files listed in "How a run is split", and the agent runs. Values
+   reach `run:` scripts only through `env:`, so shell characters in a setup
+   command can't change the script around it.
 5. `base_branch` is where issue agents branch from and the `--base` of the PRs
    they open. Update-branch merges the PR's own base instead. Feature-map's gate
    diffs against `origin/<default branch>`.
