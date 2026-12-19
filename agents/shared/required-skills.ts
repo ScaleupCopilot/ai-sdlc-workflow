@@ -77,11 +77,22 @@ export const requiredSkillsBlock = (
     "",
     ...skills.map((required) => `- \`${harnessSkillName(required, harness)}\``),
     "",
+    "These are the exact names to load on this runner: do not try other spellings of them or " +
+      "substitute other skills.",
+    "",
     "If a required skill is not available or fails to load, do not do the task without it and do " +
       `not substitute another skill. Write \`${unavailablePath}\` with the name of each skill that ` +
       "did not load and the error you saw, then stop. The run fails and nothing is posted.",
     "",
   ].join("\n");
+};
+
+/**
+ * Removes a SKILL_UNAVAILABLE_FILE left in OUTPUT_DIR by an earlier run, so only this run's
+ * report can fail it. Every agent calls this right before its produce run.
+ */
+export const clearSkillUnavailable = (file: string = skillUnavailablePath()): void => {
+  fs.rmSync(file, { force: true });
 };
 
 /** Longest part of the agent's SKILL_UNAVAILABLE_FILE quoted in the failure. */

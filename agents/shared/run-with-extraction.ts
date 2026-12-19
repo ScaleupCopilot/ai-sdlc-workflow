@@ -9,7 +9,7 @@ import {
 } from "@ai-hero/sandcastle";
 import { parseTaggedJson } from "./agent-json";
 import { writeText } from "./common";
-import { assertSkillsLoaded } from "./required-skills";
+import { assertSkillsLoaded, clearSkillUnavailable } from "./required-skills";
 
 export interface RunWithExtractionOptions<T> extends Omit<
   RunOptions,
@@ -48,6 +48,8 @@ export async function runWithExtraction<T>(
     ...produceOptions
   } = options;
   const runFn = deps.run ?? run;
+  // A report left by an earlier run must not fail this one.
+  clearSkillUnavailable();
 
   // Extraction resumes the produce session. Sandcastle's resume needs
   // `sessionStorage`, and a sandboxed session reaches the host only when

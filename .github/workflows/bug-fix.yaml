@@ -461,6 +461,7 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           OPENCODE_API_KEY: ${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}
+          AGENT_PLUGINS_DIR: /opt/agent-plugins
           BRANCH: ${{ needs.prepare.outputs.branch }}
         run: agent-tsx agents/bug-fix/bug-fix.ts
 

@@ -361,6 +361,7 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prepare.outputs.harness != 'opencode' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           OPENCODE_API_KEY: ${{ needs.prepare.outputs.harness == 'opencode' && secrets.OPENCODE_API_KEY || '' }}
+          AGENT_PLUGINS_DIR: /opt/agent-plugins
         run: agent-tsx agents/implement-pr/implement-pr.ts
 
       # ccusage reads Claude Code's session files, so an opencode run records no usage.

@@ -13,6 +13,7 @@ import {
   REQUIRED_SKILLS,
   SKILL_UNAVAILABLE_FILE,
   assertSkillsLoaded,
+  clearSkillUnavailable,
   qualifiedName,
   requiredSkillsBlock,
 } from "./required-skills";
@@ -212,6 +213,7 @@ describe("requiredSkillsBlock", () => {
     assert.match(claude, /- `compound-engineering:ce-code-review`\n- `ponytail:ponytail-review`\n/);
     assert.match(claude, /Write `\/out\/skill-unavailable\.txt` with the name of each skill that did not load/);
     assert.match(claude, /then stop/);
+    assert.match(claude, /These are the exact names to load on this runner: do not try other spellings of them or substitute other skills\./);
     const opencode = requiredSkillsBlock("review", "opencode", "/out/skill-unavailable.txt") ?? "";
     assert.match(opencode, /- `ce-code-review`\n- `ponytail-review`\n/);
     assert.doesNotMatch(opencode, /compound-engineering:/);
@@ -219,6 +221,20 @@ describe("requiredSkillsBlock", () => {
 
   it("is null for a prompt that requires no skills", () => {
     for (const id of ["verify", "update-branch", "triage-dedupe"] as const) assert.equal(requiredSkillsBlock(id, "claude"), null);
+  });
+});
+
+describe("clearSkillUnavailable", () => {
+  it("removes a report left by an earlier run, so it cannot fail this one", () => {
+    const file = path.join(tempDir("skills-stale-"), SKILL_UNAVAILABLE_FILE);
+    fs.writeFileSync(file, "ce-plan: Unknown skill\n");
+    clearSkillUnavailable(file);
+    assert.equal(fs.existsSync(file), false);
+    assert.doesNotThrow(() => assertSkillsLoaded(file));
+  });
+
+  it("does nothing when there is no report", () => {
+    assert.doesNotThrow(() => clearSkillUnavailable(path.join(tempDir("skills-none-"), SKILL_UNAVAILABLE_FILE)));
   });
 });
 
@@ -322,6 +338,19 @@ describe("agents that call sandcastle.run directly", () => {
           .find((line) => line !== "" && !line.startsWith("//"));
         assert.equal(next, "assertSkillsLoaded();");
       }
+    });
+
+    it(`${path.relative(agentsDir, script)} calls clearSkillUnavailable() as the statement right before each sandcastle.run`, () => {
+      const lines = fs.readFileSync(script, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        if (!line.includes("sandcastle.run(")) return;
+        const previous = lines
+          .slice(0, index)
+          .reverse()
+          .map((text) => text.trim())
+          .find((text) => text !== "" && !text.startsWith("//"));
+        assert.equal(previous, "clearSkillUnavailable();");
+      });
     });
   }
 });

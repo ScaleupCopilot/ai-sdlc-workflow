@@ -3,7 +3,7 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import { agent, fail, required, sh, writeText } from "../shared/common";
 import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
-import { assertSkillsLoaded } from "../shared/required-skills";
+import { assertSkillsLoaded, clearSkillUnavailable } from "../shared/required-skills";
 import {
   fenceViolations,
   FEATURE_MAP_PREFIX,
@@ -18,6 +18,7 @@ try {
   const preRunHead = sh("git rev-parse HEAD").trim();
 
   const config = loadAgentsConfig();
+  clearSkillUnavailable();
   await sandcastle.run({
     name: `feature-map-pr-${PR_NUMBER}`,
     agent: agent(),

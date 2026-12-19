@@ -13,7 +13,7 @@ import {
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
-import { assertSkillsLoaded } from "../shared/required-skills";
+import { assertSkillsLoaded, clearSkillUnavailable } from "../shared/required-skills";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -25,6 +25,7 @@ try {
     `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
 
   const config = loadAgentsConfig();
+  clearSkillUnavailable();
   const result = await sandcastle.run({
     name: `implement-#${ISSUE_NUMBER}`,
     agent: agent(),

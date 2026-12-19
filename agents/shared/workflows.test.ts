@@ -65,6 +65,13 @@ const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.tes
  * the user settings and every skill or plugin folder either harness scans, which the setup command
  * could write. The agent then loads only the root-owned plugins in /opt/agent-plugins.
  */
+/**
+ * The plugins folder every agent-run step pins in its step env. Step env beats $GITHUB_ENV, so the
+ * setup command (PR code) can't point the agent at a plugins folder it wrote.
+ */
+const AGENT_PLUGINS_DIR = "/opt/agent-plugins";
+/** Steps that gate the run; an `if:` or `continue-on-error` would let a run go on without them. */
+const GATING_STEPS = ["Install plugins and skills", "Check required skills"];
 const REMOVED_SKILL_PATHS = [
   '"$HOME/.claude/settings.json"',
   '"$HOME/.claude/skills"',
@@ -224,6 +231,11 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     const setupIndex = steps.findIndex((step) => step.env?.SETUP !== undefined);
     const cleanIndex = steps.findIndex((step) => /rm -rf \.sandcastle\/\.env \.claude\b/.test(step.run ?? ""));
     if (runIndex < 0) problems.push(`agent: no step runs agents/${agent}/`);
+    for (const step of steps.filter((candidate) => candidate.run?.includes(`agent-tsx agents/${agent}/`))) {
+      if (step.env?.AGENT_PLUGINS_DIR !== AGENT_PLUGINS_DIR) {
+        problems.push(`agent: "${step.name}" must set AGENT_PLUGINS_DIR: ${AGENT_PLUGINS_DIR} in its step env`);
+      }
+    }
     steps.forEach((step, index) => {
       if (index === runIndex) return;
       for (const [name, value] of Object.entries(step.env ?? {})) {
@@ -270,6 +282,13 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     if (checkStep && promptId &&
         !new RegExp(`agent-tsx agents/shared/check-required-skills\\.ts ${promptId} "\\$HARNESS"$`, "m").test(checkStep.run ?? "")) {
       problems.push(`agent: "${checkStep.name}" must run check-required-skills.ts ${promptId} "$HARNESS"`);
+    }
+    for (const step of steps) {
+      const gating = GATING_STEPS.includes(step.name ?? "") ||
+        /agent-tsx agents\/shared\/(install-plugins|check-required-skills)\.ts\b/.test(step.run ?? "");
+      if (!gating) continue;
+      if (step.if !== undefined) problems.push(`agent: "${step.name}" gates the run and must not have an if:`);
+      if (step["continue-on-error"] !== undefined) problems.push(`agent: "${step.name}" gates the run and must not set continue-on-error`);
     }
     steps.forEach((step, index) => {
       if (/agent-tsx agents\/shared\/opencode-config\.ts\b/.test(step.run ?? "") && !before(pluginsIndex, index)) {
@@ -649,7 +668,7 @@ jobs:
       - name: Remove repo-supplied agent settings
         run: rm -rf .sandcastle/.env .claude "$HOME/.claude/settings.json" "$HOME/.claude/skills" "$HOME/.claude/plugins" "$HOME/.agents/skills" .agents/skills
       - name: Run
-        env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY }}" }
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY }}", AGENT_PLUGINS_DIR: /opt/agent-plugins }
         run: agent-tsx agents/fixture/fixture.ts
   publish:
     needs: [prepare, agent]
@@ -763,6 +782,27 @@ describe("checkCalledWorkflow", () => {
       /must check the required skills \(check-required-skills\.ts\) after the plugin install and before sudo is dropped/));
   it("flags a required-skill check of another prompt", () =>
     fires(broken("check-required-skills.ts fixture", "check-required-skills.ts plan"), /"Check required skills" must run check-required-skills\.ts fixture "\$HARNESS"/));
+  it("flags an agent step that does not pin AGENT_PLUGINS_DIR", () => {
+    fires(broken(", AGENT_PLUGINS_DIR: /opt/agent-plugins }", " }"), /agent: "Run" must set AGENT_PLUGINS_DIR: \/opt\/agent-plugins in its step env/);
+    fires(broken("AGENT_PLUGINS_DIR: /opt/agent-plugins", "AGENT_PLUGINS_DIR: /tmp/plugins"), /agent: "Run" must set AGENT_PLUGINS_DIR: \/opt\/agent-plugins/);
+  });
+  it("flags each agent step that does not pin AGENT_PLUGINS_DIR when there is more than one", () =>
+    fires(broken("        run: agent-tsx agents/fixture/fixture.ts\n", "        run: agent-tsx agents/fixture/fixture.ts\n      - name: Run again\n        run: agent-tsx agents/fixture/fixture.ts --second\n"),
+      /agent: "Run again" must set AGENT_PLUGINS_DIR/));
+  it("flags a plugin install with an if: or continue-on-error", () => {
+    fires(broken("      - name: Install plugins and skills\n", "      - name: Install plugins and skills\n        if: env.PLUGINS != ''\n"),
+      /"Install plugins and skills" gates the run and must not have an if:/);
+    fires(broken("      - name: Install plugins and skills\n", "      - name: Install plugins and skills\n        continue-on-error: true\n"),
+      /"Install plugins and skills" gates the run and must not set continue-on-error/);
+  });
+  it("flags a required-skill check with an if: or continue-on-error", () => {
+    fires(broken("      - name: Check required skills\n", "      - name: Check required skills\n        if: always()\n"),
+      /"Check required skills" gates the run and must not have an if:/);
+    fires(broken("      - name: Check required skills\n", "      - name: Check required skills\n        continue-on-error: \${{ env.HARNESS == 'opencode' }}\n"),
+      /"Check required skills" gates the run and must not set continue-on-error/);
+  });
+  it("still allows the opencode config step's if:", () =>
+    assert.deepEqual(checkCalledWorkflow("fixture", broken("      - name: Write opencode config\n", "      - name: Write opencode config\n        if: env.HARNESS == 'opencode'\n")), []));
   it("flags the opencode config written before the plugin install", () =>
     fires(broken("      - name: Write opencode config\n        run: agent-tsx agents/shared/opencode-config.ts \"$RUNNER_TEMP/opencode.json\"\n", "")
       .replace("      - name: Check out brain tools\n", "      - name: Write opencode config\n        run: agent-tsx agents/shared/opencode-config.ts \"$RUNNER_TEMP/opencode.json\"\n      - name: Check out brain tools\n"),

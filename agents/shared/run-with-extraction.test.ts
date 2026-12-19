@@ -292,4 +292,17 @@ describe("runWithExtraction — a required skill did not load", () => {
     const { run } = recordingRun([{ stdout: `<answer>{"ok": true}</answer>` }]);
     assert.deepEqual((await extract(fakeProvider({}), { run })).output, { ok: true });
   });
+
+  it("removes a skill-unavailable.txt left by an earlier run before the produce run starts", async () => {
+    const stale = path.join(dir, "skill-unavailable.txt");
+    for (const provider of [fakeProvider({}), resumableProvider()]) {
+      fs.writeFileSync(stale, "stale: from an earlier run\n");
+      const { run } = recordingRun([
+        { stdout: `<answer>{"ok": true}</answer>`, iterations: [{ sessionId: "s1" }] as RunResult["iterations"] },
+        { output: { ok: true } } as Partial<RunResult>,
+      ]);
+      assert.deepEqual((await extract(provider, { run })).output, { ok: true }, provider.captureSessions ? "two-run" : "single-run");
+      assert.ok(!fs.existsSync(stale));
+    }
+  });
 });

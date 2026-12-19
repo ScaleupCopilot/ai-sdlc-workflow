@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import type { PluginEntry } from "./agents-config";
-import { type AgentSkillsSources, installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
+import { type AgentSkillsSources, DEFAULT_GIT_TIMEOUT_MS, gitTimeoutMs, installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
 import { checkPluginManifest, readPluginManifest, type InstalledPlugin } from "./plugin-manifest";
 
 const temps: string[] = [];
@@ -543,6 +543,25 @@ describe("parsePluginList", () => {
   it("refuses a malformed line or a repeated plugin, naming the line", () => {
     assert.throws(() => parsePluginList("a/b:c\n@old/id/x"), /plugins line 2: "@old\/id\/x" is not <owner>\/<repo>:<plugin>\[@<ref>\]/);
     assert.throws(() => parsePluginList("a/b:c\nd/e:c"), /plugins line 2: plugin c is listed twice/);
+  });
+});
+
+describe("gitTimeoutMs", () => {
+  it("defaults to 120000 ms when PLUGIN_GIT_TIMEOUT_MS is unset or blank", () => {
+    assert.equal(DEFAULT_GIT_TIMEOUT_MS, 120_000);
+    assert.equal(gitTimeoutMs({}), 120_000);
+    assert.equal(gitTimeoutMs({ PLUGIN_GIT_TIMEOUT_MS: "  " }), 120_000);
+  });
+
+  it("reads a positive integer from PLUGIN_GIT_TIMEOUT_MS", () => {
+    assert.equal(gitTimeoutMs({ PLUGIN_GIT_TIMEOUT_MS: "300000" }), 300_000);
+    assert.equal(gitTimeoutMs({ PLUGIN_GIT_TIMEOUT_MS: " 5 " }), 5);
+  });
+
+  it("refuses anything but a positive integer", () => {
+    for (const bad of ["0", "-1", "1.5", "1e5", "abc", "10s", "0x10", "99999999999999999999"]) {
+      assert.throws(() => gitTimeoutMs({ PLUGIN_GIT_TIMEOUT_MS: bad }), /PLUGIN_GIT_TIMEOUT_MS ".*" must be a positive integer/, bad);
+    }
   });
 });
 

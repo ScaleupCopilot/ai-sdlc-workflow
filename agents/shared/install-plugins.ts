@@ -13,6 +13,7 @@
 //   BRAIN_SKILLS_DIR    the pinned mindmuxai/brain.md checkout's skills folder; empty or unset
 //                       when brain is off
 //   LOCAL_SKILLS_DIR    the vendored skills, default /opt/agent-code/skills (the trusted copy)
+//   PLUGIN_GIT_TIMEOUT_MS  the limit on each git command, default 120000; a positive integer
 //
 // For each entry it fetches the marketplace repo at the ref (a branch, tag or full SHA) with no
 // credentials, resolves the plugin's source (plugin-source.ts), fetching a url or github source
@@ -80,15 +81,43 @@ const GIT_ENV: NodeJS.ProcessEnv = {
   SSH_ASKPASS: "",
   GCM_INTERACTIVE: "never",
 };
-const GIT_CONFIG = ["-c", "credential.helper=", "-c", "core.askPass=", "-c", "advice.detachedHead=false"];
+// No credentials, and a fetch that stalls (under 1000 bytes/s for 30s) is abandoned rather than
+// left to hang the job.
+const GIT_CONFIG = [
+  "-c", "credential.helper=",
+  "-c", "core.askPass=",
+  "-c", "advice.detachedHead=false",
+  "-c", "http.lowSpeedLimit=1000",
+  "-c", "http.lowSpeedTime=30",
+];
 
-const runGit = (args: string[], cwd?: string): string =>
+/** The default limit on one git command, in ms. */
+export const DEFAULT_GIT_TIMEOUT_MS = 120_000;
+
+/**
+ * The limit on one git command: PLUGIN_GIT_TIMEOUT_MS, else DEFAULT_GIT_TIMEOUT_MS. Throws when
+ * it is set to anything but a positive integer.
+ */
+export const gitTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number => {
+  const raw = env.PLUGIN_GIT_TIMEOUT_MS?.trim();
+  if (!raw) return DEFAULT_GIT_TIMEOUT_MS;
+  if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    throw new Error(`PLUGIN_GIT_TIMEOUT_MS "${env.PLUGIN_GIT_TIMEOUT_MS}" must be a positive integer (milliseconds)`);
+  }
+  return Number(raw);
+};
+
+const runGit = (args: string[], timeout: number, cwd?: string): string =>
   execFileSync("git", [...GIT_CONFIG, ...args], {
     cwd,
     env: GIT_ENV,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    timeout,
   });
+
+const timedOut = (error: unknown): boolean =>
+  isRecord(error) && (error.code === "ETIMEDOUT" || (error.signal === "SIGTERM" && error.status === null));
 
 const gitError = (error: unknown): string => {
   const stderr = isRecord(error) && typeof error.stderr === "string" ? error.stderr : "";
@@ -96,27 +125,41 @@ const gitError = (error: unknown): string => {
 };
 
 /**
+ * The error for a failed git command in fetchRepo: a timeout says so (naming `what`), anything
+ * else gets `otherwise` and git's stderr.
+ */
+const gitFailure = (error: unknown, what: string, url: string, timeout: number, otherwise: string): Error =>
+  timedOut(error)
+    ? new Error(`${what}: git timed out after ${timeout} ms fetching ${url} (PLUGIN_GIT_TIMEOUT_MS raises the limit)`)
+    : new Error(`${what}: ${otherwise} (${gitError(error)})`);
+
+/**
  * Fetches `url` at `ref` (null: the default branch) into a new folder `dir`, shallow. Fetching
  * by ref, not `clone --branch`, so the ref may be a full SHA as well as a branch or tag. `what`
- * names the plugin and repo in errors.
+ * names the plugin and repo in errors. Each git command is limited to gitTimeoutMs().
  */
 export const fetchRepo = (url: string, ref: string | null, dir: string, what: string): Fetched => {
+  const timeout = gitTimeoutMs();
   // Probe the repo first, so a missing repo reads differently from a missing ref. GitHub answers
   // a private repo exactly like a missing one when there are no credentials.
   try {
-    runGit(["ls-remote", "--", url, "HEAD"]);
+    runGit(["ls-remote", "--", url, "HEAD"], timeout);
   } catch (error) {
-    throw new Error(`${what}: repo ${url} not found or private (${gitError(error)})`);
+    throw gitFailure(error, what, url, timeout, `repo ${url} not found or private`);
   }
   fs.mkdirSync(dir, { recursive: true });
   try {
-    runGit(["init", "--quiet", dir]);
-    runGit(["fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, ref ?? "HEAD"], dir);
+    runGit(["init", "--quiet", dir], timeout);
+    runGit(["fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, ref ?? "HEAD"], timeout, dir);
   } catch (error) {
-    throw new Error(`${what}: ref ${ref ?? "HEAD (default branch)"} not found in ${url} (${gitError(error)})`);
+    throw gitFailure(error, what, url, timeout, `ref ${ref ?? "HEAD (default branch)"} not found in ${url}`);
   }
-  runGit(["checkout", "--quiet", "--detach", "FETCH_HEAD"], dir);
-  return { dir, commit: runGit(["rev-parse", "HEAD"], dir).trim() };
+  try {
+    runGit(["checkout", "--quiet", "--detach", "FETCH_HEAD"], timeout, dir);
+    return { dir, commit: runGit(["rev-parse", "HEAD"], timeout, dir).trim() };
+  } catch (error) {
+    throw gitFailure(error, what, url, timeout, `checking out the fetched ${url} failed`);
+  }
 };
 
 /**
