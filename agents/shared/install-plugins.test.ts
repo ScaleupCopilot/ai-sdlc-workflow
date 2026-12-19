@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import type { PluginEntry } from "./agents-config";
-import { installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
+import { type AgentSkillsSources, installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
 import { checkPluginManifest, readPluginManifest, type InstalledPlugin } from "./plugin-manifest";
 
 const temps: string[] = [];
@@ -352,6 +352,130 @@ describe("installPlugins", () => {
         () => installPlugins({ entries: [entry("o/m", "p")], workDir: tempDir("w-"), targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.gitUrl }),
         /already exists; refusing to overwrite it/,
       );
+    });
+  });
+});
+
+describe("installPlugins: the generated agent-skills plugin", () => {
+  const BRAIN_SKILLS = ["brain-bootstrap", "brain-ingest", "brain-page", "brain-setup"];
+
+  /** A brain checkout's skills folder and a vendored skills folder, as local fixture folders. */
+  const sources = (options: { brain?: boolean; vendored?: string[] } = {}): AgentSkillsSources => {
+    const brainSkillsDir = path.join(tempDir("brain-"), "skills");
+    for (const name of BRAIN_SKILLS) write(path.join(brainSkillsDir, name, "SKILL.md"), `# ${name}`);
+    write(path.join(brainSkillsDir, "brain-page", "bin", "brain.mjs"), "// cli");
+    write(path.join(brainSkillsDir, "not-brain", "SKILL.md"), "# other");
+    const localSkillsDir = path.join(tempDir("agent-code-"), "skills");
+    for (const name of options.vendored ?? ["build-ticket", "build-feature-map"]) {
+      write(path.join(localSkillsDir, name, "SKILL.md"), `# ${name}`);
+    }
+    return { brainSkillsDir: options.brain === false ? null : brainSkillsDir, localSkillsDir };
+  };
+
+  const installWith = (agentSkills: AgentSkillsSources, entries: PluginEntry[] = [], repos = fixtures()) => {
+    const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
+    const manifest = installPlugins({
+      entries,
+      workDir: tempDir("plugin-work-"),
+      targetDir,
+      script: SCRIPT,
+      scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" },
+      gitUrl: repos.gitUrl,
+      allowFileUrls: true,
+      agentSkills,
+    });
+    return { targetDir, manifest };
+  };
+
+  const failsWith = (agentSkills: AgentSkillsSources, entries: PluginEntry[] = [], repos = fixtures()) => {
+    const targetDir = path.join(tempDir("agent-plugins-"), "opt", "agent-plugins");
+    try {
+      installPlugins({ entries, workDir: tempDir("plugin-work-"), targetDir, script: SCRIPT, scriptEnv: { INSTALL_SUDO: "", INSTALL_OWNER: "" }, gitUrl: repos.gitUrl, allowFileUrls: true, agentSkills });
+    } catch (error) {
+      assert.equal(fs.existsSync(targetDir), false, "a failed install leaves no plugins folder");
+      return (error as Error).message;
+    }
+    assert.fail("expected installPlugins to throw");
+  };
+
+  it("with brain on, holds the brain skills and the vendored skills, listed last in the manifest", () => {
+    const repos = fixtures();
+    repos.commit("o/m", {
+      ".claude-plugin/marketplace.json": { plugins: [{ name: "p", source: "./" }] },
+      ".claude-plugin/plugin.json": pluginJson("p"),
+    });
+    const { targetDir, manifest } = installWith(sources(), [entry("o/m", "p")], repos);
+    assert.deepEqual(manifest.plugins.map((plugin) => plugin.name), ["p", "agent-skills"]);
+    const dir = path.join(targetDir, "agent-skills");
+    assert.deepEqual(manifest.plugins[1], {
+      name: "agent-skills",
+      dir,
+      skillDirs: [path.join(dir, "skills")],
+      skills: ["brain-bootstrap", "brain-ingest", "brain-page", "brain-setup", "build-feature-map", "build-ticket"],
+      repo: null,
+      ref: null,
+      commit: null,
+    });
+    assert.equal(fs.readFileSync(path.join(dir, "skills", "brain-page", "bin", "brain.mjs"), "utf8"), "// cli");
+    assert.equal(fs.existsSync(path.join(dir, "skills", "not-brain")), false, "only brain-* skills come from the brain checkout");
+    assert.deepEqual(readPluginManifest(targetDir), manifest, "the installed manifest reads back");
+    assert.throws(() => fs.writeFileSync(path.join(dir, "skills", "build-ticket", "SKILL.md"), "x"), /EACCES|EPERM/);
+  });
+
+  it("with brain off, holds only build-ticket and build-feature-map", () => {
+    const { targetDir, manifest } = installWith(sources({ brain: false }));
+    const plugin = only(manifest.plugins);
+    assert.deepEqual(plugin.skills, ["build-feature-map", "build-ticket"]);
+    assert.deepEqual(fs.readdirSync(path.join(targetDir, "agent-skills", "skills")).sort(), ["build-feature-map", "build-ticket"]);
+  });
+
+  it("generates a plugin.json named agent-skills, in the shape fetched plugins must have", () => {
+    const { targetDir } = installWith(sources({ brain: false }));
+    const json = JSON.parse(fs.readFileSync(path.join(targetDir, "agent-skills", ".claude-plugin", "plugin.json"), "utf8"));
+    assert.equal(json.name, "agent-skills");
+    assert.equal(typeof json.description, "string");
+  });
+
+  it("copies whatever brain-* skills the checkout has", () => {
+    const agentSkills = sources();
+    fs.rmSync(path.join(agentSkills.brainSkillsDir!, "brain-setup"), { recursive: true });
+    assert.deepEqual(only(installWith(agentSkills).manifest.plugins).skills,
+      ["brain-bootstrap", "brain-ingest", "brain-page", "build-feature-map", "build-ticket"]);
+  });
+
+  it("copies a symlink inside its source folder as its target", () => {
+    const agentSkills = sources({ vendored: ["build-ticket"] });
+    write(path.join(agentSkills.localSkillsDir, "shared", "feature-map", "SKILL.md"), "# linked");
+    fs.symlinkSync(path.join("shared", "feature-map"), path.join(agentSkills.localSkillsDir, "build-feature-map"));
+    const { targetDir } = installWith(agentSkills);
+    const copied = path.join(targetDir, "agent-skills", "skills", "build-feature-map");
+    assert.equal(fs.lstatSync(copied).isSymbolicLink(), false);
+    assert.equal(fs.readFileSync(path.join(copied, "SKILL.md"), "utf8"), "# linked");
+  });
+
+  describe("fails naming the plugin, and installs nothing", () => {
+    it("when build-ticket or build-feature-map is missing, naming the skill", () => {
+      assert.match(failsWith(sources({ vendored: ["build-feature-map"] })), /plugin agent-skills: skill build-ticket is missing from /);
+      assert.match(failsWith(sources({ brain: false, vendored: ["build-ticket"] })), /plugin agent-skills: skill build-feature-map is missing from /);
+    });
+
+    it("when the brain skills folder is missing or has no brain-* skills", () => {
+      const agentSkills = sources();
+      assert.match(failsWith({ ...agentSkills, brainSkillsDir: path.join(tempDir("brain-"), "nope") }), /plugin agent-skills: brain skills folder .*nope does not exist/);
+      const empty = tempDir("brain-");
+      assert.match(failsWith({ ...agentSkills, brainSkillsDir: empty }), /plugin agent-skills: brain skills folder .* has no brain-\* skills/);
+    });
+
+    it("when a symlink points outside its source folder", () => {
+      const agentSkills = sources();
+      const outside = tempDir("outside-");
+      write(path.join(outside, "SKILL.md"), "x");
+      fs.symlinkSync(outside, path.join(agentSkills.brainSkillsDir!, "brain-page", "leak"));
+      assert.match(failsWith(agentSkills), /plugin agent-skills: symlink brain-page\/leak points outside its source folder/);
+    });
+
+    it("when a plugins: entry uses the reserved name agent-skills", () => {
+      assert.match(failsWith(sources(), [entry("o/m", "agent-skills")]), /plugin agent-skills: that name is reserved/);
     });
   });
 });

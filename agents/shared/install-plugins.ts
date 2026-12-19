@@ -10,12 +10,19 @@
 //   AGENT_PLUGINS_DIR   the plugins folder, default /opt/agent-plugins; must not exist yet
 //   AGENT_TOOLS_DIR     where install-plugins.sh is, default /opt/agent-tools
 //   GITHUB_STEP_SUMMARY when set, gets a plugin / ref / commit table
+//   BRAIN_SKILLS_DIR    the pinned mindmuxai/brain.md checkout's skills folder; empty or unset
+//                       when brain is off
+//   LOCAL_SKILLS_DIR    the vendored skills, default /opt/agent-code/skills (the trusted copy)
 //
 // For each entry it fetches the marketplace repo at the ref (a branch, tag or full SHA) with no
 // credentials, resolves the plugin's source (plugin-source.ts), fetching a url or github source
 // as a second repo, checks plugin.json, and stages the plugin. Only when every plugin staged does
 // install-plugins.sh copy the tree into place, so a failure installs nothing. Every failure names
 // the plugin.
+//
+// After the fetched plugins it generates one more, `agent-skills`, from local folders: the brain
+// skills (`brain-*`, when brain is on) and the vendored build-ticket and build-feature-map. It is
+// installed and listed in the manifest like any other plugin, with no repo, ref or commit.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -116,7 +123,7 @@ export const fetchRepo = (url: string, ref: string | null, dir: string, what: st
  * Copies a plugin root to `to`, without `.git`. Symlinks are copied as what they point at, and
  * must point inside `repoDir`: the staged tree holds no links into the fetch folder or the host.
  */
-const copyPlugin = (from: string, to: string, repoDir: string, plugin: string): void => {
+const copyPlugin = (from: string, to: string, repoDir: string, plugin: string, within = "its repo"): void => {
   const realRepo = fs.realpathSync(repoDir);
   fs.cpSync(from, to, {
     recursive: true,
@@ -131,7 +138,7 @@ const copyPlugin = (from: string, to: string, repoDir: string, plugin: string): 
           throw new Error(`plugin ${plugin}: symlink ${path.relative(repoDir, src)} is broken`);
         }
         if (!isInside(realRepo, real)) {
-          throw new Error(`plugin ${plugin}: symlink ${path.relative(repoDir, src)} points outside its repo`);
+          throw new Error(`plugin ${plugin}: symlink ${path.relative(repoDir, src)} points outside ${within}`);
         }
       }
       return true;
@@ -159,7 +166,7 @@ export interface StagePluginOptions {
 export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): InstalledPlugin => {
   const { plugin } = entry;
   const gitUrl = options.gitUrl ?? githubUrl;
-  if (plugin === PLUGIN_MANIFEST_FILE) throw new Error(`plugin ${plugin}: that name is reserved`);
+  if (plugin === PLUGIN_MANIFEST_FILE || plugin === AGENT_SKILLS_PLUGIN) throw new Error(`plugin ${plugin}: that name is reserved`);
   const what = `plugin ${plugin} (${formatPluginEntry(entry)})`;
   const marketplace = fetchRepo(gitUrl(entry.repo), entry.ref, path.join(options.workDir, "marketplace"), what);
 
@@ -211,6 +218,72 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
   return { name: plugin, dir: finalDir, skillDirs, skills, repo: entry.repo, ref: entry.ref, commit: from.commit };
 };
 
+/** The plugin the install step generates from the local skills; a plugins: entry may not use the name. */
+export const AGENT_SKILLS_PLUGIN = "agent-skills";
+
+/** The vendored skills every run gets, whether or not brain is on. */
+export const VENDORED_SKILLS = ["build-ticket", "build-feature-map"] as const;
+
+/** Where the vendored skills are when LOCAL_SKILLS_DIR is unset: the trusted copy of this repo. */
+export const DEFAULT_LOCAL_SKILLS_DIR = "/opt/agent-code/skills";
+
+export interface AgentSkillsSources {
+  /** The brain checkout's skills folder, whose `brain-*` skills are copied; null when brain is off. */
+  readonly brainSkillsDir: string | null;
+  /** The folder holding the vendored skills (VENDORED_SKILLS). */
+  readonly localSkillsDir: string;
+}
+
+const hasSkill = (dir: string): boolean => fs.existsSync(path.join(dir, "SKILL.md"));
+
+/**
+ * Generates the `agent-skills` plugin at `<stageDir>/agent-skills`: a plugin.json and a copy of
+ * each skill under skills/. Symlinks are copied as what they point at, and must stay inside their
+ * source folder. Returns its manifest entry with paths under `targetDir`. Throws naming the plugin
+ * and, for a missing vendored skill, the skill.
+ */
+export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, targetDir: string): InstalledPlugin => {
+  const what = `plugin ${AGENT_SKILLS_PLUGIN}`;
+  const copies: { name: string; from: string; sourceDir: string }[] = [];
+  if (sources.brainSkillsDir !== null) {
+    const dir = sources.brainSkillsDir;
+    if (!isDir(dir)) throw new Error(`${what}: brain skills folder ${dir} does not exist`);
+    const names = fs.readdirSync(dir)
+      .filter((name) => name.startsWith("brain-") && isDir(path.join(dir, name)) && hasSkill(path.join(dir, name)))
+      .sort();
+    if (names.length === 0) throw new Error(`${what}: brain skills folder ${dir} has no brain-* skills`);
+    for (const name of names) copies.push({ name, from: path.join(dir, name), sourceDir: dir });
+  }
+  for (const name of VENDORED_SKILLS) {
+    const from = path.join(sources.localSkillsDir, name);
+    if (!isDir(from) || !hasSkill(from)) throw new Error(`${what}: skill ${name} is missing from ${sources.localSkillsDir}`);
+    copies.push({ name, from, sourceDir: sources.localSkillsDir });
+  }
+
+  const staged = path.join(stageDir, AGENT_SKILLS_PLUGIN);
+  if (fs.existsSync(staged)) throw new Error(`${what}: ${staged} already exists`);
+  const stagedSkills = path.join(staged, "skills");
+  for (const copy of copies) {
+    copyPlugin(copy.from, path.join(stagedSkills, copy.name), copy.sourceDir, AGENT_SKILLS_PLUGIN, "its source folder");
+  }
+  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({
+    name: AGENT_SKILLS_PLUGIN,
+    description: "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket and build-feature-map.",
+  }, null, 2)}\n`);
+
+  const finalDir = path.join(targetDir, AGENT_SKILLS_PLUGIN);
+  return {
+    name: AGENT_SKILLS_PLUGIN,
+    dir: finalDir,
+    skillDirs: [path.join(finalDir, "skills")],
+    skills: skillNamesIn(stagedSkills),
+    repo: null,
+    ref: null,
+    commit: null,
+  };
+};
+
 /** Writes `<stageDir>/manifest.json`, checked first. */
 export const writePluginManifest = (stageDir: string, plugins: readonly InstalledPlugin[]): PluginManifest => {
   const manifest = checkPluginManifest({ version: PLUGIN_MANIFEST_VERSION, plugins });
@@ -242,11 +315,14 @@ export interface InstallPluginsOptions {
   readonly scriptEnv?: NodeJS.ProcessEnv;
   readonly gitUrl?: (repo: string) => string;
   readonly allowFileUrls?: boolean;
+  /** Where the generated `agent-skills` plugin's skills come from; omitted, it is not generated. */
+  readonly agentSkills?: AgentSkillsSources;
 }
 
 /**
- * Stages every entry, writes the manifest, then runs install-plugins.sh to copy the tree into
- * `targetDir` root-owned and read-only. Throws naming the plugin; nothing is installed then.
+ * Stages every entry, then the generated `agent-skills` plugin when `agentSkills` is given,
+ * writes the manifest, then runs install-plugins.sh to copy the tree into `targetDir` root-owned
+ * and read-only. Throws naming the plugin; nothing is installed then.
  */
 export const installPlugins = (options: InstallPluginsOptions): PluginManifest => {
   const stageDir = path.join(options.workDir, "stage");
@@ -260,6 +336,7 @@ export const installPlugins = (options: InstallPluginsOptions): PluginManifest =
         gitUrl: options.gitUrl,
         allowFileUrls: options.allowFileUrls,
       }));
+    if (options.agentSkills) plugins.push(stageAgentSkills(options.agentSkills, stageDir, options.targetDir));
     const manifest = writePluginManifest(stageDir, plugins);
     try {
       execFileSync("bash", [options.script, stageDir], {
@@ -291,10 +368,15 @@ if (isCli) {
       workDir: fs.mkdtempSync(path.join(runnerTemp, "agent-plugins-")),
       targetDir,
       script: path.join(process.env.AGENT_TOOLS_DIR || "/opt/agent-tools", "install-plugins.sh"),
+      agentSkills: {
+        brainSkillsDir: process.env.BRAIN_SKILLS_DIR || null,
+        localSkillsDir: process.env.LOCAL_SKILLS_DIR || DEFAULT_LOCAL_SKILLS_DIR,
+      },
     });
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, pluginSummary(manifest.plugins));
     for (const plugin of manifest.plugins) {
-      console.log(`plugin ${plugin.name}: ${plugin.repo}@${plugin.commit}, ${plugin.skills.length} skill(s)${plugin.skills.length ? `: ${plugin.skills.join(", ")}` : ""}`);
+      const from = plugin.repo ? `${plugin.repo}@${plugin.commit}` : "generated";
+      console.log(`plugin ${plugin.name}: ${from}, ${plugin.skills.length} skill(s)${plugin.skills.length ? `: ${plugin.skills.join(", ")}` : ""}`);
     }
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
