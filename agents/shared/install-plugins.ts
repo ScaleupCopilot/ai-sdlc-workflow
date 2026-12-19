@@ -122,9 +122,14 @@ export const fetchRepo = (url: string, ref: string | null, dir: string, what: st
 /**
  * Copies a plugin root to `to`, without `.git`. Symlinks are copied as what they point at, and
  * must point inside `repoDir`: the staged tree holds no links into the fetch folder or the host.
+ * `from` itself must resolve inside `repoDir` too, so a root reached through a symlinked parent
+ * folder (`./link/sub`, `link` pointing elsewhere) fails rather than copying host files.
  */
 const copyPlugin = (from: string, to: string, repoDir: string, plugin: string, within = "its repo"): void => {
   const realRepo = fs.realpathSync(repoDir);
+  if (!isInside(realRepo, fs.realpathSync(from))) {
+    throw new Error(`plugin ${plugin}: ${path.relative(repoDir, from) || "."} resolves through a symlink to outside ${within}`);
+  }
   fs.cpSync(from, to, {
     recursive: true,
     dereference: true,
@@ -159,9 +164,17 @@ export interface StagePluginOptions {
   readonly allowFileUrls?: boolean;
 }
 
+/** True when two lists of resolved skill paths hold the same set of paths. */
+const sameSkillPaths = (a: readonly string[], b: readonly string[]): boolean => {
+  const setA = new Set(a);
+  const setB = new Set(b);
+  return setA.size === setB.size && [...setA].every((dir) => setB.has(dir));
+};
+
 /**
  * Fetches, resolves and checks one plugin, copies it to `<stageDir>/<name>`, and returns its
- * manifest entry with paths under `targetDir`. Throws naming the plugin.
+ * manifest entry with paths under `targetDir`. When the marketplace entry's `skills` differ from
+ * the plugin's own, the staged plugin.json gets the entry's list. Throws naming the plugin.
  */
 export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): InstalledPlugin => {
   const { plugin } = entry;
@@ -205,6 +218,13 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
 
   const staged = path.join(options.stageDir, plugin);
   copyPlugin(root, staged, from.dir, plugin);
+  // Claude loads the plugin with --plugin-dir, which reads only plugin.json's `skills` (else
+  // skills/), never the marketplace entry. When the entry's `skills` resolve to a different set,
+  // write that set into the staged plugin.json, so Claude loads what the manifest lists.
+  if (!sameSkillPaths(declared, declaredSkillPaths(root, {}, pluginJson))) {
+    const skills = declared.map((dir) => `./${path.relative(root, dir).split(path.sep).join("/")}`);
+    fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({ ...pluginJson, skills }, null, 2)}\n`);
+  }
   const finalDir = path.join(options.targetDir, plugin);
   const skillDirs: string[] = [];
   const skills: string[] = [];

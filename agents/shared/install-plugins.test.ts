@@ -251,6 +251,49 @@ describe("installPlugins", () => {
     assert.deepEqual(plugin.skills, ["pr"]);
   });
 
+  it("writes a marketplace entry's differing skills into the staged plugin.json, so --plugin-dir loads the same set", () => {
+    const repos = fixtures();
+    repos.commit("o/m", {
+      ".claude-plugin/marketplace.json": { plugins: [{ name: "m", source: "./", skills: ["./extra/a", "skills/b"] }] },
+      ".claude-plugin/plugin.json": { name: "m", version: "1.0.0", skills: ["./skills/b"] },
+      "skills/b/SKILL.md": "# b",
+      "extra/a/SKILL.md": "# a",
+    });
+    const { targetDir, manifest } = install({ repos }, [entry("o/m", "m")]);
+    assert.deepEqual(only(manifest.plugins).skills, ["a", "b"]);
+    const json = JSON.parse(fs.readFileSync(path.join(targetDir, "m", ".claude-plugin", "plugin.json"), "utf8"));
+    assert.deepEqual(json, { name: "m", version: "1.0.0", skills: ["./extra/a", "./skills/b"] });
+  });
+
+  it("writes the entry's skills into plugin.json when plugin.json has none and relies on skills/", () => {
+    const repos = fixtures();
+    repos.commit("o/m", {
+      ".claude-plugin/marketplace.json": { plugins: [{ name: "m", source: "./", skills: "./skills/one" }] },
+      ".claude-plugin/plugin.json": pluginJson("m"),
+      "skills/one/SKILL.md": "# one",
+      "skills/two/SKILL.md": "# two",
+    });
+    const { targetDir, manifest } = install({ repos }, [entry("o/m", "m")]);
+    assert.deepEqual(only(manifest.plugins).skills, ["one"]);
+    const json = JSON.parse(fs.readFileSync(path.join(targetDir, "m", ".claude-plugin", "plugin.json"), "utf8"));
+    assert.deepEqual(json.skills, ["./skills/one"]);
+  });
+
+  it("leaves plugin.json untouched when the entry's skills resolve to the same paths, or it has none", () => {
+    const repos = fixtures();
+    const original = JSON.stringify({ name: "m", skills: ["./skills/a"] });
+    repos.commit("o/m", {
+      ".claude-plugin/marketplace.json": { plugins: [{ name: "m", source: "./", skills: ["skills/a/", "./skills/a"] }, { name: "n", source: "./n" }] },
+      ".claude-plugin/plugin.json": original,
+      "skills/a/SKILL.md": "# a",
+      "n/.claude-plugin/plugin.json": original.replace('"m"', '"n"'),
+      "n/skills/a/SKILL.md": "# a",
+    });
+    const { targetDir } = install({ repos }, [entry("o/m", "m"), entry("o/m", "n")]);
+    assert.equal(fs.readFileSync(path.join(targetDir, "m", ".claude-plugin", "plugin.json"), "utf8"), original);
+    assert.equal(fs.readFileSync(path.join(targetDir, "n", ".claude-plugin", "plugin.json"), "utf8"), original.replace('"m"', '"n"'));
+  });
+
   it("installs several plugins in order, and copies a symlink inside the repo as its target", () => {
     const repos = fixtures();
     repos.commit("o/a", {
@@ -354,6 +397,28 @@ describe("installPlugins", () => {
         ".claude-plugin/plugin.json": pluginJson("p"),
       }, { "skills/leak": path.join(outside, "secret") });
       assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p: symlink skills\/leak points outside its repo/);
+    });
+
+    it("when the plugin root is reached through a symlinked parent folder outside its repo", () => {
+      const repos = fixtures();
+      const outside = tempDir("outside-");
+      write(path.join(outside, "sub", ".claude-plugin", "plugin.json"), pluginJson("p"));
+      write(path.join(outside, "sub", "skills", "secret", "SKILL.md"), "x");
+      repos.commit("o/m", { ".claude-plugin/marketplace.json": { plugins: [{ name: "p", source: "./link/sub" }] } }, { link: outside });
+      assert.match(installFails({ repos }, [entry("o/m", "p")]), /plugin p: link\/sub resolves through a symlink to outside its repo/);
+    });
+
+    it("when a url or github source path is outside its repo, absolute or empty", () => {
+      const repos = fixtures();
+      repos.commit("x/plugin", { ".claude-plugin/plugin.json": pluginJson("up") });
+      marketplace(repos, [
+        { name: "up", source: { source: "url", url: repos.url("x/plugin"), path: "../x" } },
+        { name: "abs", source: { source: "github", repo: "x/plugin", path: "/etc" } },
+        { name: "empty", source: { source: "url", url: repos.url("x/plugin"), path: "" } },
+      ]);
+      assert.match(installFails({ repos }, [entry("o/m", "up")]), /plugin up .*source path \.\.\/x is outside file:.*x\/plugin/);
+      assert.match(installFails({ repos }, [entry("o/m", "abs")]), /plugin abs: source path must be a relative path, got "\/etc"/);
+      assert.match(installFails({ repos }, [entry("o/m", "empty")]), /plugin empty: source path must be a relative path, got ""/);
     });
 
     it("when the plugins folder already exists", () => {

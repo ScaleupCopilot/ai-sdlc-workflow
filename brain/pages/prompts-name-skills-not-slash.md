@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, plugins, skills]
 created: "2026-12-17T19:08:29"
-updated: "2026-12-19T13:52:55"
+updated: "2026-12-19T14:14:09"
 ---
 
 <!-- compiled_truth -->
@@ -85,4 +85,10 @@ Related: [[label-driven-pipeline]], [[consumer-agents-config]].
   kind: decision
   summary: "claude-plugins replaced by a root-owned plugin install loaded via --plugin-dir / skills.paths; required skills checked and fail visibly"
   source: "issue #45"
+  affects: [prompts-name-skills-not-slash]
+
+- time: 2026-12-19T14:14:09
+  kind: decision
+  summary: "Install keeps the manifest and Claude's --plugin-dir loading in step: when a marketplace entry's skills resolve to a different set than plugin.json's (else skills/), the staged plugin.json gets the entry's list. Chosen over failing staging because the pinned default marketplaces could not all be checked offline. Plugin roots must also realpath inside their fetched repo."
+  source: "code review 20261219-140310 findings #3, #5"
   affects: [prompts-name-skills-not-slash]
