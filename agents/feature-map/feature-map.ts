@@ -1,6 +1,14 @@
 import * as sandcastle from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
-import { claudeAgent, fail, required, sh, writeText } from "../shared/common";
+import {
+  claudeAgent,
+  fail,
+  failureFile,
+  required,
+  sh,
+  throwIfAgentStopped,
+  writeText,
+} from "../shared/common";
 import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
 import {
@@ -29,8 +37,10 @@ try {
       FEATURE_MAP_PREFIX,
       BASE_BRANCH: config.baseBranch,
       BRAIN_NOTE: brainNote(config),
+      FAILURE_FILE: failureFile(),
     },
   });
+  throwIfAgentStopped();
 
   const postRunHead = sh("git rev-parse HEAD").trim();
   const hasCommits = postRunHead !== preRunHead;

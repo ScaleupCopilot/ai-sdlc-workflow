@@ -2,6 +2,8 @@
 
 /ce-plan Explore the repo to triage and plan out issue #{{ISSUE_NUMBER}}: {{ISSUE_TITLE}}
 
+If the `ce-plan` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no assessment, no plan).
+
 This is a read-only first pass. You are not implementing the change. Your job is to help a future implementer by assessing how hard the change would be, whether the issue's claims hold up, and what someone would need to know before starting.
 
 # ISSUE

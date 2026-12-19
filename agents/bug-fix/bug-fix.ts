@@ -5,11 +5,13 @@ import {
   baseRef,
   claudeAgent,
   fail,
+  failureFile,
   git,
   ISSUE_CONTEXT_FILE,
   outputDir,
   readContextFile,
   required,
+  throwIfAgentStopped,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
@@ -38,8 +40,10 @@ try {
       PROJECT_DOCS: projectDocs(config),
       ISSUE_CONTEXT: issueContext,
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
+      FAILURE_FILE: failureFile(),
     },
   });
+  throwIfAgentStopped();
 
   const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
   if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {
