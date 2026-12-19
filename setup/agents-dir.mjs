@@ -11,12 +11,10 @@ const FILE = "`.agents/config.yaml`";
 /** What each `.agents/config.yaml` key means when it is missing. */
 export const DEFAULTS = {
   model: "claude-opus-4-8",
-  plugins: [
-    "@MoxyWolfLLC/moxywolf-plugins/ponytail",
-    "@EveryInc/every-marketplace/compound-engineering",
-    "@anthropics/claude-plugins-official/context7",
-    "@mattpocock/mattpocock/mattpocock-skills",
-  ],
+  /** The extra plugins (DEFAULT_PLUGINS), as `<owner>/<repo>:<plugin>@<ref>` lines. */
+  plugins: ["anthropics/claude-plugins-official:context7@c9308d8f85c0dd11919e9c9620743e5246980241"],
+  /** The names of the plugins always installed (REQUIRED_PLUGINS). */
+  requiredPlugins: ["compound-engineering", "mattpocock-skills", "ponytail"],
   brain: true,
   agents: [...AGENT_NAMES],
 };
@@ -74,7 +72,10 @@ export const configStarter = ({ agents }) => {
     "# The Claude model the agents run on.",
     `# model: ${DEFAULTS.model}`,
     "",
-    "# Claude Code plugins to install. An empty list installs none.",
+    `# Extra plugins to install, each \`<owner>/<repo>:<plugin>[@<ref>]\` from a public GitHub`,
+    "# marketplace repo; the ref is a branch, tag or full SHA (default: the repo's default branch).",
+    `# ${DEFAULTS.requiredPlugins.join(", ")} are always installed; an entry with one`,
+    "# of those names replaces its repo and ref. An empty list installs only those.",
     "# plugins:",
     ...DEFAULTS.plugins.map((plugin) => `#   - "${plugin}"`),
     "",

@@ -4,7 +4,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { DEFAULT_MODEL, DEFAULT_PLUGINS, defaultSettings } from "../agents/shared/agents-config";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_PLUGINS,
+  REQUIRED_PLUGINS,
+  defaultSettings,
+  formatPluginEntry,
+} from "../agents/shared/agents-config";
 import { AGENT_NAMES, parseAgentsConfig } from "../agents/shared/parse-agents-config";
 import { PROMPT_IDS } from "../agents/shared/prompts";
 import {
@@ -55,7 +61,8 @@ const allStarterPaths = [
 describe("starter defaults", () => {
   it("match agents-config.ts and the resolver's agent names", () => {
     assert.equal(DEFAULTS.model, DEFAULT_MODEL);
-    assert.deepEqual(DEFAULTS.plugins, [...DEFAULT_PLUGINS]);
+    assert.deepEqual(DEFAULTS.plugins, DEFAULT_PLUGINS.map(formatPluginEntry));
+    assert.deepEqual(DEFAULTS.requiredPlugins, REQUIRED_PLUGINS.map((entry) => entry.plugin));
     assert.deepEqual(DEFAULTS.brain, defaultSettings().brain);
     assert.deepEqual(DEFAULTS.agents, [...AGENT_NAMES]);
   });
@@ -67,7 +74,9 @@ describe("starter defaults", () => {
     for (const key of ["setup", "model", "plugins", "brain", "agents"]) {
       assert.match(text, new RegExp(`^# ${key}:`, "m"));
     }
-    assert.ok(DEFAULT_PLUGINS.every((plugin) => text.includes(plugin)));
+    assert.ok(DEFAULT_PLUGINS.every((entry) => text.includes(`#   - "${formatPluginEntry(entry)}"`)));
+    assert.ok(REQUIRED_PLUGINS.every((entry) => text.includes(entry.plugin)));
+    assert.doesNotMatch(text, /"@/);
     assert.ok(text.includes(DEFAULT_MODEL));
   });
 

@@ -9,7 +9,11 @@ import {
   CODING_STANDARDS_COPY,
   DEFAULT_MODEL,
   DEFAULT_PLUGINS,
+  REQUIRED_PLUGINS,
   agentsConfigDir,
+  formatPluginEntry,
+  mergePlugins,
+  parsePluginEntry,
   readAgentsConfig,
 } from "./agents-config";
 import { AGENT_NAMES, parseAgentsConfig } from "./parse-agents-config";
@@ -19,7 +23,7 @@ describe("parseAgentsConfig", () => {
     setup: null,
     harness: "claude",
     model: DEFAULT_MODEL,
-    plugins: [...DEFAULT_PLUGINS],
+    plugins: [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS],
     brain: true,
     provider: null,
   };
@@ -36,13 +40,13 @@ describe("parseAgentsConfig", () => {
   it("passes every key through", () => {
     assert.deepEqual(
       parseAgentsConfig(
-        "setup: pip install -r requirements.txt\nmodel: claude-sonnet-5-5\nplugins:\n  - a/b/c\nbrain: false\n",
+        "setup: pip install -r requirements.txt\nmodel: claude-sonnet-5-5\nplugins:\n  - owner/repo:extra\nbrain: false\n",
       ),
       {
         setup: "pip install -r requirements.txt",
         harness: "claude",
         model: "claude-sonnet-5-5",
-        plugins: ["a/b/c"],
+        plugins: [...REQUIRED_PLUGINS, { repo: "owner/repo", plugin: "extra", ref: null }],
         brain: false,
         provider: null,
       },
@@ -115,8 +119,8 @@ describe("parseAgentsConfig", () => {
     );
   });
 
-  it("keeps an empty plugin list instead of using the defaults", () => {
-    assert.deepEqual(parseAgentsConfig("plugins: []\n").plugins, []);
+  it("an empty plugin list drops the default extras but keeps the required plugins", () => {
+    assert.deepEqual(parseAgentsConfig("plugins: []\n").plugins, [...REQUIRED_PLUGINS]);
   });
 
   it("defaults only the keys that are missing", () => {
@@ -128,14 +132,78 @@ describe("parseAgentsConfig", () => {
   });
 
   it("names the bad entry in a plugin list", () => {
-    assert.throws(() => parseAgentsConfig("plugins: [ok, 3]\n"), /`plugins\[1\]`/);
+    assert.throws(() => parseAgentsConfig("plugins: [owner/repo:ok, 3]\n"), /`plugins\[1\]`/);
+  });
+
+  it("parses a plugin entry with no ref", () => {
+    assert.deepEqual(
+      parseAgentsConfig("plugins:\n  - EveryInc/compound-engineering-plugin:compound-engineering\n").plugins[0],
+      { repo: "EveryInc/compound-engineering-plugin", plugin: "compound-engineering", ref: null },
+    );
+  });
+
+  it("parses a plugin entry with a tag or a full SHA ref", () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const { plugins } = parseAgentsConfig(`plugins:\n  - owner/repo:one@v1.2\n  - owner/repo:two@${sha}\n`);
+    assert.deepEqual(plugins.slice(REQUIRED_PLUGINS.length), [
+      { repo: "owner/repo", plugin: "one", ref: "v1.2" },
+      { repo: "owner/repo", plugin: "two", ref: sha },
+    ]);
+  });
+
+  it("rejects each former default ID and prints its exact replacement line", () => {
+    const replacements: Record<string, string> = {
+      "@EveryInc/every-marketplace/compound-engineering": "EveryInc/compound-engineering-plugin:compound-engineering",
+      "@mattpocock/mattpocock/mattpocock-skills": "mattpocock/skills:mattpocock-skills",
+      "@MoxyWolfLLC/moxywolf-plugins/ponytail": "MoxyWolfLLC/moxywolf-plugins:ponytail",
+      "@anthropics/claude-plugins-official/context7": "anthropics/claude-plugins-official:context7",
+    };
+    for (const [old, replacement] of Object.entries(replacements)) {
+      assert.throws(
+        () => parseAgentsConfig(`plugins:\n  - owner/repo:fine\n  - "${old}"\n`),
+        (error: Error) => error.message.includes("`plugins[1]`") && error.message.includes(`- ${replacement}`),
+        old,
+      );
+    }
+  });
+
+  it("rejects an unknown old ID with the new-format hint", () => {
+    assert.throws(
+      () => parseAgentsConfig('plugins: ["@someone/market/thing"]\n'),
+      /`plugins\[0\]`.*old.*`<owner>\/<repo>:<plugin>\[@<ref>\]`/s,
+    );
+  });
+
+  it("rejects malformed plugin entries, naming the entry and the new format", () => {
+    for (const bad of ["owner/repo", "owner/repo:", ":plugin", "a/b/c:d", "owner/repo:p@", "owner/repo:p@a b"]) {
+      assert.throws(
+        () => parseAgentsConfig(`plugins:\n  - owner/repo:fine\n  - "${bad}"\n`),
+        /`plugins\[1\]`.*`<owner>\/<repo>:<plugin>\[@<ref>\]`/s,
+        bad,
+      );
+    }
+  });
+
+  it("rejects two entries with the same plugin name", () => {
+    assert.throws(
+      () => parseAgentsConfig("plugins:\n  - a/one:ponytail\n  - b/two:ponytail@main\n"),
+      /`plugins\[1\]`.*`ponytail`.*more than once/s,
+    );
+  });
+
+  it("lets a consumer entry replace a required plugin's repo and ref, in place", () => {
+    const { plugins } = parseAgentsConfig("plugins:\n  - fork/ce:compound-engineering@my-branch\n");
+    const index = REQUIRED_PLUGINS.findIndex((entry) => entry.plugin === "compound-engineering");
+    assert.deepEqual(plugins[index], { repo: "fork/ce", plugin: "compound-engineering", ref: "my-branch" });
+    assert.equal(plugins.length, REQUIRED_PLUGINS.length);
+    assert.equal(plugins.filter((entry) => entry.plugin === "compound-engineering").length, 1);
   });
 
   it("names each mistyped field", () => {
     assert.throws(() => parseAgentsConfig('brain: "no"\n'), /`brain` must be true or false/);
     assert.throws(() => parseAgentsConfig('model: ""\n'), /`model` must be a non-empty string/);
     assert.throws(() => parseAgentsConfig("setup: 5\n"), /`setup` must be a non-empty string/);
-    assert.throws(() => parseAgentsConfig("plugins: a/b/c\n"), /`plugins` must be a list/);
+    assert.throws(() => parseAgentsConfig("plugins: owner/repo:p\n"), /`plugins` must be a list/);
   });
 
   it("accepts an agents list and leaves the resolved settings unchanged", () => {
@@ -165,6 +233,38 @@ describe("parseAgentsConfig", () => {
   });
 });
 
+describe("plugin entries", () => {
+  it("required and default plugins pin full SHAs", () => {
+    for (const entry of [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS]) {
+      assert.match(entry.ref ?? "", /^[0-9a-f]{40}$/, entry.plugin);
+    }
+  });
+
+  it("the required set is compound-engineering, mattpocock-skills and ponytail; context7 is the default extra", () => {
+    assert.deepEqual(REQUIRED_PLUGINS.map((entry) => entry.plugin).sort(), [
+      "compound-engineering",
+      "mattpocock-skills",
+      "ponytail",
+    ]);
+    assert.deepEqual(DEFAULT_PLUGINS.map((entry) => entry.plugin), ["context7"]);
+  });
+
+  it("formats an entry back to the string it was parsed from", () => {
+    for (const text of ["owner/repo:p", "owner/repo:p@v1.2", "Owner-1/re.po_x:p-q@feature/x"]) {
+      const entry = parsePluginEntry(text);
+      assert.ok(entry, text);
+      assert.equal(formatPluginEntry(entry), text);
+    }
+    assert.equal(parsePluginEntry("@a/b/c"), null);
+  });
+
+  it("merges the required set with extras", () => {
+    const extra = { repo: "o/r", plugin: "x", ref: null };
+    assert.deepEqual(mergePlugins([]), [...REQUIRED_PLUGINS]);
+    assert.deepEqual(mergePlugins([extra]), [...REQUIRED_PLUGINS, extra]);
+  });
+});
+
 describe("readAgentsConfig", () => {
   const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "agents-config-"));
 
@@ -173,7 +273,7 @@ describe("readAgentsConfig", () => {
       setup: null,
       harness: "claude",
       model: DEFAULT_MODEL,
-      plugins: [...DEFAULT_PLUGINS],
+      plugins: [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS],
       brain: true,
       provider: null,
       baseBranch: "trunk",
@@ -196,7 +296,7 @@ describe("readAgentsConfig", () => {
       setup: "make deps",
       harness: "claude",
       model: "claude-sonnet-5-5",
-      plugins: [],
+      plugins: [{ repo: "o/r", plugin: "p", ref: "v1" }, { repo: "o/r", plugin: "q", ref: null }],
       brain: false,
       provider: null,
       baseBranch: "develop",
@@ -241,7 +341,7 @@ describe("readAgentsConfig", () => {
     setup: 3,
     harness: "codex",
     model: "",
-    plugins: ["ok", 3],
+    plugins: [{ repo: "o/r", plugin: "p", ref: null }, 3],
     brain: "yes",
     provider: { name: "X", baseUrl: 3 },
     baseBranch: null,
@@ -251,6 +351,22 @@ describe("readAgentsConfig", () => {
       const dir = tempDir();
       fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify({ ...valid, [field]: bad }));
       assert.throws(() => readAgentsConfig(dir, {}), new RegExp(`\`${field}\` has the wrong type`));
+    });
+  }
+
+  const badPlugins: unknown[] = [
+    ["owner/repo:p"],
+    [{ repo: "o/r", plugin: "p" }],
+    [{ repo: "o/r/x", plugin: "p", ref: null }],
+    [{ repo: "o/r", plugin: "p", ref: "" }],
+    [{ repo: "o/r", plugin: "p", ref: null, extra: 1 }],
+    [{ repo: "o/r", plugin: "p", ref: null }, { repo: "o/s", plugin: "p", ref: null }],
+  ];
+  for (const plugins of badPlugins) {
+    it(`rejects resolved plugins ${JSON.stringify(plugins)}`, () => {
+      const dir = tempDir();
+      fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify({ ...valid, plugins }));
+      assert.throws(() => readAgentsConfig(dir, {}), /`plugins` has the wrong type/);
     });
   }
 

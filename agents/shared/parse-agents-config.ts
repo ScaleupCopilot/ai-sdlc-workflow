@@ -9,9 +9,13 @@ import {
   isNonEmptyString,
   isProviderModel,
   isRecord,
+  mergePlugins,
+  parsePluginEntry,
+  PLUGIN_ENTRY_FORMAT,
   splitProviderModel,
   type AgentsSettings,
   type OpenCodeProvider,
+  type PluginEntry,
 } from "./agents-config";
 
 const FILE = "`.agents/config.yaml`";
@@ -41,6 +45,39 @@ const nonEmptyString = (value: unknown, field: string): string => {
     throw invalid(`\`${field}\` must be a non-empty string`);
   }
   return value;
+};
+
+/**
+ * The former default plugin IDs (the old `@owner/marketplace/plugin` registry form) and the
+ * entry that replaces each, so the error for one can print the exact line to use.
+ */
+const LEGACY_PLUGIN_IDS: Readonly<Record<string, string>> = {
+  "@EveryInc/every-marketplace/compound-engineering": "EveryInc/compound-engineering-plugin:compound-engineering",
+  "@mattpocock/mattpocock/mattpocock-skills": "mattpocock/skills:mattpocock-skills",
+  "@MoxyWolfLLC/moxywolf-plugins/ponytail": "MoxyWolfLLC/moxywolf-plugins:ponytail",
+  "@anthropics/claude-plugins-official/context7": "anthropics/claude-plugins-official:context7",
+};
+
+const FORMAT_HINT =
+  `Write each entry as \`${PLUGIN_ENTRY_FORMAT}\`, for example ` +
+  "`EveryInc/compound-engineering-plugin:compound-engineering`";
+
+/** One `plugins:` string, parsed; an old registry ID or any other form fails with the new form. */
+const parsePluginItem = (value: unknown, index: number): PluginEntry => {
+  const field = `plugins[${index}]`;
+  const text = nonEmptyString(value, field).trim();
+  const entry = parsePluginEntry(text);
+  if (entry) return entry;
+  const replacement = LEGACY_PLUGIN_IDS[text];
+  if (replacement) {
+    const plugin = replacement.slice(replacement.indexOf(":") + 1);
+    throw invalid(
+      `\`${field}\`: \`${text}\` is an old plugin ID. Replace the line with:\n  - ${replacement}\n` +
+        `(\`${plugin}\` is installed by default, so you can also delete the line.)`,
+    );
+  }
+  const kind = text.startsWith("@") ? "an old plugin ID, which is no longer accepted" : "not a plugin entry";
+  throw invalid(`\`${field}\`: \`${text}\` is ${kind}. ${FORMAT_HINT}`);
 };
 
 /**
@@ -92,12 +129,22 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
     }
   }
 
+  // `plugins:` lists extras; the required plugins are always added (mergePlugins).
   let plugins = settings.plugins;
   if ("plugins" in record) {
     if (!Array.isArray(record.plugins)) {
-      throw invalid("`plugins` must be a list of plugin names");
+      throw invalid(`\`plugins\` must be a list of plugin entries (\`${PLUGIN_ENTRY_FORMAT}\`)`);
     }
-    plugins = record.plugins.map((entry, index) => nonEmptyString(entry, `plugins[${index}]`));
+    const seen = new Set<string>();
+    const extras = record.plugins.map((value, index) => {
+      const entry = parsePluginItem(value, index);
+      if (seen.has(entry.plugin)) {
+        throw invalid(`\`plugins[${index}]\`: plugin \`${entry.plugin}\` is listed more than once`);
+      }
+      seen.add(entry.plugin);
+      return entry;
+    });
+    plugins = mergePlugins(extras);
   }
 
   if ("agents" in record) {
