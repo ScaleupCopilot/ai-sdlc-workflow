@@ -13,7 +13,8 @@ const FILE = "`.agents/config.yaml`";
 export const DEFAULTS = {
   model: "claude-opus-4-8",
   /** The extra plugins (DEFAULT_PLUGINS), as `<owner>/<repo>:<plugin>@<ref>` lines. */
-  plugins: ["anthropics/claude-plugins-official:context7@c9308d8f85c0dd11919e9c9620743e5246980241"],
+  /** @type {string[]} */
+  plugins: [],
   /** The names of the plugins always installed (REQUIRED_PLUGINS). */
   requiredPlugins: ["compound-engineering", "mattpocock-skills", "ponytail"],
   brain: true,
@@ -30,6 +31,9 @@ export const LEGACY_PLUGIN_IDS = {
   "@MoxyWolfLLC/moxywolf-plugins/ponytail": "MoxyWolfLLC/moxywolf-plugins:ponytail",
   "@anthropics/claude-plugins-official/context7": "anthropics/claude-plugins-official:context7",
 };
+
+/** The example extra in the starter config: the context7 MCP plugin, a v1 default. */
+const CONTEXT7_MCP_EXAMPLE = "anthropics/claude-plugins-official:context7";
 
 /** `.agents/CODING_STANDARDS.md`: headings and hints only. */
 export const codingStandardsStarter = () =>
@@ -87,9 +91,10 @@ export const configStarter = ({ agents }) => {
     `# Extra plugins to install, each \`<owner>/<repo>:<plugin>[@<ref>]\` from a public GitHub`,
     "# marketplace repo; the ref is a branch, tag or full SHA (default: the repo's default branch).",
     `# ${DEFAULTS.requiredPlugins.join(", ")} are always installed; an entry with one`,
-    "# of those names replaces its repo and ref. An empty list installs only those.",
+    "# of those names replaces its repo and ref. Default: no extras. Context7 docs lookup comes",
+    "# built in (the find-docs skill); its MCP plugin, which loads only on claude, is an example:",
     "# plugins:",
-    ...DEFAULTS.plugins.map((plugin) => `#   - "${plugin}"`),
+    ...(DEFAULTS.plugins.length > 0 ? DEFAULTS.plugins : [CONTEXT7_MCP_EXAMPLE]).map((plugin) => `#   - "${plugin}"`),
     "",
     "# Whether to install and mention the brain tools.",
     `# brain: ${DEFAULTS.brain}`,
@@ -192,6 +197,12 @@ const pluginName = (entry) => entry.slice(entry.indexOf(":") + 1).split("@")[0];
 /** Whether a v2 entry names one of the always-installed plugins. @param {string} entry */
 const isRequiredEntry = (entry) => DEFAULTS.requiredPlugins.includes(pluginName(entry));
 
+/** The plugin names of the former defaults that aren't always installed (context7), sorted. */
+const FORMER_DEFAULT_EXTRAS = Object.values(LEGACY_PLUGIN_IDS)
+  .filter((entry) => !isRequiredEntry(entry))
+  .map(pluginName)
+  .sort();
+
 /** What to do with each former default by hand, for a list setup can't edit. */
 const handMapping = () => {
   const entries = Object.entries(LEGACY_PLUGIN_IDS);
@@ -248,8 +259,9 @@ const parseItem = (rest) => {
  * Moves a v1 `plugins:` list in config.yaml text to v2: deletes the lines for the former required
  * plugins (always installed now, at the pinned version), rewrites the former context7 line, and
  * leaves every other byte alone. A list of only the former defaults loses its key and items, so
- * v2's pinned defaults apply. A list left empty becomes `plugins: []`, which still means "no
- * context7". Any other `@` ID, or a list this line reader can't edit safely, is left as is and
+ * v2's defaults apply (Context7 then comes as the built-in find-docs skill). A list left empty
+ * becomes `plugins: []`: no extras, the same as v2's defaults. A context7 line listed with other
+ * extras is kept, rewritten, as the consumer's choice. Any other `@` ID, or a list this line reader can't edit safely, is left as is and
  * warned about. A former context7 whose v2 entry is already listed is deleted, not duplicated.
  * The key may be quoted, and a leading BOM is kept. An edit that would change any other setting
  * (checked by parsing before and after) is dropped for the hand-edit warning. Running it on its
@@ -352,15 +364,14 @@ export const migratePlugins = (text) => {
       );
     }
   }
-  const defaultExtras = DEFAULTS.plugins.map(pluginName);
   if (
     rewrittenOnly &&
     rewrittenOnly.length > 0 &&
-    [...rewrittenOnly].sort().join() === [...defaultExtras].sort().join()
+    [...rewrittenOnly].sort().join() === FORMER_DEFAULT_EXTRAS.join()
   ) {
-    // Only former defaults were listed: without the key, v2 installs the required plugins plus
-    // the centrally pinned extras, as v1 did, so drop the key and its items rather than keep an
-    // unpinned line. Indented comments under the key go too: left behind, they would join a block
+    // Only former defaults were listed: drop the key and its items, so v2's defaults apply (the
+    // required plugins, with Context7 as the built-in find-docs skill) rather than an unpinned
+    // context7 line. Indented comments under the key go too: left behind, they would join a block
     // scalar (`|`, `>`) above the key. Blank lines and column-0 comments stay.
     out[keyIndex] = "";
     for (const { index: at } of items) out[at] = "";

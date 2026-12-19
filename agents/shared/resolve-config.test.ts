@@ -152,13 +152,13 @@ describe("resolveAgentsConfig", () => {
     });
   });
 
-  it("resolves an omitted plugins key to the required set plus context7", () => {
+  it("resolves an omitted plugins key to the required set alone", () => {
     const repo = makeClone("main", { ".agents/config.yaml": "brain: true\n" });
     const githubOutput = path.join(tempDir("resolve-gh-"), "output");
     const { config, outputDir } = run(repo, "main", { githubOutput });
     const expected = [...REQUIRED_PLUGINS, ...DEFAULT_PLUGINS];
     assert.deepEqual(config.plugins, expected);
-    assert.ok(expected.some((entry) => entry.plugin === "context7"));
+    assert.deepEqual(expected, [...REQUIRED_PLUGINS], "no default extras: Context7 comes as the find-docs skill");
     assert.deepEqual(readAgentsConfig(outputDir, {}).plugins, expected);
     assert.equal(
       parseGithubOutput(fs.readFileSync(githubOutput, "utf8")).plugins,

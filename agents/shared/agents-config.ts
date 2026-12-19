@@ -92,10 +92,12 @@ export const REQUIRED_PLUGINS: readonly PluginEntry[] = [
   { repo: "MoxyWolfLLC/moxywolf-plugins", plugin: "ponytail", ref: "9f66b3cd5801434d1862e5fc2026bfae3db81b8a" },
 ];
 
-/** The extra plugins when `.agents/config.yaml` has no `plugins:` key. `plugins: []` drops them. */
-export const DEFAULT_PLUGINS: readonly PluginEntry[] = [
-  { repo: "anthropics/claude-plugins-official", plugin: "context7", ref: "c9308d8f85c0dd11919e9c9620743e5246980241" },
-];
+/**
+ * The extra plugins when `.agents/config.yaml` has no `plugins:` key. None: Context7 comes as the
+ * vendored find-docs skill in agent-skills, which works on every harness, rather than as the
+ * claude-only context7 MCP plugin. A consumer may still list that plugin as an extra.
+ */
+export const DEFAULT_PLUGINS: readonly PluginEntry[] = [];
 
 /**
  * The plugins to install: REQUIRED_PLUGINS, each replaced in place by an extra with the same

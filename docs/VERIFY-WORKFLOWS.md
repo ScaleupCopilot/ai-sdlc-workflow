@@ -26,8 +26,8 @@ prepare creates and publish finishes.
       `agent:in-progress` is gone. The prepare log shows the central checkout at a SHA equal to
       `main`'s tip, which confirms how `job.workflow_sha` resolves for a local `uses: ./`.
       In the agent job, the "Install plugins and skills" step summary lists
-      `compound-engineering`, `mattpocock-skills`, `ponytail`, `context7` and `agent-skills`
-      with their commits, "Check required skills" passes, and "Run plan agent" shows
+      `compound-engineering`, `mattpocock-skills`, `ponytail` and `agent-skills` (with
+      `find-docs` among its skills) with their commits, "Check required skills" passes, and "Run plan agent" shows
       `compound-engineering:ce-plan` loading, with no "didn't load" message.
 - [ ] **implement.** On a small, well-formed issue, add `agent:implement`. A draft PR opens
       against the default branch from `agent/issue-<n>-<slug>`, and `agent:review` is added.
@@ -87,7 +87,7 @@ Restore the default branch afterwards.
 
 - [ ] **Plan runs on opencode.** Add `agent:plan` to an issue. The exploration comment posts. In
       the run log, "Write opencode config" lists the plugin skill folders under
-      `/opt/agent-plugins` and notes that `context7` has no skills, "Run plan agent" shows
+      `/opt/agent-plugins` (including `agent-skills`, which holds `find-docs`), "Run plan agent" shows
       the `ce-plan` skill loading (a `skill` tool call), and "Record usage" says usage is not
       recorded.
 - [ ] **Missing key.** Delete the `OPENCODE_API_KEY` repo secret, add `agent:plan`,

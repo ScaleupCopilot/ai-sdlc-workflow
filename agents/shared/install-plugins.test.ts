@@ -443,7 +443,7 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     write(path.join(brainSkillsDir, "brain-page", "bin", "brain.mjs"), "// cli");
     write(path.join(brainSkillsDir, "not-brain", "SKILL.md"), "# other");
     const localSkillsDir = path.join(tempDir("agent-code-"), "skills");
-    for (const name of options.vendored ?? ["build-ticket", "build-feature-map"]) {
+    for (const name of options.vendored ?? ["build-ticket", "build-feature-map", "find-docs"]) {
       write(path.join(localSkillsDir, name, "SKILL.md"), `# ${name}`);
     }
     return { brainSkillsDir: options.brain === false ? null : brainSkillsDir, localSkillsDir };
@@ -462,7 +462,7 @@ describe("installPlugins: the generated agent-skills plugin", () => {
       name: "agent-skills",
       dir,
       skillDirs: [path.join(dir, "skills")],
-      skills: ["brain-bootstrap", "brain-ingest", "brain-page", "brain-setup", "build-feature-map", "build-ticket"],
+      skills: ["brain-bootstrap", "brain-ingest", "brain-page", "brain-setup", "build-feature-map", "build-ticket", "find-docs"],
       repo: null,
       ref: null,
       commit: null,
@@ -473,11 +473,11 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     assert.throws(() => fs.writeFileSync(path.join(dir, "skills", "build-ticket", "SKILL.md"), "x"), /EACCES|EPERM/);
   });
 
-  it("with brain off, holds only build-ticket and build-feature-map", () => {
+  it("with brain off, holds only the vendored skills", () => {
     const { targetDir, manifest } = install({ agentSkills: sources({ brain: false }) });
     const plugin = only(manifest.plugins);
-    assert.deepEqual(plugin.skills, ["build-feature-map", "build-ticket"]);
-    assert.deepEqual(fs.readdirSync(path.join(targetDir, "agent-skills", "skills")).sort(), ["build-feature-map", "build-ticket"]);
+    assert.deepEqual(plugin.skills, ["build-feature-map", "build-ticket", "find-docs"]);
+    assert.deepEqual(fs.readdirSync(path.join(targetDir, "agent-skills", "skills")).sort(), ["build-feature-map", "build-ticket", "find-docs"]);
   });
 
   it("generates a plugin.json named agent-skills, in the shape fetched plugins must have", () => {
@@ -491,11 +491,11 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     const agentSkills = sources();
     fs.rmSync(path.join(agentSkills.brainSkillsDir!, "brain-setup"), { recursive: true });
     assert.deepEqual(only(install({ agentSkills }).manifest.plugins).skills,
-      ["brain-bootstrap", "brain-ingest", "brain-page", "build-feature-map", "build-ticket"]);
+      ["brain-bootstrap", "brain-ingest", "brain-page", "build-feature-map", "build-ticket", "find-docs"]);
   });
 
   it("copies a symlink inside its source folder as its target", () => {
-    const agentSkills = sources({ vendored: ["build-ticket"] });
+    const agentSkills = sources({ vendored: ["build-ticket", "find-docs"] });
     write(path.join(agentSkills.localSkillsDir, "shared", "feature-map", "SKILL.md"), "# linked");
     fs.symlinkSync(path.join("shared", "feature-map"), path.join(agentSkills.localSkillsDir, "build-feature-map"));
     const { targetDir } = install({ agentSkills });
@@ -504,10 +504,23 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     assert.equal(fs.readFileSync(path.join(copied, "SKILL.md"), "utf8"), "# linked");
   });
 
+  it("installs from this repo's skills folder, where the vendored find-docs pins the ctx7 CLI", () => {
+    const localSkillsDir = path.resolve(import.meta.dirname, "../../skills");
+    const { manifest } = install({ agentSkills: { brainSkillsDir: null, localSkillsDir } });
+    assert.deepEqual(only(manifest.plugins).skills, ["build-feature-map", "build-ticket", "find-docs"]);
+    const skill = fs.readFileSync(path.join(localSkillsDir, "find-docs", "SKILL.md"), "utf8");
+    const versions = [...skill.matchAll(/ctx7@([^\s"`]+)/g)].map((match) => match[1]);
+    assert.ok(versions.length > 0, "find-docs runs the ctx7 CLI");
+    for (const version of versions) assert.match(version, /^\d+\.\d+\.\d+$/, `ctx7@${version} must be an exact version`);
+    assert.equal(new Set(versions).size, 1, "every ctx7 command uses the same version");
+    assert.ok(fs.existsSync(path.join(localSkillsDir, "find-docs", "LICENSE")), "the vendored skill keeps its licence");
+  });
+
   describe("fails naming the plugin, and installs nothing", () => {
-    it("when build-ticket or build-feature-map is missing, naming the skill", () => {
+    it("when a vendored skill is missing, naming the skill", () => {
       assert.match(installFails({ agentSkills: sources({ vendored: ["build-feature-map"] }) }), /plugin agent-skills: skill build-ticket is missing from /);
       assert.match(installFails({ agentSkills: sources({ brain: false, vendored: ["build-ticket"] }) }), /plugin agent-skills: skill build-feature-map is missing from /);
+      assert.match(installFails({ agentSkills: sources({ brain: false, vendored: ["build-ticket", "build-feature-map"] }) }), /plugin agent-skills: skill find-docs is missing from /);
     });
 
     it("when the brain skills folder is missing or has no brain-* skills", () => {

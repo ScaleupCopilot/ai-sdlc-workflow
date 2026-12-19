@@ -477,7 +477,7 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | `setup` | No project install. A new consumer may not use npm. |
 | `harness` | `claude`. The only other value is `opencode`; any other value fails the run. |
 | `model` | `claude-opus-4-8`. With `harness: opencode` there is no default: you must set `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`). A bare name or a missing key fails the run. |
-| `plugins` | `anthropics/claude-plugins-official:context7` at a pinned SHA. The required plugins are installed whatever the list says (see "Plugins" below). `plugins: []` installs only the required plugins. |
+| `plugins` | None: only the required plugins, which are installed whatever the list says (see "Plugins" below). `plugins: []` is the same. Context7 docs lookup comes built in as the `find-docs` skill. |
 | `brain` | `true` |
 | `provider` | None: opencode uses the provider named by `model`'s first segment, which it must know by name (`anthropic`, `openai`, `openrouter`, ...). Set it only with `harness: opencode`; see "Running on opencode". |
 | `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
@@ -509,8 +509,8 @@ installs them, at the commits this repo pins:
 | `mattpocock-skills` | `mattpocock/skills` | implement, bug-fix |
 | `ponytail` | `MoxyWolfLLC/moxywolf-plugins` | review |
 
-`plugins:` lists extras on top of those. Without the key you get one extra, `context7`. With
-`plugins: []` you get only the required plugins. An entry with the same plugin name as a
+`plugins:` lists extras on top of those. Without the key, or with `plugins: []`, you get only the
+required plugins. An entry with the same plugin name as a
 required plugin replaces that plugin's repo and ref, for example to try a newer
 `compound-engineering`. A list can't remove a required plugin.
 
@@ -544,13 +544,17 @@ the plugin, and nothing is installed.
 
 The same step builds one more plugin, `agent-skills`, from trusted local files: the brain skills
 (`brain-page`, `brain-ingest`, `brain-bootstrap`, `brain-setup`) when `brain` is on, and the
-vendored `build-ticket` and `build-feature-map` skills. The prompts name them as
-`agent-skills:build-ticket` and so on.
+vendored `build-ticket`, `build-feature-map` and `find-docs` skills. The prompts name them as
+`agent-skills:build-ticket` and so on. `find-docs` is Upstash's Context7 skill, copied from
+`upstash/context7` at a pinned commit: it looks up current library docs by running the `ctx7`
+CLI (pinned, through `npx`) in Bash, so it works on both harnesses. It needs no API key; runs
+use Context7's anonymous rate limits.
 
 **How each harness loads them.** Claude Code gets one `--plugin-dir` per installed plugin, so a
 plugin's skills, MCP servers, hooks and commands all load. opencode gets each plugin's skill
 folders in `skills.paths` and loads **only the skills**. MCP servers, hooks and commands load
-only on `claude`. `context7` is an MCP server with no skills, so on opencode it does nothing.
+only on `claude`. The `anthropics/claude-plugins-official:context7` plugin, for example, is an
+MCP server with no skills, so on opencode it does nothing; `find-docs` covers both.
 
 **Required skills.** Each agent needs certain skills from those plugins:
 
@@ -606,13 +610,14 @@ What changes in the agent job on opencode:
 - It installs a pinned `opencode-ai` next to Claude Code, and installs the same plugins (see
   "Plugins"). opencode loads their skills, but not their MCP servers, hooks or commands, so an
   MCP-only plugin such as `context7` has no effect, and the "Write opencode config" log notes it.
+  The built-in `find-docs` skill gives Context7 lookups on opencode too.
 - Before `sudo` is dropped, it writes `/etc/opencode/opencode.json`, root-owned
   (`agents/shared/opencode-config.ts`). opencode reads that file last, over any user, env or
   project config. It sets the provider's key to `{env:OPENCODE_API_KEY}` (only the agent step
   holds that secret), declares the custom `provider` when set, turns sharing and auto-update
   off, and lists each installed plugin's skill folders under `/opt/agent-plugins` in
   `skills.paths`, read from the plugin manifest. That includes the `agent-skills` plugin with
-  `build-ticket`, `build-feature-map` and the brain skills.
+  `build-ticket`, `build-feature-map`, `find-docs` and the brain skills.
 - opencode names a plugin's skill by its bare name (`ce-work`), not Claude Code's
   `compound-engineering:ce-work`, so the prompts give both, and the "Required skills" block names
   the bare form.

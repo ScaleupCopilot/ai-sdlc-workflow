@@ -282,7 +282,7 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
 };
 
 /** The vendored skills every run gets, whether or not brain is on. */
-const VENDORED_SKILLS = ["build-ticket", "build-feature-map"] as const;
+const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
 
 /** Where the vendored skills are when LOCAL_SKILLS_DIR is unset: the trusted copy of this repo. */
 const DEFAULT_LOCAL_SKILLS_DIR = "/opt/agent-code/skills";
@@ -329,7 +329,7 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
   fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
   fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({
     name: AGENT_SKILLS_PLUGIN,
-    description: "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket and build-feature-map.",
+    description: "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
   }, null, 2)}\n`);
 
   const finalDir = path.join(targetDir, AGENT_SKILLS_PLUGIN);

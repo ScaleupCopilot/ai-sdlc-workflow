@@ -78,6 +78,10 @@ describe("starter defaults", () => {
       assert.match(text, new RegExp(`^# ${key}:`, "m"));
     }
     assert.ok(DEFAULT_PLUGINS.every((entry) => text.includes(`#   - "${formatPluginEntry(entry)}"`)));
+    const example = /^# plugins:\n((?:#   - .*\n)+)/m.exec(text);
+    assert.ok(example, "the plugins key shows an example entry");
+    const uncommented = parseAgentsConfig(`plugins:\n${example[1].replaceAll(/^# /gm, "")}`);
+    assert.deepEqual(uncommented.plugins.at(-1)?.plugin, "context7", "the example entry is valid when uncommented");
     assert.ok(REQUIRED_PLUGINS.every((entry) => text.includes(entry.plugin)));
     assert.doesNotMatch(text, /"@/);
     assert.ok(text.includes(DEFAULT_MODEL));

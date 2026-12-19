@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-19T13:52:56"
+updated: "2026-12-19T14:57:54"
 ---
 
 <!-- compiled_truth -->
@@ -20,7 +20,7 @@ updated: "2026-12-19T13:52:56"
 ## Plugin loading per harness (#45)
 - One install serves both harnesses: plugins are fetched into root-owned `/opt/agent-plugins/<name>` with a `manifest.json` (`agents/shared/plugin-manifest.ts`). See [[prompts-name-skills-not-slash]].
 - On `claude`, `agent()` reads the manifest when the agent is built (fail closed if missing) and wraps `buildPrintCommand` to emit `claude --setting-sources project,local --plugin-dir <a> --plugin-dir <b> --print …`. `user` was dropped from setting sources so nothing under `~/.claude` (which PR setup code can write) loads.
-- On `opencode`, `opencode-config.ts` sets `skills.paths` from the manifest's skill folders; it no longer reads `~/.claude`. MCP servers, hooks and commands load only on `claude` (context7 does nothing on opencode).
+- On `opencode`, `opencode-config.ts` sets `skills.paths` from the manifest's skill folders; it no longer reads `~/.claude`. MCP servers, hooks and commands load only on `claude` (an MCP-only plugin such as context7 does nothing on opencode, which is why Context7 ships as the vendored `find-docs` skill instead).
 - The required-skill check matches `plugin:skill` on claude and the bare name on opencode, and on opencode fails when two installed plugins provide the same required bare name.
 
 ## CI runtime for opencode (issue #29)
@@ -102,5 +102,17 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce
 - time: 2026-12-19T13:52:56
   kind: decision
   summary: "Plugins load from a root-owned manifest: claude gets --plugin-dir per plugin and --setting-sources project,local (user dropped); opencode skills.paths comes from the manifest, not ~/.claude"
+  source: "issue #45"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-19T14:57:53
+  kind: decision
+  summary: "MCP-only plugins don't load on opencode; Context7 is a skill"
+  source: "issue #45"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-19T14:57:54
+  kind: reversal
+  summary: "Context7 moved from the claude-only MCP plugin to the vendored find-docs skill, so docs lookup is harness-neutral."
   source: "issue #45"
   affects: [harness-setting-and-agent-factory]

@@ -66,7 +66,7 @@ Run the checklist in `docs/VERIFY-WORKFLOWS.md` for the agents the change touche
 `npx 'github:ScaleupCopilot/ai-sdlc-workflow#v2' setup`: it moves your shims to `@v2` and
 migrates the former default `plugins:` entries: it deletes the three required plugins' lines
 and rewrites the `context7` line. A list of only the four former defaults loses the key, so you
-get the pinned defaults as before; a list of only the required three becomes `plugins: []`.
+get v2's pinned defaults; a list of only the required three becomes `plugins: []`.
 Fix any entry it
 warns about, such as another old `@` ID or a one-line `plugins: [ ... ]` list, then commit the
 shims and the config together. Until the config uses the new form, every v2 run fails in its
@@ -83,12 +83,17 @@ you; the table is for hand edits):
 | `- "@EveryInc/every-marketplace/compound-engineering"` | `- EveryInc/compound-engineering-plugin:compound-engineering` |
 | `- "@mattpocock/mattpocock/mattpocock-skills"` | `- mattpocock/skills:mattpocock-skills` |
 | `- "@MoxyWolfLLC/moxywolf-plugins/ponytail"` | `- MoxyWolfLLC/moxywolf-plugins:ponytail` |
-| `- "@anthropics/claude-plugins-official/context7"` | `- anthropics/claude-plugins-official:context7` |
+| `- "@anthropics/claude-plugins-official/context7"` | Delete it, or `- anthropics/claude-plugins-official:context7` to keep the MCP server |
 
 `compound-engineering`, `mattpocock-skills` and `ponytail` are now always installed, at commits
 this release pins, so you can delete their lines instead; a line without a ref replaces the
-pinned version with the repo's default branch. `plugins:` lists only extras. Without the key you
-get `context7`; `plugins: []` gives the required plugins only.
+pinned version with the repo's default branch. `plugins:` lists only extras, and there are none by default: without the key, as with
+`plugins: []`, you get the required plugins only.
+
+**Context7 is a skill now.** The `context7` MCP plugin is no longer a default. Every agent gets
+the `find-docs` skill instead, Upstash's Context7 skill vendored at a pinned commit, which runs
+a pinned `ctx7` CLI and works on claude and opencode. List the MCP plugin under `plugins:` to
+keep it as well (claude only).
 
 **The plugins and skills now load.** In v1 the plugin install never made the plugins available
 to Claude Code, and the brain skills never installed, so agents ran without the skills their
@@ -98,15 +103,15 @@ prompts name. Now:
   consumer code runs, into a root-owned, read-only `/opt/agent-plugins`. Its step summary lists
   each plugin's repo, ref and commit. A plugin that can't be fetched fails the run there, before
   the `setup` command, naming the plugin. Private marketplace repos aren't supported.
-- The brain skills and the vendored `build-ticket` and `build-feature-map` skills install as a
-  plugin named `agent-skills`. The name is reserved in `plugins:`.
+- The brain skills and the vendored `build-ticket`, `build-feature-map` and `find-docs` skills
+  install as a plugin named `agent-skills`. The name is reserved in `plugins:`.
 - A new "Check required skills" step fails the run, before the `setup` command, when an agent's
   required skill isn't installed. It is skipped for an agent whose `prompt.md` your repo
   replaces; an `append.md` doesn't skip it. The table is in `docs/SETUP.md`, "Plugins".
 - If a required skill still fails to load, the agent stops, the run fails, and nothing is
   posted. Previously the agent carried on without it.
 - On `opencode`, plugins give their skills only. MCP servers, hooks and commands load only on
-  `claude`, so `context7` has no effect on opencode.
+  `claude`, so the `context7` MCP plugin, if listed, has no effect on opencode.
 
 **Settings PR code could write are no longer loaded.** Claude Code runs with
 `--setting-sources project,local`. Before the agent runs, the job deletes

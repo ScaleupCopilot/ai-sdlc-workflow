@@ -180,13 +180,13 @@ here for hand edits:
 | `- "@EveryInc/every-marketplace/compound-engineering"` | Delete it (always installed), or `- EveryInc/compound-engineering-plugin:compound-engineering` |
 | `- "@mattpocock/mattpocock/mattpocock-skills"` | Delete it (always installed), or `- mattpocock/skills:mattpocock-skills` |
 | `- "@MoxyWolfLLC/moxywolf-plugins/ponytail"` | Delete it (always installed), or `- MoxyWolfLLC/moxywolf-plugins:ponytail` |
-| `- "@anthropics/claude-plugins-official/context7"` | `- anthropics/claude-plugins-official:context7` |
+| `- "@anthropics/claude-plugins-official/context7"` | Delete it (Context7 is built in as the `find-docs` skill), or `- anthropics/claude-plugins-official:context7` to keep the MCP server too |
 
 A new line for a required plugin, with no ref, replaces this repo's pinned version with the
 plugin repo's default branch. Deleting the line keeps the pinned version, so that is usually
-the better choice. If your list held only former defaults, delete the whole `plugins:` key to
-get the defaults (the required plugins plus `context7`), or write `plugins: []` for the required
-plugins without `context7`.
+the better choice. If your list held only former defaults, delete the whole `plugins:` key: v2's
+defaults are the required plugins, and Context7 lookups come from the built-in `find-docs` skill
+on both harnesses.
 
 For any other plugin, find the GitHub repo that holds its marketplace. The old ID named the
 marketplace, which is not always the repo's name (`every-marketplace` lives in
@@ -194,7 +194,8 @@ marketplace, which is not always the repo's name (`every-marketplace` lives in
 it with no token.
 
 **On opencode** only a plugin's skills load. Its MCP servers, hooks and commands load only with
-`harness: claude`, so `context7` has no effect there.
+`harness: claude`, so the `context7` MCP plugin has no effect there. The built-in `find-docs`
+skill works on both.
 
 The steps, from the repo's root folder:
 
@@ -211,13 +212,13 @@ The steps, from the repo's root folder:
    was. Then:
 
    - If the list held only the four former defaults, it removes the `plugins:` key and its
-     lines, so you get the defaults: the required plugins plus `context7`, at the versions this
-     release pins. That is what v1 gave you.
+     lines, so you get the defaults: the required plugins at the versions this release pins,
+     with Context7 lookups from the built-in `find-docs` skill instead of the MCP plugin.
    - If the list held other plugins too, it keeps them and the rewritten `context7` line. That
-     line has no ref, so it follows the plugin repo's default branch; delete it to drop
-     `context7`, or add `@<ref>` to pin it.
-   - If the list held only the required plugins, it writes `plugins: []`, so you still get the
-     required plugins without `context7`.
+     line has no ref, so it follows the plugin repo's default branch. Delete it if the built-in
+     `find-docs` skill is enough, or add `@<ref>` to pin it.
+   - If the list held only the required plugins, it writes `plugins: []`: the required plugins,
+     the same as v2's defaults.
 
    Add `--dry-run` first to see what it would change.
 2. Fix any entry setup warns about. It leaves other `@` IDs alone, and a list it can't edit line

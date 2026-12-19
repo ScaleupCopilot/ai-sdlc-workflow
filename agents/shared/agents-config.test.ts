@@ -247,13 +247,13 @@ describe("plugin entries", () => {
     }
   });
 
-  it("the required set is compound-engineering, mattpocock-skills and ponytail; context7 is the default extra", () => {
+  it("the required set is compound-engineering, mattpocock-skills and ponytail; there are no default extras", () => {
     assert.deepEqual(REQUIRED_PLUGINS.map((entry) => entry.plugin).sort(), [
       "compound-engineering",
       "mattpocock-skills",
       "ponytail",
     ]);
-    assert.deepEqual(DEFAULT_PLUGINS.map((entry) => entry.plugin), ["context7"]);
+    assert.deepEqual(DEFAULT_PLUGINS, []);
   });
 
   it("formats an entry back to the string it was parsed from", () => {

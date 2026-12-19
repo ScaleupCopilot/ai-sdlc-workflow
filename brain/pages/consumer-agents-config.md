@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, security, consumers]
 created: "2026-12-15T14:42:11"
-updated: "2026-12-19T13:52:55"
+updated: "2026-12-19T14:57:53"
 ---
 
 <!-- compiled_truth -->
@@ -19,7 +19,7 @@ A consumer repo keeps `.agents/CODING_STANDARDS.md` and an optional `.agents/con
 
 ## Defaults and rules
 - Missing `setup` runs **no** project install (a new consumer may not use npm). Defaults: model `claude-opus-4-8`, brain on, base branch = default branch.
-- **Plugins (v2.0.0, #45).** Entries are harness-neutral `<owner>/<repo>:<plugin>[@<ref>]` (a public marketplace repo and its entry name). The plugins the central prompts need (compound-engineering, mattpocock-skills, ponytail; SHA-pinned in `REQUIRED_PLUGINS`) are always installed. Consumer `plugins:` lists extras (default: context7); an entry with a required plugin's name replaces it; `plugins: []` means required only. Old claude-plugins IDs fail with the replacement line (a deliberate breaking change, chosen over mapping). The name `agent-skills` is reserved for the generated local-skills plugin.
+- **Plugins (v2.0.0, #45).** Entries are harness-neutral `<owner>/<repo>:<plugin>[@<ref>]` (a public marketplace repo and its entry name). The plugins the central prompts need (compound-engineering, mattpocock-skills, ponytail; SHA-pinned in `REQUIRED_PLUGINS`) are always installed. Consumer `plugins:` lists extras, with none by default (omitted and `plugins: []` both mean required only); an entry with a required plugin's name replaces it. Context7 is not a default plugin: every agent gets Upstash's `find-docs` skill, vendored in `skills/` at a pinned upstream commit and running a pinned `ctx7` CLI through Bash, because a skill works the same on claude and opencode, while the context7 MCP plugin loads only on claude and fails silently. A consumer may still list the MCP plugin. Old claude-plugins IDs fail with the replacement line (a deliberate breaking change, chosen over mapping). The name `agent-skills` is reserved for the generated local-skills plugin.
 - Unknown keys and wrong types fail the run and name the field. Validation is hand-rolled, matching `agents/shared/common.ts`, not Zod. `yaml` is imported only by the resolver, never by agent scripts.
 - Agents compare against `origin/<baseBranch>` (a local branch of that name may not exist) and run git with argument arrays.
 - Scripts read only `AGENTS_CONFIG_DIR`, never the runner-writable `OUTPUT_DIR`. If it is set but holds no `agents-config.json`, the run fails (fail closed: a miswired workflow must not silently get defaults). Only when it is unset (workflows that predate the resolver) do scripts use the defaults with base `BASE_BRANCH`, else `main`.
@@ -67,3 +67,15 @@ Code and docs landed for #5 on 2026-12-15; workflows wired in #4. The plugins fo
   summary: "plugins: is the v2 <owner>/<repo>:<plugin>[@<ref>] format with an always-installed required set; workspace .agents/skills removed before the agent"
   source: "issue #45"
   affects: [consumer-agents-config]
+
+- time: 2026-12-19T14:57:53
+  kind: decision
+  summary: "Context7 ships as the vendored find-docs skill; no default extra plugins"
+  source: "issue #45"
+  affects: [consumer-agents-config]
+
+- time: 2026-12-19T14:57:53
+  kind: reversal
+  summary: "Dropped context7 as the default extra plugin: DEFAULT_PLUGINS is empty and Context7 comes as Upstash's find-docs skill, vendored into agent-skills (pinned commit, ctx7@0.13.1), so it works on both harnesses. Setup migration still drops a list of only former defaults; a context7 line kept beside other extras is rewritten as the consumer's choice."
+  source: "issue #45"
+  affects: [consumer-agents-config, consumer-setup-command]
