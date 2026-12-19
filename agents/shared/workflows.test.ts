@@ -24,21 +24,23 @@ const EXPECTED: Record<string, {
   authorGate?: boolean;
   fence?: string;
   baseSha?: boolean;
+  /** The prompt id its "Check required skills" step checks (check-required-skills.ts). */
+  promptId: string;
 }> = {
-  plan: { wrapper: "agent-plan.yaml" },
-  review: { wrapper: "agent-review.yaml" },
-  verify: { wrapper: "agent-verify.yaml", forkGate: true },
-  "implement-pr": { wrapper: "agent-implement-pr.yaml" },
-  "update-branch": { wrapper: "agent-update-branch.yaml", baseSha: true },
-  implement: { wrapper: "agent-implement.yaml" },
-  "bug-fix": { wrapper: "agent-bug-fix.yaml" },
-  triage: { wrapper: "agent-triage.yaml", authorGate: true },
-  "feature-map": { wrapper: null, forkGate: true, fence: "feature-map" },
+  plan: { wrapper: "agent-plan.yaml", promptId: "plan" },
+  review: { wrapper: "agent-review.yaml", promptId: "review" },
+  verify: { wrapper: "agent-verify.yaml", forkGate: true, promptId: "verify" },
+  "implement-pr": { wrapper: "agent-implement-pr.yaml", promptId: "implement-pr" },
+  "update-branch": { wrapper: "agent-update-branch.yaml", baseSha: true, promptId: "update-branch" },
+  implement: { wrapper: "agent-implement.yaml", promptId: "implement" },
+  "bug-fix": { wrapper: "agent-bug-fix.yaml", promptId: "bug-fix" },
+  triage: { wrapper: "agent-triage.yaml", authorGate: true, promptId: "triage-format" },
+  "feature-map": { wrapper: null, forkGate: true, fence: "feature-map", promptId: "feature-map" },
 };
 
 /** The fixture agent the rule tests below use; never a real workflow. */
 const FIXTURES: typeof EXPECTED = {
-  fixture: { wrapper: "agent-fixture.yaml", forkGate: true, authorGate: true, fence: "feature-map", baseSha: true },
+  fixture: { wrapper: "agent-fixture.yaml", forkGate: true, authorGate: true, fence: "feature-map", baseSha: true, promptId: "fixture" },
 };
 const rules = (agent: string) => EXPECTED[agent] ?? FIXTURES[agent];
 
@@ -58,6 +60,18 @@ const EXACT_NPM_PACKAGE = /^(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 /** The step that removes the runner's passwordless sudo before the setup command runs PR code. */
 const DROPS_SUDO = (run: string) => /sudoers\.d/.test(run) && /sudo -n true/.test(run);
+/**
+ * What "Remove repo-supplied agent settings" must delete besides .sandcastle/.env and .claude:
+ * the user settings and every skill or plugin folder either harness scans, which the setup command
+ * could write (KTD8). The agent then loads only the root-owned plugins in /opt/agent-plugins.
+ */
+const REMOVED_SKILL_PATHS = [
+  '"$HOME/.claude/settings.json"',
+  '"$HOME/.claude/skills"',
+  '"$HOME/.claude/plugins"',
+  '"$HOME/.agents/skills"',
+  ".agents/skills",
+];
 
 type Step = {
   name?: string;
@@ -136,6 +150,7 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     [/\bnpm (ci|install|i)\b(?![^\n]*\s-g\b)/, "runs a project npm install; the setup command does that"],
     [/\bsecrets:\s*inherit\b/, "uses secrets: inherit"],
     [/\bauthor_association\b/, "uses author_association, which reports a private org member as CONTRIBUTOR or NONE"],
+    [/\bclaude-plugins\b/, "uses claude-plugins, which never makes a plugin loadable; install-plugins.ts installs them"],
   ] as const) {
     if (pattern.test(code)) problems.push(why);
   }
@@ -173,13 +188,6 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
         const packages = match[1].trim().split(/\s+/).filter((word) => word && !word.startsWith("-"));
         for (const pkg of packages) {
           if (!EXACT_NPM_PACKAGE.test(pkg)) problems.push(`${name}: "${step.name}" installs ${pkg} without an exact version`);
-        }
-      }
-      // claude-plugins prompts on stdin; inside a `while read` loop it would swallow the
-      // remaining plugin names, so only the first one would get installed.
-      for (const line of (step.run ?? "").split("\n")) {
-        if (/\bclaude-plugins install\b/.test(line) && !/<\s*\/dev\/null/.test(line)) {
-          problems.push(`${name}: "${step.name}" runs claude-plugins install without < /dev/null`);
         }
       }
       if (step.uses?.startsWith("actions/checkout@")) {
@@ -244,6 +252,37 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
     if (dropIndex >= 0) {
       for (const step of steps.slice(dropIndex + 1)) {
         if (/\bsudo\b/.test(step.run ?? "")) problems.push(`agent: "${step.name}" uses sudo after it was dropped`);
+      }
+    }
+    // The plugins install root-owned (it needs sudo), from the root-owned settings, and the
+    // required-skill check reads what they installed; all before any consumer code runs.
+    const before = (index: number, other: number) => index >= 0 && other >= 0 && index < other;
+    const pluginsIndex = steps.findIndex((step) => /agent-tsx agents\/shared\/install-plugins\.ts\b/.test(step.run ?? ""));
+    if (!before(settingsIndex, pluginsIndex) || !before(pluginsIndex, dropIndex)) {
+      problems.push("agent: must install the plugins (install-plugins.ts) after Install agent settings and before sudo is dropped");
+    }
+    const checkStep = steps.find((step) => /check-required-skills\.ts\b/.test(step.run ?? ""));
+    const skillCheckIndex = checkStep ? steps.indexOf(checkStep) : -1;
+    if (!before(pluginsIndex, skillCheckIndex) || !before(skillCheckIndex, dropIndex)) {
+      problems.push("agent: must check the required skills (check-required-skills.ts) after the plugin install and before sudo is dropped");
+    }
+    const promptId = rules(agent)?.promptId;
+    if (checkStep && promptId &&
+        !new RegExp(`agent-tsx agents/shared/check-required-skills\\.ts ${promptId} "\\$HARNESS"$`, "m").test(checkStep.run ?? "")) {
+      problems.push(`agent: "${checkStep.name}" must run check-required-skills.ts ${promptId} "$HARNESS"`);
+    }
+    steps.forEach((step, index) => {
+      if (/agent-tsx agents\/shared\/opencode-config\.ts\b/.test(step.run ?? "") && !before(pluginsIndex, index)) {
+        problems.push(`agent: "${step.name}" writes the opencode config before the plugin install, whose manifest it reads`);
+      }
+      if (String(step.with?.repository ?? "") === "mindmuxai/brain.md" && !before(index, pluginsIndex)) {
+        problems.push(`agent: "${step.name}" must check out the brain tools before the plugin install packages their skills`);
+      }
+    });
+    if (cleanIndex >= 0) {
+      const removed = (steps[cleanIndex].run ?? "").split(/\s+/);
+      for (const target of REMOVED_SKILL_PATHS) {
+        if (!removed.includes(target)) problems.push(`agent: "${steps[cleanIndex].name}" must remove ${target}`);
       }
     }
   }
@@ -322,10 +361,11 @@ const SHARED_STEPS = [
   "agent/Download the prepare files",
   "agent/Check the agent secret",
   "agent/Install agent settings",
-  "agent/Install Claude Code and plugins",
-  "agent/Write opencode config",
+  "agent/Install Claude Code",
   "agent/Check out brain tools",
   "agent/Install brain tools",
+  "agent/Install plugins and skills",
+  "agent/Write opencode config",
   "agent/Check out the PR head",
   "agent/Check out the default branch",
   "agent/Project setup",
@@ -373,6 +413,7 @@ const BUG_FIX_TO_IMPLEMENT: [string, string][] = [
   ['"name":"Run bug fix agent"', '"name":"Run implementation agent"'],
   ["Starting the bug fix agent.", "Starting the implementation agent."],
   ["agents/bug-fix/bug-fix.ts", "agents/implement/implement.ts"],
+  ["check-required-skills.ts bug-fix", "check-required-skills.ts implement"],
   ["publish-checks.ts outputs bug-fix", "publish-checks.ts outputs implement"],
   ['"RUN_NAME":"bug-fix"', '"RUN_NAME":"implement"'],
 ];
@@ -457,7 +498,7 @@ for (const agent of Object.keys(EXPECTED)) {
     const index = (name: string) => steps().findIndex((step) => step.name === name);
 
     it("installs a pinned opencode only when the harness is opencode", () => {
-      const run = steps()[index("Install Claude Code and plugins")]?.run ?? "";
+      const run = steps()[index("Install Claude Code")]?.run ?? "";
       assert.match(run, /^\s*if \[ "\$HARNESS" = opencode \]; then npm install -g opencode-ai@\d+\.\d+\.\d+; fi$/m);
     });
 
@@ -468,7 +509,7 @@ for (const agent of Object.keys(EXPECTED)) {
       assert.equal(step.if, "env.HARNESS == 'opencode'");
       assert.match(step.run ?? "", /agent-tsx agents\/shared\/opencode-config\.ts "\$RUNNER_TEMP\/opencode\.json"/);
       assert.match(step.run ?? "", /sudo install -o root -g root -m 444 "\$RUNNER_TEMP\/opencode\.json" \/etc\/opencode\/opencode\.json/);
-      assert.ok(write > index("Install agent settings") && write > index("Install Claude Code and plugins"));
+      assert.ok(write > index("Install agent settings") && write > index("Install plugins and skills"));
       assert.ok(write < index("Drop sudo"));
     });
 
@@ -519,8 +560,13 @@ describe("setup shim templates", () => {
 describe("checkSharedSteps", () => {
   it("flags a shared step that drifted in one workflow", () => {
     const texts = calledTexts();
-    texts.plan = broken("claude-plugins@0.2.0", "claude-plugins@0.3.0", texts.plan);
-    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install Claude Code and plugins: differs between workflows \(each group is identical\): plan \| review,/);
+    texts.plan = broken("@anthropic-ai/claude-code@2.1.348", "@anthropic-ai/claude-code@2.1.349", texts.plan);
+    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install Claude Code: differs between workflows \(each group is identical\): plan \| review,/);
+  });
+  it("flags a plugin install step that drifted in one workflow", () => {
+    const texts = calledTexts();
+    texts.triage = broken("run: agent-tsx agents/shared/install-plugins.ts", "run: agent-tsx agents/shared/install-plugins.ts --verbose", texts.triage);
+    assert.match(checkSharedSteps(texts).join("\n"), /agent\/Install plugins and skills: differs between workflows \(each group is identical\): plan, [^|]+ \| triage/);
   });
   it("flags a shared step that only one workflow has", () => {
     const texts = calledTexts();
@@ -576,13 +622,20 @@ jobs:
       - name: Check the agent secret
         env: { HAS_OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY != '' }}" }
         run: /opt/agent-tools/check-agent-secret.sh
+      - name: Install agent settings
+        run: sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
       - name: Install Claude Code
         run: |
-          npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0
-          claude-plugins install some/plugin < /dev/null
+          npm install -g @anthropic-ai/claude-code@1.2.3 opencode-ai@4.5.6
       - name: Check out brain tools
         uses: actions/checkout@v7
         with: { repository: mindmuxai/brain.md, ref: 9577f728eee4990f0248ae0d675e11ede92d8149, path: .brain-src, persist-credentials: false }
+      - name: Install plugins and skills
+        run: agent-tsx agents/shared/install-plugins.ts
+      - name: Write opencode config
+        run: agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
+      - name: Check required skills
+        run: agent-tsx agents/shared/check-required-skills.ts fixture "$HARNESS"
       - name: Check out
         uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -594,7 +647,7 @@ jobs:
         env: { SETUP: "\${{ needs.prepare.outputs.setup }}" }
         run: bash -c "$SETUP"
       - name: Remove repo-supplied agent settings
-        run: rm -rf .sandcastle/.env .claude
+        run: rm -rf .sandcastle/.env .claude "$HOME/.claude/settings.json" "$HOME/.claude/skills" "$HOME/.claude/plugins" "$HOME/.agents/skills" .agents/skills
       - name: Run
         env: { CLAUDE_CODE_OAUTH_TOKEN: "\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY }}" }
         run: agent-tsx agents/fixture/fixture.ts
@@ -685,11 +738,51 @@ describe("checkCalledWorkflow", () => {
     fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
   it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
   it("flags Claude Code installed after setup", () =>
-    fires(broken("npm install -g @anthropic-ai/claude-code@1.2.3 claude-plugins@0.2.0\n", "echo\n").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
-  it("flags claude-plugins install reading the loop's stdin", () =>
-    fires(broken("claude-plugins install some/plugin < /dev/null", "claude-plugins install some/plugin"), /claude-plugins install without < \/dev\/null/));
+    fires(broken("npm install -g @anthropic-ai/claude-code@1.2.3 opencode-ai@4.5.6\n", "echo\n").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
+  it("flags claude-plugins", () =>
+    fires(broken("opencode-ai@4.5.6\n", "opencode-ai@4.5.6 claude-plugins@0.2.0\n          claude-plugins install some/plugin < /dev/null\n"), /uses claude-plugins/));
+  it("flags a missing plugin install", () =>
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", ""), /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
+  it("flags the plugin install before the agent settings", () =>
+    fires(broken("      - name: Install agent settings\n        run: sudo install -d -o root -g root -m 755 \"$AGENTS_CONFIG_DIR\"\n", "")
+      .replace("      - name: Check required skills\n", "      - name: Install agent settings\n        run: sudo install -d -o root -g root -m 755 \"$AGENTS_CONFIG_DIR\"\n      - name: Check required skills\n"),
+      /must install the plugins \(install-plugins\.ts\) after Install agent settings/));
+  it("flags the plugin install after sudo is dropped", () =>
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", "")
+      .replace("      - name: Project setup\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n      - name: Project setup\n"),
+      /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
+  it("flags a missing required-skill check", () =>
+    fires(broken("      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n", ""), /must check the required skills/));
+  it("flags the required-skill check before the plugin install", () =>
+    fires(broken("      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n", "")
+      .replace("      - name: Install plugins and skills\n", "      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n      - name: Install plugins and skills\n"),
+      /must check the required skills \(check-required-skills\.ts\) after the plugin install/));
+  it("flags the required-skill check after sudo is dropped", () =>
+    fires(broken("      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n", "")
+      .replace("      - name: Project setup\n", "      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n      - name: Project setup\n"),
+      /must check the required skills \(check-required-skills\.ts\) after the plugin install and before sudo is dropped/));
+  it("flags a required-skill check of another prompt", () =>
+    fires(broken("check-required-skills.ts fixture", "check-required-skills.ts plan"), /"Check required skills" must run check-required-skills\.ts fixture "\$HARNESS"/));
+  it("flags the opencode config written before the plugin install", () =>
+    fires(broken("      - name: Write opencode config\n        run: agent-tsx agents/shared/opencode-config.ts \"$RUNNER_TEMP/opencode.json\"\n", "")
+      .replace("      - name: Check out brain tools\n", "      - name: Write opencode config\n        run: agent-tsx agents/shared/opencode-config.ts \"$RUNNER_TEMP/opencode.json\"\n      - name: Check out brain tools\n"),
+      /"Write opencode config" writes the opencode config before the plugin install/));
+  it("flags the brain checkout after the plugin install", () =>
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", "")
+      .replace("      - name: Check out brain tools\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n      - name: Check out brain tools\n"),
+      /"Check out brain tools" must check out the brain tools before the plugin install/));
+  it("flags a removal step that keeps ~/.claude/skills", () =>
+    fires(broken(' "$HOME/.claude/skills"', ""), /"Remove repo-supplied agent settings" must remove "\$HOME\/\.claude\/skills"/));
+  it("flags a removal step that keeps ~/.claude/settings.json or ~/.claude/plugins", () => {
+    fires(broken(' "$HOME/.claude/settings.json"', ""), /must remove "\$HOME\/\.claude\/settings\.json"/);
+    fires(broken(' "$HOME/.claude/plugins"', ""), /must remove "\$HOME\/\.claude\/plugins"/);
+  });
+  it("flags a removal step that keeps ~/.agents/skills", () =>
+    fires(broken(' "$HOME/.agents/skills"', ""), /must remove "\$HOME\/\.agents\/skills"/));
+  it("flags a removal step that keeps the workspace .agents/skills", () =>
+    fires(broken('"$HOME/.agents/skills" .agents/skills', '"$HOME/.agents/skills"'), /must remove \.agents\/skills/));
   it("flags a global npm install without an exact version", () =>
-    fires(broken("claude-plugins@0.2.0", "claude-plugins"), /installs claude-plugins without an exact version/));
+    fires(broken("opencode-ai@4.5.6", "opencode-ai"), /installs opencode-ai without an exact version/));
   it("flags a global npm install of a version range", () =>
     fires(broken("@anthropic-ai/claude-code@1.2.3 ", "@anthropic-ai/claude-code@^1.2.3 "), /installs @anthropic-ai\/claude-code@\^1\.2\.3 without an exact version/));
   it("flags a third-party checkout at a branch", () =>
