@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [consumers, setup, releases]
 created: "2026-12-16T14:27:13"
-updated: "2026-12-18T13:52:41"
+updated: "2026-12-19T14:35:14"
 ---
 
 <!-- compiled_truth -->
@@ -66,4 +66,10 @@ updated: "2026-12-18T13:52:41"
   kind: decision
   summary: "setup --skills-only copies the vendored skills/ into the consumer repo's .claude/skills/ and stops: no shims, no .agents/, no labels, no GitHub (works offline, no App/token). Re-run refreshes (overwrites) the skill files, since they are vendored upstream copies, unlike the create-once .agents/ starters. skills/ was added to package.json#files so the npx-from-git install ships it; without that the copy finds nothing. A normal setup run still installs no skills (out-of-scope guard)."
   source: "issue #38"
+  affects: [consumer-setup-command]
+
+- time: 2026-12-19T14:35:14
+  kind: decision
+  summary: "Re-running setup at #v2 migrates an existing .agents/config.yaml plugins: list (the only edit setup makes to an existing config): the three former required IDs are deleted, context7 is rewritten to the new form, and a list left holding only the former defaults loses the key so the central SHA pins apply; plugins: [] when only required ones were listed; unknown @ IDs and flow lists are left with a warning. Line-based, comment-preserving, idempotent."
+  source: "issue #45"
   affects: [consumer-setup-command]
