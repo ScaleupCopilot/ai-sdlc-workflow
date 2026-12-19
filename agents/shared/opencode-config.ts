@@ -5,21 +5,20 @@
 //   agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
 //
 // The settings come from AGENTS_CONFIG_DIR (the default branch's `.agents/`, root-owned), and the
-// skill folders from the plugins `claude-plugins` installed under ~/.claude. Key names follow
+// skill folders from the plugin manifest the install step wrote (AGENT_PLUGINS_DIR, default
+// /opt/agent-plugins, root-owned); a missing or malformed manifest fails. Key names follow
 // opencode 1.19.x (`provider`, `options`, `share`, `autoupdate`, `skills.paths`); its newer docs
 // use other names that 1.19.x silently ignores, so match these to the pinned CLI.
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   isProviderModel,
-  isRecord,
   loadAgentsConfig,
   splitProviderModel,
   type AgentsSettings,
 } from "./agents-config";
-import { isDir, marketplaceEntry, readJson, relativeSourceRoot, skillDirsOf } from "./plugin-source";
+import { agentPluginsDir, type PluginManifest, readPluginManifest } from "./plugin-manifest";
 
 /** The provider's key: the OPENCODE_API_KEY secret, which only the agent step's env holds. */
 export const OPENCODE_API_KEY_REF = "{env:OPENCODE_API_KEY}";
@@ -30,47 +29,20 @@ export const OPENAI_COMPATIBLE_NPM = "@ai-sdk/openai-compatible";
 type Json = Record<string, unknown>;
 
 /**
- * The skill folders of every plugin enabled in `<claudeDir>/settings.json`, as `claude-plugins`
- * installs them: each `<plugin>@<marketplace>` key names a marketplace (its location from
- * plugins/known_marketplaces.json, else plugins/marketplaces/<name>), whose manifest gives the
- * plugin's source folder. opencode does not scan ~/.claude/plugins itself. A plugin whose source
- * is not on disk (a git or GitHub source Claude Code would fetch itself) is reported and skipped.
+ * The skill folders of every installed plugin, in manifest order, for opencode's `skills.paths`.
+ * A plugin with no skill folders (an MCP-only one such as context7) adds nothing, with a notice.
  */
-export const pluginSkillDirs = (claudeDir: string, warn: (message: string) => void = console.warn): string[] => {
-  const settings = readJson(path.join(claudeDir, "settings.json"));
-  const enabled = isRecord(settings) && isRecord(settings.enabledPlugins) ? settings.enabledPlugins : {};
-  const known = readJson(path.join(claudeDir, "plugins", "known_marketplaces.json"));
+export const manifestSkillDirs = (
+  manifest: PluginManifest,
+  notice: (message: string) => void = console.log,
+): string[] => {
   const dirs: string[] = [];
-  for (const [key, on] of Object.entries(enabled)) {
-    if (on !== true) continue;
-    const at = key.lastIndexOf("@");
-    const [plugin, marketplace] = [key.slice(0, at), key.slice(at + 1)];
-    if (at <= 0 || !marketplace) {
-      warn(`opencode: skipping enabled plugin "${key}": not <plugin>@<marketplace>`);
+  for (const plugin of manifest.plugins) {
+    if (plugin.skillDirs.length === 0) {
+      notice(`opencode: plugin ${plugin.name} has no skills; nothing added to skills.paths`);
       continue;
     }
-    const knownEntry = isRecord(known) ? known[marketplace] : undefined;
-    const location = isRecord(knownEntry) && typeof knownEntry.installLocation === "string"
-      ? knownEntry.installLocation
-      : path.join(claudeDir, "plugins", "marketplaces", marketplace);
-    const manifest = readJson(path.join(location, ".claude-plugin", "marketplace.json"));
-    const entry = isRecord(manifest) ? marketplaceEntry(manifest, plugin) : undefined;
-    if (!entry) {
-      warn(`opencode: skipping enabled plugin "${key}": not in the ${marketplace} marketplace manifest`);
-      continue;
-    }
-    const source = entry.source;
-    let root: string | undefined;
-    if (typeof source === "string" && isRecord(manifest)) {
-      root = relativeSourceRoot(location, manifest, source);
-    } else if (isRecord(source) && source.source === "directory" && typeof source.path === "string") {
-      root = path.resolve(location, source.path);
-    }
-    if (!root || !isDir(root)) {
-      warn(`opencode: skipping enabled plugin "${key}": its source is not on disk (${JSON.stringify(source)})`);
-      continue;
-    }
-    for (const dir of skillDirsOf(root, entry)) if (!dirs.includes(dir)) dirs.push(dir);
+    for (const dir of plugin.skillDirs) if (!dirs.includes(dir)) dirs.push(dir);
   }
   return dirs;
 };
@@ -78,8 +50,7 @@ export const pluginSkillDirs = (claudeDir: string, warn: (message: string) => vo
 /**
  * The opencode config: sharing and auto-update off, the provider `model` names keyed on the
  * OPENCODE_API_KEY secret (a custom OpenAI-compatible one when `provider` is set), and the plugin
- * skill folders. Skills in ~/.claude/skills (the vendored build-ticket and build-feature-map)
- * need no entry: opencode scans that folder itself.
+ * skill folders (manifestSkillDirs), the vendored skills among them in the agent-skills plugin.
  */
 export const openCodeConfig = (
   settings: Pick<AgentsSettings, "model" | "provider">,
@@ -116,9 +87,8 @@ if (isCli) {
     if (!target) throw new Error("usage: opencode-config.ts <output file>");
     const settings = loadAgentsConfig();
     if (settings.harness !== "opencode") throw new Error(`harness is ${settings.harness}, not opencode`);
-    // A skipped plugin leaves opencode without skills the prompts name, so annotate the run.
-    const skillDirs = pluginSkillDirs(path.join(os.homedir(), ".claude"), (message) =>
-      console.log(`::warning title=opencode plugin skipped::${message}`));
+    const skillDirs = manifestSkillDirs(readPluginManifest(agentPluginsDir()), (message) =>
+      console.log(`::notice title=opencode plugin without skills::${message}`));
     fs.writeFileSync(target, `${JSON.stringify(openCodeConfig(settings, skillDirs), null, 2)}\n`);
     console.log(
       `opencode config: provider ${splitProviderModel(settings.model).provider}${settings.provider ? ` (custom, ${settings.provider.baseUrl})` : ""}, ` +
