@@ -1,7 +1,5 @@
 # Feature Change Template (Small)
 
-Nov 12, 2026 · @Ian Roughley
-
 ## How to use this template
 
 Use this for an adjustment or enhancement to a feature that already exists. Keep it to one page. If you need more than a page, or it touches a new user flow, use the full Feature Spec Template instead.
@@ -9,11 +7,12 @@ Use this for an adjustment or enhancement to a feature that already exists. Keep
 | Field | Value |
 | --- | --- |
 | Status | Ready · Needs input — *\[Ready when no open question needs a user; otherwise the number that do, e.g. "Needs input — 2 user questions"\]* |
+| Create date | *\[YYYY-MM-DD: the meeting date, else the day the ticket was written\]* |
 | Change name | *\[Short, specific name\]* |
 | Related features | *\[Link to the original feature spec or area\]* |
 | Complexity | Low · Medium · High — *\[one line on why\]* |
 | Blast radius | Low · Medium · High — *\[who or what breaks if this goes wrong: users, services, data\]* |
-| Links | *\[Ticket, designs, customer request\]* |
+| Links | *\[Ticket, designs, customer request — as clickable links: repo files as relative links, issues as tracker URLs\]* |
 
 ## 1. The change
 

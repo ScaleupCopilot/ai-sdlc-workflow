@@ -1,7 +1,5 @@
 # Bug Template
 
-Nov 12, 2026 · @Ian Roughley
-
 ## How to use this template
 
 Use this for a defect: something that exists doesn't behave as intended, documented or previously worked. If the fix needs new or changed behaviour that nobody has agreed on yet, it's a feature request, so use a feature template instead.
@@ -9,11 +7,12 @@ Use this for a defect: something that exists doesn't behave as intended, documen
 | Field | Value |
 | --- | --- |
 | Status | Ready · Needs input — *\[Ready when no open question needs a user; otherwise the number that do, e.g. "Needs input — 2 user questions"\]* |
+| Create date | *\[YYYY-MM-DD: the meeting date, else the day the ticket was written\]* |
 | Bug name | *\[Short, specific name: the symptom, not the suspected cause\]* |
 | Severity | Low · Medium · High · Critical — *\[one line: data loss, blocked workflow, wrong result, cosmetic\]* |
 | Affected area | *\[Feature, screen or service where it shows up\]* |
 | Blast radius | Low · Medium · High — *\[who is hit and how often: all users, one account type, an edge case\]* |
-| Links | *\[Source, tracker issue, logs, error reports, screenshots\]* |
+| Links | *\[Source, tracker issue, logs, error reports, screenshots — as clickable links: repo files as relative links, issues as tracker URLs\]* |
 
 ## 1. The defect
 

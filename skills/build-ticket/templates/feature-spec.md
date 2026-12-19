@@ -1,7 +1,5 @@
 # Feature Spec Template
 
-Nov 12, 2026 · @Ian Roughley
-
 ## How to use this template
 
 Copy this doc for each feature and replace every *\[bracketed prompt\]*. Aim for one to two pages; if a section doesn't apply, write "N/A" and why, rather than deleting it.
@@ -9,10 +7,11 @@ Copy this doc for each feature and replace every *\[bracketed prompt\]*. Aim for
 | Field | Value |
 | --- | --- |
 | Status | Ready · Needs input — *\[Ready when no open question needs a user; otherwise the number that do, e.g. "Needs input — 2 user questions"\]* |
+| Create date | *\[YYYY-MM-DD: the meeting date, else the day the ticket was written\]* |
 | Feature name | *\[Short, specific name\]* |
 | Complexity | Low · Medium · High — *\[one line on why\]* |
 | Blast radius | Low · Medium · High — *\[who or what breaks if this goes wrong: users, services, data\]* |
-| Links | *\[Epic, designs, customer research\]* |
+| Links | *\[Epic, designs, customer research — as clickable links: repo files as relative links, issues as tracker URLs\]* |
 | Technical approach | *\[Link to the engineering spec\]* |
 
 ## 1. Overview

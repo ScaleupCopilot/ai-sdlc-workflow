@@ -36,7 +36,7 @@ A brief is the input to build mode. Callers pass these fields. When the user inv
 | `links` | Recording URL or other links for the Links row, or `none` |
 | `product_docs` | Path to `docs/feature-map/` if it describes this product, else `none` |
 | `related` | Other tickets from the same source: slug and one-line problem each, or `none`. Use these to avoid overlap and to point to them by slug |
-| `date` | YYYY-MM-DD: the meeting date, else today |
+| `date` | YYYY-MM-DD: the meeting date, else today. Goes in the Create date row |
 | `output_path` | Where to write. Default `docs/planning/<date>-<slug>.md`; append `-2`, `-3` if taken |
 
 ## Build mode
@@ -63,8 +63,14 @@ A brief is the input to build mode. Callers pass these fields. When the user inv
    - **Expected** must come from something: a spec, the docs, product docs, or "it used to work". If nothing says what should happen, that is a `User:` question.
    - **The likely cause** isn't part of the ticket body. If the source suggests one, add it as an `Agent:` question with the suggestion as the default ("Root cause — default: investigate <suggested area> first").
    - **Acceptance criteria:** the repro case now gives the expected result, existing behaviour still works, and an automated test covers the repro case.
-3. **Fill the metadata table completely.** Keep every row of the template's top table and give each a short value. Set **Status** last, after the open questions are written (step 6). Complexity and Blast radius are your judgment (Low/Medium/High plus a few words). **Links** holds `source_path` and `links`, and is the only place the ticket cites its source. Write "TBD" for any row the source says nothing about.
-4. **Body: include only sections with real content.** Follow the template's order, but include a section, field or row only when the source gives you something concrete for it. Omit the rest entirely: no "N/A", no "None", no placeholder metrics, no generic checklists. Always delete "How to use this template" and replace the date/author line with `date`.
+3. **Fill the metadata table completely.** Keep every row of the template's top table and give each a short value. Set **Status** last, after the open questions are written (step 6). **Create date** is `date` (YYYY-MM-DD). Complexity and Blast radius are your judgment (Low/Medium/High plus a few words). **Links** holds `source_path` and `links`, and is the only place the ticket cites its source. Write "TBD" for any row the source says nothing about.
+
+   **Make every link in the Links row clickable** with markdown link syntax:
+   - **A file in this repo:** a link relative to the ticket's own folder, e.g. `[meeting notes](../meetings/2026-12-16-sync.md)`. Check the file exists at that path.
+   - **A file in another repo:** the full URL to that file on its host, e.g. `[agent-json.ts](https://github.com/<owner>/<repo>/blob/main/<path>)`. Build it only from a remote URL you can see (`git remote get-url origin` in that repo, or a URL in the source). If you can't find the remote, write the path as plain text.
+   - **An issue, PR or tracker ticket:** the full tracker URL, e.g. `[#33](https://github.com/<owner>/<repo>/issues/33)` or `[PROJ-123](https://<org>.atlassian.net/browse/PROJ-123)`. For a bare `#33` in a GitHub repo, build the URL from this repo's `origin` remote. For another tracker, link only when the source gives the URL or its base.
+   - **Anything with no stable location** (a scratchpad file, "the conversation", a call with no recording): plain text, no link. Never invent a URL.
+4. **Body: include only sections with real content.** Follow the template's order, but include a section, field or row only when the source gives you something concrete for it. Omit the rest entirely: no "N/A", no "None", no placeholder metrics, no generic checklists. Always delete "How to use this template". The date goes only in the Create date row; don't add a date line under the title.
 5. **Shape:**
    - **Related tickets:** when scope touches a ticket in `related`, say so by slug (e.g. in Out of scope or Related features) instead of covering it twice.
    - **Today / Proposed** (features) and **Expected / Actual** (bugs): one or two plain sentences each. **Steps to reproduce:** numbered, one action per step.

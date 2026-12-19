@@ -1,7 +1,5 @@
 # Spike Template
 
-Nov 12, 2026 · @Ian Roughley
-
 ## How to use this template
 
 Use this for time-boxed investigation whose output is findings and a recommendation, not shipped code. If the work ships behaviour to users, use a feature template instead.
@@ -9,11 +7,12 @@ Use this for time-boxed investigation whose output is findings and a recommendat
 | Field | Value |
 | --- | --- |
 | Status | Ready · Needs input — *\[Ready when no open question needs a user; otherwise the number that do, e.g. "Needs input — 2 user questions"\]* |
+| Create date | *\[YYYY-MM-DD: the meeting date, else the day the ticket was written\]* |
 | Spike name | *\[Short, specific name\]* |
 | Question to answer | *\[The one question this spike must answer\]* |
 | Time box | *\[e.g. 2 days, or TBD\]* |
 | Related work | *\[Tickets that depend on the answer\]* |
-| Links | *\[Source, data, prior experiments\]* |
+| Links | *\[Source, data, prior experiments — as clickable links: repo files as relative links, issues as tracker URLs\]* |
 
 ## 1. The question
 
