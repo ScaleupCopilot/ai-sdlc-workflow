@@ -62,15 +62,21 @@ Run the checklist in `docs/VERIFY-WORKFLOWS.md` for the agents the change touche
 
 ### v2.0.0
 
-**Breaking: `plugins:` in `.agents/config.yaml` has a new format.** If your config has a
-`plugins:` list, change it in the same PR that moves your shims to `@v2`
-(`npx 'github:ScaleupCopilot/ai-sdlc-workflow#v2' setup`). Until then every v2 run fails in its
-prepare step, and the status comment gives the line to use. A config with no `plugins:` key
-needs no change. Step by step: `docs/CONSUMER-SETUP.md`, "Moving to v2".
+**Breaking: `plugins:` in `.agents/config.yaml` has a new format.** Run
+`npx 'github:ScaleupCopilot/ai-sdlc-workflow#v2' setup`: it moves your shims to `@v2` and
+migrates the former default `plugins:` entries: it deletes the three required plugins' lines
+and rewrites the `context7` line. A list of only the four former defaults loses the key, so you
+get the pinned defaults as before; a list of only the required three becomes `plugins: []`.
+Fix any entry it
+warns about, such as another old `@` ID or a one-line `plugins: [ ... ]` list, then commit the
+shims and the config together. Until the config uses the new form, every v2 run fails in its
+prepare step, and the status comment names the entry. A config with no `plugins:` key needs no
+change. Step by step: `docs/CONSUMER-SETUP.md`, "Moving to v2".
 
 An entry is now `<owner>/<repo>:<plugin>[@<ref>]`: a public GitHub marketplace repo, the
 plugin's name in it, and an optional branch, tag or commit SHA. The old
-`@owner/marketplace/plugin` IDs are rejected. For the former defaults:
+`@owner/marketplace/plugin` IDs are rejected. For the former defaults (setup applies this for
+you; the table is for hand edits):
 
 | Old line | Replace with |
 |---|---|

@@ -19,6 +19,17 @@ export const DEFAULTS = {
   agents: [...AGENT_NAMES],
 };
 
+/**
+ * The v1 plugin IDs (`@owner/marketplace/plugin`) of the former defaults, and the v2 entry for
+ * each (LEGACY_PLUGIN_IDS in parse-agents-config.ts).
+ */
+export const LEGACY_PLUGIN_IDS = {
+  "@EveryInc/every-marketplace/compound-engineering": "EveryInc/compound-engineering-plugin:compound-engineering",
+  "@mattpocock/mattpocock/mattpocock-skills": "mattpocock/skills:mattpocock-skills",
+  "@MoxyWolfLLC/moxywolf-plugins/ponytail": "MoxyWolfLLC/moxywolf-plugins:ponytail",
+  "@anthropics/claude-plugins-official/context7": "anthropics/claude-plugins-official:context7",
+};
+
 /** `.agents/CODING_STANDARDS.md`: headings and hints only. */
 export const codingStandardsStarter = () =>
   `# Coding standards
@@ -165,4 +176,153 @@ export const readConfiguredAgents = (text) => {
   }
   if (!("agents" in doc)) return null;
   return checkAgentNames(doc.agents, "agents");
+};
+
+const PLUGIN_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
+const PLUGINS_DOC = "docs/SETUP.md#plugins";
+/** An item that starts with `@`: the v1 registry form. A v2 entry has `@` only before its ref. */
+const OLD_ID = /(?:^|[\s[,"'])@[A-Za-z0-9]/;
+const ITEM = /^([ \t]*)-([ \t]+)(.*)$/;
+const BLANK_OR_COMMENT = /^[ \t]*(?:#.*)?$/;
+
+/** The plugin name of a v2 entry, `<owner>/<repo>:<plugin>[@<ref>]`. @param {string} entry */
+const pluginName = (entry) => entry.slice(entry.indexOf(":") + 1).split("@")[0];
+
+/** What to do with each former default by hand, for a list setup can't edit. */
+const handMapping = () => {
+  const entries = Object.entries(LEGACY_PLUGIN_IDS);
+  const required = entries.filter(([, entry]) => DEFAULTS.requiredPlugins.includes(pluginName(entry)));
+  const rewritten = entries.filter(([, entry]) => !DEFAULTS.requiredPlugins.includes(pluginName(entry)));
+  return [
+    `delete ${required.map(([old]) => `"${old}"`).join(", ")} (always installed)`,
+    ...rewritten.map(([old, entry]) => `replace "${old}" with "${entry}"`),
+  ].join("; ");
+};
+
+/**
+ * One block-list item's value: its quote, the unquoted text, and what follows it (spaces and a
+ * `# comment`). Null for anything else, such as an escaped string, a mapping or a flow value.
+ * @param {string} rest the line after `- `
+ * @returns {{ quote: string, value: string, tail: string } | null}
+ */
+const parseItem = (rest) => {
+  let match = /^"([^"\\]*)"([ \t]*|[ \t]+#.*)$/.exec(rest);
+  if (match) return { quote: '"', value: match[1], tail: match[2] };
+  match = /^'((?:[^']|'')*)'([ \t]*|[ \t]+#.*)$/.exec(rest);
+  if (match) return { quote: "'", value: match[1].replaceAll("''", "'"), tail: match[2] };
+  match = /^(\S(?:.*?\S)?)((?:[ \t]+#.*)?[ \t]*)$/.exec(rest);
+  if (match && !/^[[\]{}&*!|>%`#'"]/.test(match[1]) && !/:[ \t]/.test(match[1])) {
+    return { quote: "", value: match[1], tail: match[2] };
+  }
+  return null;
+};
+
+/**
+ * Moves a v1 `plugins:` list in config.yaml text to v2: deletes the lines for the former required
+ * plugins (always installed now, at the pinned version), rewrites the former context7 line, and
+ * leaves every other byte alone. A list of only the former defaults loses its key and items, so
+ * v2's pinned defaults apply. A list left empty becomes `plugins: []`, which still means "no
+ * context7". Any other `@` ID, or a list this line reader can't edit safely, is left as is and
+ * warned about. Running it on its own output changes nothing.
+ * @param {string} text
+ * @returns {{ text: string, migrated: number, warnings: string[] }}
+ */
+export const migratePlugins = (text) => {
+  const lines = text.split(/(?<=\n)/);
+  const keyIndex = lines.findIndex((line) => /^plugins[ \t]*:/.test(line));
+  if (keyIndex === -1) return { text, migrated: 0, warnings: [] };
+
+  const split = (/** @type {string} */ line) => {
+    const eol = /\r?\n$/.exec(line)?.[0] ?? "";
+    return { body: line.slice(0, line.length - eol.length), eol };
+  };
+  const key = split(lines[keyIndex]);
+  const afterColon = key.body.slice(key.body.indexOf(":") + 1);
+  const byHand = `${FILE}: setup can't edit this \`plugins:\` list, so it is left as is. Edit it by hand: ${handMapping()}. Write any other \`@\` entry as \`${PLUGIN_FORMAT}\` (see ${PLUGINS_DOC}).`;
+
+  // The lines that belong to the key: up to the next top-level key or document marker.
+  let end = keyIndex + 1;
+  while (end < lines.length && !/^(?:[^\s#\-\]}]|---|\.\.\.)/.test(lines[end])) end += 1;
+  const region = [afterColon, ...lines.slice(keyIndex + 1, end).map((line) => split(line).body)];
+  const hasOldId = region.some((line) => !/^[ \t]*#/.test(line) && OLD_ID.test(line.replace(/[ \t]#.*$/, "")));
+
+  // A value on the key line: a flow list (`[ ... ]`), `[]`, null or a scalar. Never edited.
+  if (!BLANK_OR_COMMENT.test(afterColon)) {
+    return { text, migrated: 0, warnings: hasOldId ? [byHand] : [] };
+  }
+
+  /** @type {{ index: number, indent: string, gap: string, eol: string, item: ReturnType<typeof parseItem> }[]} */
+  const items = [];
+  let listIndent = -1;
+  let unsafe = false;
+  let index = keyIndex + 1;
+  for (; index < lines.length; index += 1) {
+    const { body, eol } = split(lines[index]);
+    if (BLANK_OR_COMMENT.test(body)) continue;
+    const indent = /^[ \t]*/.exec(body)?.[0].length ?? 0;
+    const match = ITEM.exec(body);
+    if (listIndent === -1) {
+      if (!match) break;
+      listIndent = indent;
+    }
+    if (match && indent === listIndent) {
+      const item = parseItem(match[3]);
+      if (!item) unsafe = true;
+      items.push({ index, indent: match[1], gap: match[2], eol, item });
+    } else if (indent > listIndent) {
+      unsafe = true; // a continuation line or a nested value
+    } else {
+      break;
+    }
+  }
+  if (items.length === 0) return { text, migrated: 0, warnings: [] };
+  if (unsafe) return { text, migrated: 0, warnings: hasOldId ? [byHand] : [] };
+
+  const out = [...lines];
+  /** @type {string[]} */
+  const warnings = [];
+  let migrated = 0;
+  let kept = 0;
+  /** The plugin names of kept entries rewritten from a former default; null once any other entry is kept. */
+  /** @type {string[] | null} */
+  let rewrittenOnly = [];
+  for (const { index: at, indent, gap, eol, item } of items) {
+    const { quote, value, tail } = /** @type {NonNullable<typeof item>} */ (item);
+    const entry = /** @type {Record<string, string>} */ (LEGACY_PLUGIN_IDS)[value.trim()];
+    if (entry && DEFAULTS.requiredPlugins.includes(pluginName(entry))) {
+      out[at] = "";
+      migrated += 1;
+      continue;
+    }
+    kept += 1;
+    if (entry) {
+      out[at] = `${indent}-${gap}${quote}${entry}${quote}${tail}${eol}`;
+      migrated += 1;
+      rewrittenOnly?.push(pluginName(entry));
+      continue;
+    }
+    rewrittenOnly = null;
+    if (value.trim().startsWith("@")) {
+      warnings.push(
+        `${FILE}: \`plugins:\` entry \`${value.trim()}\` is an old plugin ID that setup can't migrate, so it is left as is. ` +
+          `v2 runs fail until it is written as \`${PLUGIN_FORMAT}\` (see ${PLUGINS_DOC}).`,
+      );
+    }
+  }
+  const defaultExtras = DEFAULTS.plugins.map(pluginName);
+  if (
+    rewrittenOnly &&
+    rewrittenOnly.length > 0 &&
+    [...rewrittenOnly].sort().join() === [...defaultExtras].sort().join()
+  ) {
+    // Only former defaults were listed: without the key, v2 installs the required plugins plus
+    // the centrally pinned extras, as v1 did, so drop the key and its items rather than keep an
+    // unpinned line. Comments and blank lines around them stay.
+    out[keyIndex] = "";
+    for (const { index: at } of items) out[at] = "";
+  } else if (kept === 0) {
+    const comment = /[ \t]+#.*$/.exec(afterColon)?.[0] ?? "";
+    out[keyIndex] = `plugins: []${comment}${key.eol}`;
+  }
+  return { text: out.join(""), migrated, warnings };
 };

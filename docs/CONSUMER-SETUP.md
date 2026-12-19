@@ -89,7 +89,8 @@ starts with a line like this:
 The line marks the file as written by setup and holds a hash of the rest of the file. Leave it
 in place.
 
-**`.agents/`.** It creates these files only when they don't exist, and never changes them after:
+**`.agents/`.** It creates these files only when they don't exist, and never changes them after
+(except a v1 `plugins:` list in `.agents/config.yaml`; see [Moving to v2](#moving-to-v2)):
 
 - `.agents/CODING_STANDARDS.md`: headings for your project's coding standards. Fill it in, or
   delete it. While it exists, the agents are told to follow it.
@@ -149,7 +150,8 @@ Run setup again after a release, or after changing `agents:`.
 - **A wrapper you copied by hand** (no marker line) is treated like an edited shim.
 - **A shim pinned to a commit SHA** keeps its pin, and reports "pinned to a commit; pass
   --ref to change it". Pass `--ref` to move it.
-- **`.agents/` files and labels** are never changed.
+- **`.agents/` files and labels** are never changed, except that setup moves a v1 `plugins:`
+  list in `.agents/config.yaml` to the v2 form (see [Moving to v2](#moving-to-v2)).
 
 A major release (`v2`) may need changes a version bump can't make, such as a new input. The
 release notes say what to do. For an edited shim, make that change by hand, or delete the file
@@ -160,8 +162,9 @@ and run setup again.
 v2.0.0 changes how `plugins:` in `.agents/config.yaml` names a plugin. A repo with no `plugins:`
 key needs no change: run setup with `#v2` to move the shims, and merge.
 
-If your config has a `plugins:` list, a v2 run fails in its prepare step until you change it.
-The status comment names the entry and, for a former default, the line to use instead.
+If your config has a `plugins:` list, a v2 run fails in its prepare step until it uses the new
+form. Running setup at `#v2` makes that change for the former defaults (see the steps below).
+For any other old entry, the status comment names it.
 
 **The new form** is `<owner>/<repo>:<plugin>[@<ref>]`: the public GitHub repo that holds the
 marketplace (`.claude-plugin/marketplace.json`), the plugin's name in it, and an optional
@@ -169,7 +172,8 @@ branch, tag or commit SHA. See [SETUP.md, "Plugins"](SETUP.md#plugins).
 
 **The required plugins are always installed.** `compound-engineering`, `mattpocock-skills` and
 `ponytail` are installed whatever `plugins:` says, so `plugins:` now lists only extras. The
-former defaults map like this:
+former defaults map like this. Setup applies this table for you (see the steps below); it is
+here for hand edits:
 
 | Old line | New line |
 |---|---|
@@ -194,14 +198,31 @@ it with no token.
 
 The steps, from the repo's root folder:
 
-1. Edit `plugins:` in `.agents/config.yaml` as above.
-2. Run setup at the new major to move the shims:
+1. Run setup at the new major:
 
    ```sh
    npx 'github:ScaleupCopilot/ai-sdlc-workflow#v2' setup
    ```
 
-   An edited shim keeps your edits and gets only the new `uses:` ref.
+   It moves the shims to `@v2` (an edited shim keeps your edits and gets only the new `uses:`
+   ref), and migrates the former default `plugins:` entries in `.agents/config.yaml`, reported
+   as "updated (migrated N `plugins:` entries to v2)". It deletes the three required plugins'
+   lines and rewrites the `context7` line, and leaves every other line, comment and key as it
+   was. Then:
+
+   - If the list held only the four former defaults, it removes the `plugins:` key and its
+     lines, so you get the defaults: the required plugins plus `context7`, at the versions this
+     release pins. That is what v1 gave you.
+   - If the list held other plugins too, it keeps them and the rewritten `context7` line. That
+     line has no ref, so it follows the plugin repo's default branch; delete it to drop
+     `context7`, or add `@<ref>` to pin it.
+   - If the list held only the required plugins, it writes `plugins: []`, so you still get the
+     required plugins without `context7`.
+
+   Add `--dry-run` first to see what it would change.
+2. Fix any entry setup warns about. It leaves other `@` IDs alone, and a list it can't edit line
+   by line (such as `plugins: [ ... ]` on one line); rewrite those by hand using the table and
+   notes above.
 3. Commit both changes together and merge them into the default branch. A v2 shim with an old
    `plugins:` list fails, and v1 doesn't read the new form, so neither change works alone.
 

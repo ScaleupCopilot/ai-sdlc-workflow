@@ -516,7 +516,9 @@ required plugin replaces that plugin's repo and ref, for example to try a newer
 
 **Old IDs fail.** Before v2.0.0 an entry was a registry ID in the form
 `@owner/marketplace/plugin`. Those now fail the prepare step, and for a
-former default the status comment gives the exact line to use instead. See
+former default the status comment gives the exact line to use instead. Running the setup
+command at `#v2` migrates the former defaults in an existing `.agents/config.yaml` for you, and
+warns about any other old entry. See
 [CONSUMER-SETUP.md, "Moving to v2"](CONSUMER-SETUP.md#moving-to-v2).
 
 **Public repos only.** The agent job holds no GitHub token, so it fetches each repo without

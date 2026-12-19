@@ -52,7 +52,7 @@ const nonEmptyString = (value: unknown, field: string): string => {
  * The former default plugin IDs (the old `@owner/marketplace/plugin` registry form) and the
  * entry that replaces each, so the error for one can print the exact line to use.
  */
-const LEGACY_PLUGIN_IDS: Readonly<Record<string, string>> = {
+export const LEGACY_PLUGIN_IDS: Readonly<Record<string, string>> = {
   "@EveryInc/every-marketplace/compound-engineering": "EveryInc/compound-engineering-plugin:compound-engineering",
   "@mattpocock/mattpocock/mattpocock-skills": "mattpocock/skills:mattpocock-skills",
   "@MoxyWolfLLC/moxywolf-plugins/ponytail": "MoxyWolfLLC/moxywolf-plugins:ponytail",

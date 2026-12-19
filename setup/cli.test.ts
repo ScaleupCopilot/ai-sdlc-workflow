@@ -174,6 +174,33 @@ describe("setup command", () => {
     assert.ok(!gh.calls.some((args) => args[1] === "create" || args[1] === "set"));
   });
 
+  it("migrates a v1 plugins: list, warns about an unknown old ID, and writes nothing on a dry run", async () => {
+    const repo = tempRepo();
+    fs.mkdirSync(path.join(repo, ".agents"));
+    const v1 = [
+      "plugins:",
+      '  - "@EveryInc/every-marketplace/compound-engineering"',
+      '  - "@acme/market/widget"',
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(repo, ".agents/config.yaml"), v1);
+
+    const dry = await run(repo, ["setup", "--dry-run"], fakeGh());
+    assert.equal(dry.code, 0, dry.output);
+    assert.match(dry.output, /would update\s+\.agents\/config\.yaml \(migrated 1 `plugins:` entry to v2\)/);
+    assert.match(dry.output, /Warning: .*`@acme\/market\/widget` is an old plugin ID.*docs\/SETUP\.md#plugins/);
+    assert.equal(fs.readFileSync(path.join(repo, ".agents/config.yaml"), "utf8"), v1);
+
+    const real = await run(repo, ["setup"], fakeGh());
+    assert.equal(real.code, 0, real.output);
+    assert.match(real.output, /updated\s+\.agents\/config\.yaml \(migrated 1 `plugins:` entry to v2\)/);
+    assert.equal(fs.readFileSync(path.join(repo, ".agents/config.yaml"), "utf8"), 'plugins:\n  - "@acme/market/widget"\n');
+
+    const again = await run(repo, ["setup"], fakeGh());
+    assert.match(again.output, /unchanged\s+\.agents\/config\.yaml/);
+    assert.match(again.output, /Warning: .*`@acme\/market\/widget`/);
+  });
+
   it("stops before writing when the ref doesn't exist", async () => {
     const repo = tempRepo();
     const result = await run(repo, ["setup"], fakeGh({ refs: [] }));

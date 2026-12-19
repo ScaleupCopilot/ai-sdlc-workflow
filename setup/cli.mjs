@@ -240,7 +240,10 @@ export const main = async ({
     out("Shims");
     for (const action of actions.filter((a) => a.path.startsWith(".github/"))) out(actionLine(action, options.dryRun));
     out(".agents/");
-    for (const action of actions.filter((a) => a.path.startsWith(".agents/"))) out(actionLine(action, options.dryRun));
+    for (const action of actions.filter((a) => a.path.startsWith(".agents/"))) {
+      out(actionLine(action, options.dryRun));
+      for (const warning of action.warnings ?? []) out(`    Warning: ${warning}`);
+    }
 
     out("Labels");
     if (labels.status !== "ok") {
