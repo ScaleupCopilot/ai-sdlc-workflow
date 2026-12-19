@@ -2,7 +2,8 @@
 //
 // The defaults are copied here because this file runs from node_modules, where it can't import
 // TypeScript. files.test.ts checks them against agents-config.ts and parse-agents-config.ts.
-import { parse } from "yaml";
+import { isDeepStrictEqual } from "node:util";
+import { parse, parseAllDocuments } from "yaml";
 import { AGENT_NAMES } from "./manifest.mjs";
 
 const SETUP_DOC = "https://github.com/ScaleupCopilot/ai-sdlc-workflow/blob/main/docs/SETUP.md";
@@ -188,15 +189,41 @@ const BLANK_OR_COMMENT = /^[ \t]*(?:#.*)?$/;
 /** The plugin name of a v2 entry, `<owner>/<repo>:<plugin>[@<ref>]`. @param {string} entry */
 const pluginName = (entry) => entry.slice(entry.indexOf(":") + 1).split("@")[0];
 
+/** Whether a v2 entry names one of the always-installed plugins. @param {string} entry */
+const isRequiredEntry = (entry) => DEFAULTS.requiredPlugins.includes(pluginName(entry));
+
 /** What to do with each former default by hand, for a list setup can't edit. */
 const handMapping = () => {
   const entries = Object.entries(LEGACY_PLUGIN_IDS);
-  const required = entries.filter(([, entry]) => DEFAULTS.requiredPlugins.includes(pluginName(entry)));
-  const rewritten = entries.filter(([, entry]) => !DEFAULTS.requiredPlugins.includes(pluginName(entry)));
+  const required = entries.filter(([, entry]) => isRequiredEntry(entry));
+  const rewritten = entries.filter(([, entry]) => !isRequiredEntry(entry));
   return [
     `delete ${required.map(([old]) => `"${old}"`).join(", ")} (always installed)`,
     ...rewritten.map(([old, entry]) => `replace "${old}" with "${entry}"`),
   ].join("; ");
+};
+
+/** The warning for a `plugins:` list setup leaves for a hand edit. */
+export const handEditWarning = () =>
+  `${FILE}: setup can't edit this \`plugins:\` list, so it is left as is. Edit it by hand: ${handMapping()}. Write any other \`@\` entry as \`${PLUGIN_FORMAT}\` (see ${PLUGINS_DOC}).`;
+
+/**
+ * Each YAML document in a text as plain data, without its top-level `plugins` key; null when the
+ * text isn't valid YAML.
+ * @param {string} text
+ * @returns {unknown[] | null}
+ */
+const withoutPlugins = (text) => {
+  const docs = parseAllDocuments(text);
+  // Comments alone parse as no document: the same settings as an empty mapping.
+  if (docs.length === 0) return [{}];
+  if (docs.some((doc) => doc.errors.length > 0)) return null;
+  return docs.map((doc) => {
+    const value = doc.toJS() ?? {};
+    if (typeof value !== "object" || Array.isArray(value)) return value;
+    const { plugins: _plugins, ...rest } = /** @type {Record<string, unknown>} */ (value);
+    return rest;
+  });
 };
 
 /**
@@ -223,13 +250,18 @@ const parseItem = (rest) => {
  * leaves every other byte alone. A list of only the former defaults loses its key and items, so
  * v2's pinned defaults apply. A list left empty becomes `plugins: []`, which still means "no
  * context7". Any other `@` ID, or a list this line reader can't edit safely, is left as is and
- * warned about. Running it on its own output changes nothing.
+ * warned about. A former context7 whose v2 entry is already listed is deleted, not duplicated.
+ * The key may be quoted, and a leading BOM is kept. An edit that would change any other setting
+ * (checked by parsing before and after) is dropped for the hand-edit warning. Running it on its
+ * own output changes nothing.
  * @param {string} text
  * @returns {{ text: string, migrated: number, warnings: string[] }}
  */
 export const migratePlugins = (text) => {
-  const lines = text.split(/(?<=\n)/);
-  const keyIndex = lines.findIndex((line) => /^plugins[ \t]*:/.test(line));
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const lines = text.slice(bom.length).split(/(?<=\n)/);
+  const KEY = /^(plugins|"plugins"|'plugins')[ \t]*:/;
+  const keyIndex = lines.findIndex((line) => KEY.test(line));
   if (keyIndex === -1) return { text, migrated: 0, warnings: [] };
 
   const split = (/** @type {string} */ line) => {
@@ -237,8 +269,9 @@ export const migratePlugins = (text) => {
     return { body: line.slice(0, line.length - eol.length), eol };
   };
   const key = split(lines[keyIndex]);
-  const afterColon = key.body.slice(key.body.indexOf(":") + 1);
-  const byHand = `${FILE}: setup can't edit this \`plugins:\` list, so it is left as is. Edit it by hand: ${handMapping()}. Write any other \`@\` entry as \`${PLUGIN_FORMAT}\` (see ${PLUGINS_DOC}).`;
+  const [keyText, keyName] = /** @type {RegExpExecArray} */ (KEY.exec(key.body));
+  const afterColon = key.body.slice(keyText.length);
+  const byHand = handEditWarning();
 
   // The lines that belong to the key: up to the next top-level key or document marker.
   let end = keyIndex + 1;
@@ -283,13 +316,22 @@ export const migratePlugins = (text) => {
   const warnings = [];
   let migrated = 0;
   let kept = 0;
+  /** @param {string} value */
+  const legacyEntry = (value) => /** @type {Record<string, string>} */ (LEGACY_PLUGIN_IDS)[value.trim()];
+  /** The plugin names of the v2 entries already in the list, so a rewrite never duplicates one. */
+  const names = new Set(
+    items
+      .map(({ item }) => /** @type {NonNullable<typeof item>} */ (item).value.trim())
+      .filter((value) => !legacyEntry(value) && value.includes(":"))
+      .map(pluginName),
+  );
   /** The plugin names of kept entries rewritten from a former default; null once any other entry is kept. */
   /** @type {string[] | null} */
   let rewrittenOnly = [];
   for (const { index: at, indent, gap, eol, item } of items) {
     const { quote, value, tail } = /** @type {NonNullable<typeof item>} */ (item);
-    const entry = /** @type {Record<string, string>} */ (LEGACY_PLUGIN_IDS)[value.trim()];
-    if (entry && DEFAULTS.requiredPlugins.includes(pluginName(entry))) {
+    const entry = legacyEntry(value);
+    if (entry && (isRequiredEntry(entry) || names.has(pluginName(entry)))) {
       out[at] = "";
       migrated += 1;
       continue;
@@ -298,6 +340,7 @@ export const migratePlugins = (text) => {
     if (entry) {
       out[at] = `${indent}-${gap}${quote}${entry}${quote}${tail}${eol}`;
       migrated += 1;
+      names.add(pluginName(entry));
       rewrittenOnly?.push(pluginName(entry));
       continue;
     }
@@ -317,12 +360,25 @@ export const migratePlugins = (text) => {
   ) {
     // Only former defaults were listed: without the key, v2 installs the required plugins plus
     // the centrally pinned extras, as v1 did, so drop the key and its items rather than keep an
-    // unpinned line. Comments and blank lines around them stay.
+    // unpinned line. Indented comments under the key go too: left behind, they would join a block
+    // scalar (`|`, `>`) above the key. Blank lines and column-0 comments stay.
     out[keyIndex] = "";
     for (const { index: at } of items) out[at] = "";
+    for (let at = keyIndex + 1; at < end; at += 1) {
+      if (/^[ \t]+#/.test(lines[at])) out[at] = "";
+    }
   } else if (kept === 0) {
     const comment = /[ \t]+#.*$/.exec(afterColon)?.[0] ?? "";
-    out[keyIndex] = `plugins: []${comment}${key.eol}`;
+    out[keyIndex] = `${keyName}: []${comment}${key.eol}`;
   }
-  return { text: out.join(""), migrated, warnings };
+  const result = bom + out.join("");
+  if (migrated === 0) return { text, migrated, warnings };
+
+  // A line edit must never change another setting: left to a hand edit if the YAML says it would.
+  // Text that isn't valid YAML to begin with (setup rejects it before this) can't be compared.
+  const before = withoutPlugins(text);
+  if (before !== null && !isDeepStrictEqual(before, withoutPlugins(result))) {
+    return { text, migrated: 0, warnings: [byHand] };
+  }
+  return { text: result, migrated, warnings };
 };

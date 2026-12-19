@@ -2,10 +2,12 @@
 // `.agents/` files. planFiles only reads; applyFiles writes. A dry run plans and never applies.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parse } from "yaml";
 import {
   checkAgentNames,
   codingStandardsStarter,
   configStarter,
+  handEditWarning,
   migratePlugins,
   promptIdReadme,
   promptsReadme,
@@ -127,6 +129,23 @@ const planStarter = (repoDir, rel, content) => {
 };
 
 /**
+ * Whether config.yaml text still has a `plugins:` item in the v1 `@` form. False for text that
+ * isn't valid YAML (readSelection rejects it first).
+ * @param {string} text
+ */
+const hasOldPluginId = (text) => {
+  /** @type {unknown} */
+  let doc;
+  try {
+    doc = parse(text);
+  } catch {
+    return false;
+  }
+  if (doc === null || typeof doc !== "object" || !("plugins" in doc) || !Array.isArray(doc.plugins)) return false;
+  return doc.plugins.some((entry) => typeof entry === "string" && entry.trim().startsWith("@"));
+};
+
+/**
  * `.agents/config.yaml`: created when missing. An existing one is changed only to move a v1
  * `plugins:` list to v2 (see migratePlugins), byte for byte otherwise, CRLF included.
  * @param {string} repoDir
@@ -138,6 +157,8 @@ const planConfig = (repoDir, content) => {
   if (existing === null) return { path: CONFIG, kind: "create", content };
   const raw = fs.readFileSync(path.join(repoDir, CONFIG), "utf8");
   const { text, migrated, warnings } = migratePlugins(raw);
+  // A layout the line reader didn't find (such as `? plugins`) must still be reported.
+  if (warnings.length === 0 && hasOldPluginId(text)) warnings.push(handEditWarning());
   const extra = warnings.length > 0 ? { warnings } : {};
   if (migrated === 0) return { path: CONFIG, kind: "unchanged", ...extra };
   const reason = `migrated ${migrated} \`plugins:\` ${migrated === 1 ? "entry" : "entries"} to v2`;
