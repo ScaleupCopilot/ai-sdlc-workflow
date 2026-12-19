@@ -191,6 +191,13 @@ describe("parseAgentsConfig", () => {
     );
   });
 
+  it("rejects the reserved plugin name agent-skills, which the install step generates", () => {
+    assert.throws(
+      () => parseAgentsConfig("plugins:\n  - a/one:ponytail\n  - o/m:agent-skills@v1\n"),
+      /`plugins\[1\]`.*`agent-skills` is reserved/s,
+    );
+  });
+
   it("lets a consumer entry replace a required plugin's repo and ref, in place", () => {
     const { plugins } = parseAgentsConfig("plugins:\n  - fork/ce:compound-engineering@my-branch\n");
     const index = REQUIRED_PLUGINS.findIndex((entry) => entry.plugin === "compound-engineering");

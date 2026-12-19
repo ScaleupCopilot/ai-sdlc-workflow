@@ -12,6 +12,7 @@ import {
   placeholdersIn,
   resolvePrompt,
 } from "./prompts";
+import { REQUIRED_SKILLS_HEADING, requiredSkillsBlock, skillUnavailablePath } from "./required-skills";
 
 const configDir = (files: Record<string, string> = {}): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prompts-config-"));
@@ -23,6 +24,11 @@ const configDir = (files: Record<string, string> = {}): string => {
 
 const read = (file: string) => fs.readFileSync(file, "utf8");
 const central = (id: (typeof PROMPT_IDS)[number]) => read(centralPromptPath(id));
+/** The central prompt as resolvePrompt() gives it with no overrides: its "Required skills" block after it. */
+const centralWithBlock = (id: (typeof PROMPT_IDS)[number], harness: "claude" | "opencode" = "claude") => {
+  const block = requiredSkillsBlock(id, harness);
+  return block === null ? central(id) : `${central(id).trimEnd()}\n\n${block}`;
+};
 
 describe("placeholdersIn", () => {
   it("finds placeholders the way sandcastle does, spaces and all", () => {
@@ -41,20 +47,20 @@ describe("centralPromptPath", () => {
 
 describe("resolvePrompt", () => {
   it("uses the central prompt when no config dir is set", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: undefined });
-    assert.equal(read(file), central("implement"));
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" });
+    assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("uses the central prompt when the config dir has no overrides", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: configDir() });
-    assert.equal(read(file), central("implement"));
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: configDir(), harness: "claude" });
+    assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("adds append.md after the central prompt under the heading", () => {
     const dir = configDir({ [overrideFileName("implement", "append.md")]: "Use pnpm, not npm.\n" });
-    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: dir }));
+    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
     assert.ok(text.startsWith(central("implement").trimEnd()));
-    assert.ok(text.endsWith(`${APPEND_HEADING}\n\nUse pnpm, not npm.\n`));
+    assert.ok(text.includes(`${APPEND_HEADING}\n\nUse pnpm, not npm.\n`));
   });
 
   it("replaces the central prompt with prompt.md", () => {
@@ -152,6 +158,52 @@ describe("resolvePrompt", () => {
       () => resolvePrompt("nope" as never, { required: [], configDir: undefined }),
       /Unknown prompt id/,
     );
+  });
+
+  it("ends the plan prompt with the Required skills block, after the append text", () => {
+    const dir = configDir({ [overrideFileName("plan", "append.md")]: "Keep plans short.\n" });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    const block = requiredSkillsBlock("plan", "claude") ?? "";
+    assert.ok(text.endsWith(`${APPEND_HEADING}\n\nKeep plans short.\n\n${block}`));
+    assert.ok(text.indexOf(APPEND_HEADING) < text.indexOf(REQUIRED_SKILLS_HEADING));
+  });
+
+  it("names compound-engineering:ce-plan in the block on claude and ce-plan on opencode", () => {
+    const claude = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" }));
+    const opencode = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "opencode" }));
+    const blockOf = (text: string) => text.slice(text.indexOf(REQUIRED_SKILLS_HEADING));
+    assert.match(blockOf(claude), /^- `compound-engineering:ce-plan`$/m);
+    assert.match(blockOf(opencode), /^- `ce-plan`$/m);
+    assert.doesNotMatch(blockOf(opencode), /compound-engineering:/);
+    assert.equal(opencode, centralWithBlock("plan", "opencode"));
+  });
+
+  it("tells the agent to write skill-unavailable.txt in OUTPUT_DIR and stop", () => {
+    const previous = process.env.OUTPUT_DIR;
+    process.env.OUTPUT_DIR = "/runner/out";
+    try {
+      const text = read(resolvePrompt("review", { required: [], configDir: undefined, harness: "claude" }));
+      assert.equal(skillUnavailablePath(), "/runner/out/skill-unavailable.txt");
+      assert.ok(text.includes("Write `/runner/out/skill-unavailable.txt`"));
+      assert.match(text, /then stop/);
+    } finally {
+      if (previous === undefined) delete process.env.OUTPUT_DIR;
+      else process.env.OUTPUT_DIR = previous;
+    }
+  });
+
+  it("gives a replaced prompt no block, with or without append.md", () => {
+    const dir = configDir({
+      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT}}.\n",
+      [overrideFileName("plan", "append.md")]: "Be terse.",
+    });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    assert.equal(text, `Plan {{ISSUE_CONTEXT}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
+  });
+
+  it("adds no block to a prompt that requires no skills", () => {
+    const text = read(resolvePrompt("verify", { required: [], configDir: undefined, harness: "claude" }));
+    assert.equal(text, central("verify"));
   });
 
   it("writes each prompt to a new file outside OUTPUT_DIR", () => {

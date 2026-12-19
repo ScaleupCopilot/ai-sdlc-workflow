@@ -48,6 +48,12 @@ export interface PluginEntry {
   readonly ref: string | null;
 }
 
+/**
+ * The plugin the install step generates from the local skills (install-plugins.ts). A `plugins:`
+ * entry may not use the name.
+ */
+export const AGENT_SKILLS_PLUGIN = "agent-skills";
+
 /** How an entry is written, for error messages and docs. */
 export const PLUGIN_ENTRY_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
 

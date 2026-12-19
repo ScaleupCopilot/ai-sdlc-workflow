@@ -11,7 +11,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { agentsConfigDir } from "./agents-config";
+import { agentsConfigDir, loadAgentsConfig, type Harness } from "./agents-config";
+import { REQUIRED_SKILLS, requiredSkillsBlock } from "./required-skills";
 
 /** The agents/ folder, which the central prompt paths are relative to. */
 const AGENTS_DIR = path.join(import.meta.dirname, "..");
@@ -97,12 +98,19 @@ export interface ResolvePromptOptions {
    * Passing `undefined` explicitly means no config dir, so only the central prompt is used.
    */
   readonly configDir?: string | undefined;
+  /**
+   * The harness the run uses, which decides how the "Required skills" block names each skill.
+   * Defaults to the run's resolved config (loadAgentsConfig()).
+   */
+  readonly harness?: Harness;
 }
 
 /**
  * Builds the task prompt for `id` and returns the path of a new file holding it, for sandcastle's
  * `promptFile`. The base is the consumer's replacement `prompt.md` when installed, else the
- * central prompt. An installed `append.md` follows under APPEND_HEADING. With no config dir (a
+ * central prompt. An installed `append.md` follows under APPEND_HEADING. A central prompt with
+ * required skills then ends with their "Required skills" block (required-skills.ts), after any
+ * append text; a replacement prompt gets no block. With no config dir (a
  * workflow that runs no resolver) the central prompt is used. Overrides are read only from the
  * config dir, never OUTPUT_DIR, which PR code can write.
  */
@@ -156,7 +164,14 @@ export const resolvePrompt = (
     );
   }
 
-  const text = append === null ? base : `${base.trimEnd()}\n\n${APPEND_HEADING}\n\n${append.trim()}\n`;
+  const withAppend = append === null ? base : `${base.trimEnd()}\n\n${APPEND_HEADING}\n\n${append.trim()}\n`;
+  // Code, not prompt text, owns stop-and-report. A replacement prompt owns its own skills.
+  // The config is read only when a block is due, so a skill-free prompt never needs it.
+  const block =
+    replacement === null && REQUIRED_SKILLS[id].length > 0
+      ? requiredSkillsBlock(id, options.harness ?? loadAgentsConfig().harness)
+      : null;
+  const text = block === null ? withAppend : `${withAppend.trimEnd()}\n\n${block}`;
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), `agent-prompt-${id}-`)), "prompt.md");
   fs.writeFileSync(file, text);
   return file;

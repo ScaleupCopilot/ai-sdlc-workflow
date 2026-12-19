@@ -9,6 +9,7 @@ import {
 } from "@ai-hero/sandcastle";
 import { parseTaggedJson } from "./agent-json";
 import { writeText } from "./common";
+import { assertSkillsLoaded } from "./required-skills";
 
 export interface RunWithExtractionOptions<T> extends Omit<
   RunOptions,
@@ -60,6 +61,8 @@ export async function runWithExtraction<T>(
   }
 
   const produce = await runFn(produceOptions);
+  // A required skill that would not load fails the run before extraction (KTD10).
+  assertSkillsLoaded();
   const sessionId = produce.iterations.at(-1)?.sessionId;
 
   if (!sessionId) {
@@ -135,6 +138,9 @@ async function runSingle<T>(
       completionSignal,
     });
   }
+
+  // A required skill that would not load fails the run before parsing (KTD10).
+  assertSkillsLoaded();
 
   try {
     const parsed = parseTaggedJson(result.stdout, output.tag);

@@ -27,7 +27,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { formatPluginEntry, isRecord, parsePluginEntry, PLUGIN_ENTRY_FORMAT, type PluginEntry } from "./agents-config";
+import { AGENT_SKILLS_PLUGIN, formatPluginEntry, isRecord, parsePluginEntry, PLUGIN_ENTRY_FORMAT, type PluginEntry } from "./agents-config";
 import {
   agentPluginsDir,
   checkPluginManifest,
@@ -219,7 +219,7 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
 };
 
 /** The plugin the install step generates from the local skills; a plugins: entry may not use the name. */
-export const AGENT_SKILLS_PLUGIN = "agent-skills";
+export { AGENT_SKILLS_PLUGIN };
 
 /** The vendored skills every run gets, whether or not brain is on. */
 export const VENDORED_SKILLS = ["build-ticket", "build-feature-map"] as const;

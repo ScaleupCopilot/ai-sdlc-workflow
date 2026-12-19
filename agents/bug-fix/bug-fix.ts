@@ -13,6 +13,7 @@ import {
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
+import { assertSkillsLoaded } from "../shared/required-skills";
 
 const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
@@ -40,6 +41,9 @@ try {
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },
   });
+
+  // Before the commit checks, so the agent's reason reaches fail() (KTD10).
+  assertSkillsLoaded();
 
   const commitsAhead = Number(git(["rev-list", "--count", `${baseRef()}..HEAD`]).trim());
   if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {

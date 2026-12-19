@@ -3,6 +3,7 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import { agent, fail, required, sh, writeText } from "../shared/common";
 import { brainNote, loadAgentsConfig } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
+import { assertSkillsLoaded } from "../shared/required-skills";
 import {
   fenceViolations,
   FEATURE_MAP_PREFIX,
@@ -31,6 +32,9 @@ try {
       BRAIN_NOTE: brainNote(config),
     },
   });
+
+  // Before the commit checks, so the agent's reason reaches fail() (KTD10).
+  assertSkillsLoaded();
 
   const postRunHead = sh("git rev-parse HEAD").trim();
   const hasCommits = postRunHead !== preRunHead;

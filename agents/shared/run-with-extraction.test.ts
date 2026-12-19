@@ -245,3 +245,51 @@ describe("runWithExtraction — two-run path (resumable harness)", () => {
     );
   });
 });
+
+// KTD10: an agent that cannot load a required skill writes skill-unavailable.txt to OUTPUT_DIR
+// and stops. The run fails with its reason before any extraction or parsing.
+describe("runWithExtraction — a required skill did not load", () => {
+  let dir: string;
+  let prev: string | undefined;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "rwe-skill-"));
+    prev = process.env.OUTPUT_DIR;
+    process.env.OUTPUT_DIR = dir;
+  });
+  afterEach(() => {
+    if (prev === undefined) delete process.env.OUTPUT_DIR;
+    else process.env.OUTPUT_DIR = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A fake run that, like a stopped agent, writes skill-unavailable.txt during the produce run. */
+  const stoppingRun = (stdout: string, iterations: RunResult["iterations"] = []) => {
+    const calls: RunOptions[] = [];
+    const run = ((options: RunOptions) => {
+      calls.push(options);
+      if (calls.length === 1) {
+        fs.writeFileSync(path.join(dir, "skill-unavailable.txt"), "compound-engineering:ce-plan: Unknown skill\n");
+      }
+      return Promise.resolve({ stdout, iterations } as RunResult);
+    }) as typeof sandcastle.run;
+    return { run, calls };
+  };
+
+  it("two-run path: throws naming the skill and never starts the extraction run", async () => {
+    const { run, calls } = stoppingRun("stopped", [{ sessionId: "s1" }] as RunResult["iterations"]);
+    await assert.rejects(extract(resumableProvider(), { run }), /required skill did not load: compound-engineering:ce-plan: Unknown skill/);
+    assert.equal(calls.length, 1);
+  });
+
+  it("single-run path: throws naming the skill even when the transcript holds a valid block", async () => {
+    const { run } = stoppingRun(`<answer>{"ok": true}</answer>`);
+    await assert.rejects(extract(fakeProvider({}), { run }), /required skill did not load: compound-engineering:ce-plan/);
+    // The failure is the skill, not a parse failure, so no raw transcript is saved.
+    assert.ok(!fs.existsSync(path.join(dir, "extraction_raw.txt")));
+  });
+
+  it("runs as before when the agent wrote no skill-unavailable.txt", async () => {
+    const { run } = recordingRun([{ stdout: `<answer>{"ok": true}</answer>` }]);
+    assert.deepEqual((await extract(fakeProvider({}), { run })).output, { ok: true });
+  });
+});

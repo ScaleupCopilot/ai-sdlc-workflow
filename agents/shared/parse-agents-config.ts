@@ -2,6 +2,7 @@
 // themselves never load the `yaml` package.
 import { parse } from "yaml";
 import {
+  AGENT_SKILLS_PLUGIN,
   HARNESS_NAMES,
   defaultSettings,
   isHarness,
@@ -67,6 +68,11 @@ const parsePluginItem = (value: unknown, index: number): PluginEntry => {
   const field = `plugins[${index}]`;
   const text = nonEmptyString(value, field).trim();
   const entry = parsePluginEntry(text);
+  if (entry?.plugin === AGENT_SKILLS_PLUGIN) {
+    throw invalid(
+      `\`${field}\`: the plugin name \`${AGENT_SKILLS_PLUGIN}\` is reserved for the skills the workflow installs itself. Remove the line.`,
+    );
+  }
   if (entry) return entry;
   const replacement = LEGACY_PLUGIN_IDS[text];
   if (replacement) {
