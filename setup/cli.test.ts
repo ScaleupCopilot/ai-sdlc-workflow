@@ -94,9 +94,14 @@ const snapshot = (dir: string): Record<string, string> => {
 
 describe("parseOptions", () => {
   it("reads every option", () => {
-    assert.deepEqual(parseOptions(["setup", "--dry-run", "--pin", "minor", "--ref", "v2", "--repo", "acme/widgets", "--agents", "review, verify", "--no-input"]), {
-      help: false, dryRun: true, pin: "minor", ref: "v2", repo: "acme/widgets", agents: ["review", "verify"], noInput: true, skillsOnly: false,
+    assert.deepEqual(parseOptions(["setup", "--dry-run", "--pin", "minor", "--ref", "v2", "--repo", "acme/widgets", "--agents", "review, verify", "--harness", "opencode", "--no-input"]), {
+      help: false, dryRun: true, pin: "minor", ref: "v2", repo: "acme/widgets", agents: ["review", "verify"], harness: "opencode", noInput: true, skillsOnly: false,
     });
+  });
+
+  it("rejects an unknown --harness value", () => {
+    assert.throws(() => parseOptions(["setup", "--harness", "bogus"]), /--harness must be one of: claude, opencode/);
+    assert.equal(parseOptions(["setup"]).harness, undefined);
   });
 
   it("reads --skills-only", () => {
@@ -272,6 +277,103 @@ describe("setup command", () => {
   it("reminds a public repo about the pull_request_target policy", async () => {
     const result = await run(tempRepo(), ["setup", "--dry-run"], fakeGh({ visibility: "PUBLIC" }));
     assert.match(result.output, /public: allow pull_request_target/);
+  });
+});
+
+describe("setup --harness", () => {
+  const config = (repo: string) => fs.readFileSync(path.join(repo, ".agents/config.yaml"), "utf8");
+
+  it("writes active opencode keys on a first run, checks OPENCODE_API_KEY, and nags about the model", async () => {
+    const repo = tempRepo();
+    const result = await run(repo, ["setup", "--harness", "opencode", "--no-input"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.match(config(repo), /^harness: opencode$/m);
+    assert.match(config(repo), /^model: provider\/model$/m);
+    assert.match(result.output, /harness opencode;/);
+    assert.match(result.output, /secret OPENCODE_API_KEY\s+missing/);
+    assert.doesNotMatch(result.output, /CLAUDE_CODE_OAUTH_TOKEN/);
+    assert.match(result.output, /provider\/model.*placeholder/);
+  });
+
+  it("defaults to claude without a terminal and without --harness", async () => {
+    const repo = tempRepo();
+    const result = await run(repo, ["setup"], fakeGh(), { isTTY: false });
+    assert.match(config(repo), /^# harness: claude$/m);
+    assert.doesNotMatch(config(repo), /^harness:/m);
+    assert.match(result.output, /harness claude;/);
+  });
+
+  it("asks for the harness in a terminal, and sets up opencode when chosen", async () => {
+    const repo = tempRepo();
+    const asked: string[] = [];
+    const ask = async (question: string) => {
+      asked.push(question);
+      if (question.includes("Harness")) return "opencode";
+      if (question.includes("OPENCODE_API_KEY")) return "key-value";
+      return "";
+    };
+    const result = await run(repo, ["setup"], fakeGh(), { isTTY: true, ask });
+    assert.ok(asked.some((q) => q.includes("Harness")));
+    assert.match(config(repo), /^harness: opencode$/m);
+    assert.match(result.output, /secret OPENCODE_API_KEY\s+set now/);
+    assert.doesNotMatch(result.output, /key-value/);
+  });
+
+  it("switches the harness on an existing config, rewriting harness and model", async () => {
+    const repo = tempRepo();
+    await run(repo, ["setup", "--no-input"], fakeGh());
+    assert.match(config(repo), /^# harness: claude$/m);
+
+    const result = await run(repo, ["setup", "--harness", "opencode", "--no-input"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.match(config(repo), /^harness: opencode$/m);
+    assert.match(config(repo), /^model: provider\/model$/m);
+    assert.match(result.output, /switched harness to opencode/);
+    assert.match(result.output, /secret OPENCODE_API_KEY\s+missing/);
+  });
+
+  it("switches opencode back to claude: reverts model, re-checks CLAUDE_CODE_OAUTH_TOKEN, no model nag, warns on orphaned provider:", async () => {
+    const repo = tempRepo();
+    await run(repo, ["setup", "--harness", "opencode", "--no-input"], fakeGh());
+    // A hand-added opencode-only provider: block that must not silently survive the switch.
+    fs.appendFileSync(
+      path.join(repo, ".agents/config.yaml"),
+      "provider:\n  myorg:\n    options:\n      baseURL: https://example.com\n",
+    );
+
+    const result = await run(repo, ["setup", "--harness", "claude", "--no-input"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.match(config(repo), /^harness: claude$/m);
+    assert.match(config(repo), /^model: claude-opus-4-8$/m);
+    assert.match(result.output, /switched harness to claude/);
+    assert.match(result.output, /secret CLAUDE_CODE_OAUTH_TOKEN\s+missing/);
+    assert.doesNotMatch(result.output, /OPENCODE_API_KEY/);
+    assert.doesNotMatch(result.output, /provider\/model/);
+    assert.match(result.output, /`provider:` only applies to opencode; remove it by hand/);
+  });
+
+  it("leaves the config alone when --harness matches the configured harness", async () => {
+    const repo = tempRepo();
+    await run(repo, ["setup", "--no-input"], fakeGh());
+    const before = config(repo);
+    const result = await run(repo, ["setup", "--harness", "claude", "--no-input"], fakeGh());
+    assert.equal(config(repo), before);
+    assert.match(result.output, /unchanged\s+\.agents\/config\.yaml/);
+  });
+
+  it("writes nothing on a dry run and never prompts for the harness", async () => {
+    const repo = tempRepo();
+    const asked: string[] = [];
+    const ask = async (question: string) => {
+      asked.push(question);
+      return "";
+    };
+    const before = snapshot(repo);
+    const result = await run(repo, ["setup", "--dry-run", "--harness", "opencode"], fakeGh(), { isTTY: true, ask });
+    assert.deepEqual(snapshot(repo), before);
+    assert.deepEqual(asked, []);
+    assert.match(result.output, /harness opencode;/);
+    assert.match(result.output, /secret OPENCODE_API_KEY\s+missing/);
   });
 });
 

@@ -9,8 +9,20 @@ import { AGENT_NAMES } from "./manifest.mjs";
 const SETUP_DOC = "https://github.com/ScaleupCopilot/ai-sdlc-workflow/blob/main/docs/SETUP.md";
 const FILE = "`.agents/config.yaml`";
 
+/** The agent harnesses a repo can choose in `harness:` (HARNESS_NAMES in agents-config.ts). */
+export const HARNESS_NAMES = ["claude", "opencode"];
+
+/** The active placeholder `model` written for a new opencode config: valid provider/model form,
+ * but not a real model, so the summary tells the user to replace it. */
+export const OPENCODE_MODEL_PLACEHOLDER = "provider/model";
+
+/** The `model` to write for a harness: the Claude default, or the opencode placeholder.
+ * @param {string} harness */
+export const starterModel = (harness) => (harness === "opencode" ? OPENCODE_MODEL_PLACEHOLDER : DEFAULTS.model);
+
 /** What each `.agents/config.yaml` key means when it is missing. */
 export const DEFAULTS = {
+  harness: "claude",
   model: "claude-opus-4-8",
   /** The extra plugins (DEFAULT_PLUGINS), as `<owner>/<repo>:<plugin>@<ref>` lines. */
   /** @type {string[]} */
@@ -69,13 +81,32 @@ project, delete the rest, or delete the file if you don't want the agents pointe
 
 /**
  * `.agents/config.yaml`: every key with its default, commented out. With `agents`, the
- * `agents:` key is written uncommented with that list.
- * @param {{ agents?: readonly string[] }} options
+ * `agents:` key is written uncommented with that list. With `harness: "opencode"`, the `harness`
+ * and `model` keys are written uncommented, because opencode needs an explicit `provider/model`.
+ * @param {{ agents?: readonly string[], harness?: string }} options
  */
-export const configStarter = ({ agents }) => {
+export const configStarter = ({ agents, harness = DEFAULTS.harness }) => {
   const agentLines = agents
     ? ["agents:", ...agents.map((name) => `  - ${name}`)]
     : ["# agents:", ...DEFAULTS.agents.map((name) => `#   - ${name}`)];
+  // opencode routes through a provider, so it needs an active harness and a provider/model model;
+  // claude keeps every key commented (its defaults apply).
+  const harnessLines =
+    harness === "claude"
+      ? [
+          "# The agent harness the agents run on: claude or opencode. Default: claude.",
+          `# harness: ${DEFAULTS.harness}`,
+          "",
+          "# The model the agents run on.",
+          `# model: ${DEFAULTS.model}`,
+        ]
+      : [
+          "# The agent harness the agents run on: claude or opencode. Default: claude.",
+          `harness: ${harness}`,
+          "",
+          "# The model the agents run on. opencode needs `provider/model` form; replace this placeholder.",
+          `model: ${starterModel(harness)}`,
+        ];
   return [
     "# Settings for the ai-sdlc-workflow agents. The agents read this file from the default",
     "# branch. Every key is optional; a commented-out key shows its default. An unknown key or a",
@@ -85,8 +116,7 @@ export const configStarter = ({ agents }) => {
     "# The command that installs the project's dependencies. Default: no project install.",
     "# setup: npm ci",
     "",
-    "# The Claude model the agents run on.",
-    `# model: ${DEFAULTS.model}`,
+    ...harnessLines,
     "",
     `# Extra plugins to install, each \`<owner>/<repo>:<plugin>[@<ref>]\` from a public GitHub`,
     "# marketplace repo; the ref is a branch, tag or full SHA (default: the repo's default branch).",
@@ -183,6 +213,56 @@ export const readConfiguredAgents = (text) => {
   if (!("agents" in doc)) return null;
   return checkAgentNames(doc.agents, "agents");
 };
+
+/**
+ * The `harness` value in a config.yaml text, `claude` when the key is absent. Validates it the way
+ * the resolver does, so a bad value fails here too.
+ * @param {string} text
+ * @returns {string}
+ */
+export const readConfiguredHarness = (text) => {
+  /** @type {unknown} */
+  let doc;
+  try {
+    doc = parse(text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    throw invalid(`not valid YAML (${reason})`);
+  }
+  if (doc === null || doc === undefined) return DEFAULTS.harness;
+  if (typeof doc !== "object" || Array.isArray(doc)) {
+    throw invalid("must be a mapping of settings, such as `model: <name>`");
+  }
+  if (!("harness" in doc)) return DEFAULTS.harness;
+  if (typeof doc.harness !== "string" || !HARNESS_NAMES.includes(doc.harness)) {
+    throw invalid(`\`harness\` must be one of: ${HARNESS_NAMES.join(", ")}`);
+  }
+  return doc.harness;
+};
+
+/**
+ * Sets a top-level scalar `key:` in config.yaml text to `value`, leaving every other byte alone.
+ * Replaces an active `key:` line's value, uncomments a `# key: ...` default line, or appends the
+ * key at the end.
+ * @param {string} text @param {string} key @param {string} value
+ */
+const setScalarKey = (text, key, value) => {
+  const active = new RegExp(`^([ \\t]*)${key}:.*$`, "m");
+  if (active.test(text)) return text.replace(active, `$1${key}: ${value}`);
+  const commented = new RegExp(`^([ \\t]*)#[ \\t]*${key}:.*$`, "m");
+  if (commented.test(text)) return text.replace(commented, `$1${key}: ${value}`);
+  const nl = text === "" || text.endsWith("\n") ? "" : "\n";
+  return `${text}${nl}${key}: ${value}\n`;
+};
+
+/**
+ * Switches an existing config.yaml to `harness`, rewriting both the `harness` and `model` keys
+ * (claude → the default model, opencode → the provider/model placeholder). Everything else is kept.
+ * @param {string} text @param {string} harness
+ * @returns {string}
+ */
+export const rewriteHarness = (text, harness) =>
+  setScalarKey(setScalarKey(text, "harness", harness), "model", starterModel(harness));
 
 const PLUGIN_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
 const PLUGINS_DOC = "docs/SETUP.md#plugins";

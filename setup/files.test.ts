@@ -8,6 +8,7 @@ import { parse, parseAllDocuments } from "yaml";
 import {
   DEFAULT_MODEL,
   DEFAULT_PLUGINS,
+  HARNESS_NAMES,
   REQUIRED_PLUGINS,
   defaultSettings,
   formatPluginEntry,
@@ -16,6 +17,7 @@ import { AGENT_NAMES, LEGACY_PLUGIN_IDS, parseAgentsConfig } from "../agents/sha
 import { PROMPT_IDS } from "../agents/shared/prompts";
 import {
   DEFAULTS,
+  HARNESS_NAMES as SETUP_HARNESS_NAMES,
   LEGACY_PLUGIN_IDS as SETUP_LEGACY_PLUGIN_IDS,
   codingStandardsStarter,
   configStarter,
@@ -23,6 +25,8 @@ import {
   promptIdReadme,
   promptsReadme,
   readConfiguredAgents,
+  readConfiguredHarness,
+  rewriteHarness,
 } from "./agents-dir.mjs";
 import { applyFiles, planFiles, readSelection } from "./files.mjs";
 import { AGENTS, agentByName } from "./manifest.mjs";
@@ -74,7 +78,8 @@ describe("starter defaults", () => {
     const text = configStarter({});
     assert.deepEqual(parseAgentsConfig(text), defaultSettings());
     assert.equal(readConfiguredAgents(text), null);
-    for (const key of ["setup", "model", "plugins", "brain", "agents"]) {
+    assert.equal(readConfiguredHarness(text), "claude");
+    for (const key of ["setup", "harness", "model", "plugins", "brain", "agents"]) {
       assert.match(text, new RegExp(`^# ${key}:`, "m"));
     }
     assert.ok(DEFAULT_PLUGINS.every((entry) => text.includes(`#   - "${formatPluginEntry(entry)}"`)));
@@ -103,6 +108,73 @@ describe("starter defaults", () => {
   });
 });
 
+describe("harness", () => {
+  it("mirrors HARNESS_NAMES from agents-config.ts", () => {
+    assert.deepEqual([...SETUP_HARNESS_NAMES], [...HARNESS_NAMES]);
+    assert.equal(DEFAULTS.harness, defaultSettings().harness);
+  });
+
+  it("writes active opencode keys that parse, and keeps the claude keys commented", () => {
+    const claude = configStarter({});
+    assert.match(claude, /^# harness: claude$/m);
+    assert.doesNotMatch(claude, /^harness:/m);
+
+    const opencode = configStarter({ harness: "opencode" });
+    assert.match(opencode, /^harness: opencode$/m);
+    assert.match(opencode, /^model: provider\/model$/m);
+    const parsed = parseAgentsConfig(opencode);
+    assert.equal(parsed.harness, "opencode");
+    assert.equal(parsed.model, "provider/model");
+  });
+
+  it("reads the configured harness, defaulting to claude", () => {
+    assert.equal(readConfiguredHarness(""), "claude");
+    assert.equal(readConfiguredHarness("model: x\n"), "claude");
+    assert.equal(readConfiguredHarness("harness: opencode\n"), "opencode");
+    assert.throws(() => readConfiguredHarness("harness: nope\n"), /`harness` must be one of/);
+  });
+
+  it("rewrites harness and model when switching, uncommenting the starter keys", () => {
+    const toOpencode = rewriteHarness(configStarter({}), "opencode");
+    assert.match(toOpencode, /^harness: opencode$/m);
+    assert.match(toOpencode, /^model: provider\/model$/m);
+    assert.doesNotMatch(toOpencode, /^# harness:/m);
+    assert.equal(parseAgentsConfig(toOpencode).harness, "opencode");
+
+    const back = rewriteHarness(toOpencode, "claude");
+    assert.match(back, /^harness: claude$/m);
+    assert.match(back, new RegExp(`^model: ${DEFAULT_MODEL}$`, "m"));
+    assert.equal(parseAgentsConfig(back).harness, "claude");
+
+    // Appends the keys when the file has neither.
+    const appended = rewriteHarness("setup: npm ci\n", "opencode");
+    assert.match(appended, /^harness: opencode$/m);
+    assert.match(appended, /^model: provider\/model$/m);
+    assert.match(appended, /^setup: npm ci$/m);
+  });
+
+  it("planFiles writes active opencode keys on create", () => {
+    const dir = tempRepo();
+    const actions = planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: false, harness: "opencode" });
+    const config = byPath(actions)[".agents/config.yaml"];
+    assert.equal(config.kind, "create");
+    assert.match(config.content!, /^harness: opencode$/m);
+    assert.match(config.content!, /^model: provider\/model$/m);
+  });
+
+  it("planFiles switches the harness on an existing config", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", "harness: claude\nmodel: claude-opus-4-8\nbrain: false\n");
+    const actions = planFiles({ repoDir: dir, agents: ["review"], ref: "v1", writeAgentsToConfig: false, switchHarness: "opencode" });
+    const config = byPath(actions)[".agents/config.yaml"];
+    assert.equal(config.kind, "update");
+    assert.match(config.reason!, /switched harness to opencode/);
+    assert.match(config.content!, /^harness: opencode$/m);
+    assert.match(config.content!, /^model: provider\/model$/m);
+    assert.match(config.content!, /^brain: false$/m);
+  });
+});
+
 describe("readConfiguredAgents", () => {
   it("returns null without agents: and the list with it", () => {
     assert.equal(readConfiguredAgents("model: x\n"), null);
@@ -120,10 +192,11 @@ describe("readConfiguredAgents", () => {
 });
 
 describe("readSelection", () => {
-  it("defaults to every agent", () => {
+  it("defaults to every agent, with no configured harness", () => {
     assert.deepEqual(readSelection({ repoDir: tempRepo(), agentsFlag: undefined }), {
       agents: [...AGENT_NAMES],
       source: "default",
+      harness: null,
     });
   });
 
@@ -131,6 +204,7 @@ describe("readSelection", () => {
     assert.deepEqual(readSelection({ repoDir: tempRepo(), agentsFlag: ["verify", "review"] }), {
       agents: ["review", "verify"],
       source: "flag",
+      harness: null,
     });
     assert.throws(() => readSelection({ repoDir: tempRepo(), agentsFlag: ["revew"] }), /revew/);
     assert.throws(
@@ -154,14 +228,24 @@ describe("readSelection", () => {
     assert.deepEqual(readSelection({ repoDir: dir, agentsFlag: undefined }), {
       agents: ["review"],
       source: "config",
+      harness: "claude",
     });
     write(dir, ".agents/config.yaml", "model: x\n");
     assert.deepEqual(readSelection({ repoDir: dir, agentsFlag: undefined }), {
       agents: [...AGENT_NAMES],
       source: "config",
+      harness: "claude",
     });
     write(dir, ".agents/config.yaml", "agents: [revew]\n");
     assert.throws(() => readSelection({ repoDir: dir, agentsFlag: undefined }), /revew/);
+  });
+
+  it("reports the configured harness from config.yaml", () => {
+    const dir = tempRepo();
+    write(dir, ".agents/config.yaml", "harness: opencode\nmodel: anthropic/claude-opus-4-8\n");
+    assert.equal(readSelection({ repoDir: dir, agentsFlag: undefined }).harness, "opencode");
+    write(dir, ".agents/config.yaml", "harness: nonsense\n");
+    assert.throws(() => readSelection({ repoDir: dir, agentsFlag: undefined }), /`harness` must be one of/);
   });
 });
 

@@ -596,6 +596,12 @@ model: anthropic/claude-opus-4-8   # provider/model; required, no default
 Set the `OPENCODE_API_KEY` repo secret to that provider's API key and pass it in each wrapper
 (the setup templates already do). `CLAUDE_CODE_OAUTH_TOKEN` isn't needed.
 
+The `setup` command can choose the harness for you: `setup --harness opencode` writes these
+`harness` and `model` keys (with a placeholder model to replace) on a first run, or switches an
+already-set-up repo; without the flag a terminal run asks. It then checks and offers
+`OPENCODE_API_KEY` instead of `CLAUDE_CODE_OAUTH_TOKEN`. See
+[CONSUMER-SETUP.md, "Choosing the harness"](CONSUMER-SETUP.md#choosing-the-harness).
+
 For a provider opencode doesn't know by name, describe an OpenAI-compatible endpoint with
 `provider`. Its id is `model`'s first segment, and its key is still `OPENCODE_API_KEY`:
 
