@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
-import { askForMissing, askLine } from "./ask.mjs";
+import { HARNESS_NAMES, OPENCODE_MODEL_PLACEHOLDER } from "./agents-dir.mjs";
+import { askForMissing, askHarness, askLine } from "./ask.mjs";
 import { applyFiles, planFiles, readSelection } from "./files.mjs";
 import { REPO_NAME, checkReadiness, checkRef, createLabels, ghRunner, planLabels, resolveRepo } from "./github.mjs";
 import { AGENT_NAMES, CENTRAL_REPO } from "./manifest.mjs";
@@ -25,6 +26,8 @@ Options:
   --ref <ref>        shims call this tag, branch or SHA instead (overrides --pin)
   --agents a,b       install only these agents (first run only; later, edit agents: in
                      .agents/config.yaml). Names: ${AGENT_NAMES.join(", ")}
+  --harness <name>   the agent harness: ${HARNESS_NAMES.join(" or ")} (default: claude). On a repo
+                     already set up, passing it switches the harness. Without it, a first run asks.
   --repo owner/name  set up this GitHub repo (needed when remotes point at several repos)
   --no-input         don't ask for missing secrets; only report them
   --skills-only      only copy the vendored skills into .claude/skills/ and stop: no shims, no
@@ -38,7 +41,7 @@ export class SetupError extends Error {}
 
 /**
  * @param {string[]} argv the arguments after the command name
- * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, repo?: string, agents?: string[], noInput: boolean, skillsOnly: boolean }}
+ * @returns {{ help: boolean, dryRun: boolean, pin: "major" | "minor", ref?: string, repo?: string, agents?: string[], harness?: string, noInput: boolean, skillsOnly: boolean }}
  */
 export const parseOptions = (argv) => {
   /** @type {ReturnType<typeof parseArgs>} */
@@ -52,6 +55,7 @@ export const parseOptions = (argv) => {
         ref: { type: "string" },
         repo: { type: "string" },
         agents: { type: "string" },
+        harness: { type: "string" },
         "no-input": { type: "boolean", default: false },
         "skills-only": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
@@ -75,6 +79,9 @@ export const parseOptions = (argv) => {
   if (typeof values.repo === "string" && !REPO_NAME.test(values.repo)) {
     throw new SetupError(`--repo must be owner/name, not \`${values.repo}\`.`);
   }
+  if (typeof values.harness === "string" && !HARNESS_NAMES.includes(values.harness)) {
+    throw new SetupError(`--harness must be one of: ${HARNESS_NAMES.join(", ")}, not \`${values.harness}\`.`);
+  }
   const agents = typeof values.agents === "string"
     ? values.agents.split(",").map((name) => name.trim()).filter(Boolean)
     : undefined;
@@ -85,6 +92,7 @@ export const parseOptions = (argv) => {
     ref: typeof values.ref === "string" ? values.ref : undefined,
     repo: typeof values.repo === "string" ? values.repo : undefined,
     agents,
+    harness: typeof values.harness === "string" ? values.harness : undefined,
     noInput: values["no-input"] === true,
     skillsOnly: values["skills-only"] === true,
   };
@@ -170,6 +178,7 @@ export const main = async ({
         options.pin !== "major" && "--pin",
         options.ref !== undefined && "--ref",
         options.agents !== undefined && "--agents",
+        options.harness !== undefined && "--harness",
         options.repo !== undefined && "--repo",
         options.noInput && "--no-input",
       ].filter((flag) => typeof flag === "string");
@@ -212,17 +221,37 @@ export const main = async ({
       );
     }
 
+    // Resolve the harness before planning files and checking the secret: it decides the config
+    // keys written, the switch on a re-run, and which agent secret is checked and offered.
+    // Existing config: a different --harness switches it; else keep the configured one. No config:
+    // --harness, else an interactive prompt (default claude), else claude.
+    const canPrompt = isTTY && !options.noInput && !options.dryRun;
+    let harness;
+    let switchHarness = null;
+    if (selection.harness !== null) {
+      if (options.harness && options.harness !== selection.harness) {
+        harness = options.harness;
+        switchHarness = options.harness;
+      } else {
+        harness = selection.harness;
+      }
+    } else {
+      harness = options.harness ?? (canPrompt ? await askHarness(ask) : "claude");
+    }
+
     const actions = planFiles({
       repoDir,
       agents: selection.agents,
       ref,
       writeAgentsToConfig: selection.source === "flag",
       keepShaPins: options.ref === undefined,
+      harness,
+      switchHarness,
     });
     const labels = planLabels(gh, repo);
-    const readiness = checkReadiness(gh, repo);
+    const readiness = checkReadiness(gh, repo, harness);
 
-    out(`Setting up ${repo.nameWithOwner}: shims call ${CENTRAL_REPO}@${ref}; agents: ${selection.agents.join(", ") || "(none)"}.`);
+    out(`Setting up ${repo.nameWithOwner}: harness ${harness}; shims call ${CENTRAL_REPO}@${ref}; agents: ${selection.agents.join(", ") || "(none)"}.`);
     if (options.dryRun) out("Dry run: nothing is written, created or asked.");
     if (refState === "unknown") out(`Warning: couldn't check that ${CENTRAL_REPO}@${ref} exists.`);
 
@@ -272,12 +301,21 @@ export const main = async ({
       out("  (unknown: your gh login couldn't check it; see docs/CONSUMER-SETUP.md)");
     }
 
+    // A new or switched opencode config carries a placeholder model that won't run; say so loudly.
+    const configAction = actions.find((action) => action.path === ".agents/config.yaml");
+    const wroteOpencodePlaceholder =
+      harness === "opencode" && (configAction?.kind === "create" || switchHarness === "opencode");
+
     out("");
     out("Next steps");
-    out(`  1. Review the changes, commit them and merge them into ${repo.defaultBranch}. The agents read .agents/ from there.`);
-    out("  2. Install the App and add anything above that is missing or unknown (docs/SETUP.md, \"One-time setup\").");
+    let step = 1;
+    if (wroteOpencodePlaceholder) {
+      out(`  ${step++}. Set \`model\` in .agents/config.yaml to a real \`provider/model\` (for example anthropic/claude-opus-4-8): \`${OPENCODE_MODEL_PLACEHOLDER}\` is only a placeholder.`);
+    }
+    out(`  ${step++}. Review the changes, commit them and merge them into ${repo.defaultBranch}. The agents read .agents/ from there.`);
+    out(`  ${step++}. Install the App and add anything above that is missing or unknown (docs/SETUP.md, "One-time setup").`);
     if (repo.visibility?.toLowerCase() === "public") {
-      out("  3. This repo is public: allow pull_request_target for the PR shims (docs/SETUP.md, \"One-time setup\", step 5).");
+      out(`  ${step++}. This repo is public: allow pull_request_target for the PR shims (docs/SETUP.md, "One-time setup", step 5).`);
     }
     // Exit 1 when something setup tried to do failed, so a script can tell; the summary says what.
     return [...labelResults, ...asked].some((row) => row.result === "failed") ? 1 : 0;

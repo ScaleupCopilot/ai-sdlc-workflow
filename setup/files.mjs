@@ -12,6 +12,8 @@ import {
   promptIdReadme,
   promptsReadme,
   readConfiguredAgents,
+  readConfiguredHarness,
+  rewriteHarness,
 } from "./agents-dir.mjs";
 import { AGENTS, AGENT_NAMES } from "./manifest.mjs";
 import { centralRefs, classifyShim, renderShim, rewriteRef } from "./shims.mjs";
@@ -50,8 +52,10 @@ const inManifestOrder = (names) => AGENT_NAMES.filter((name) => names.includes(n
 /**
  * Which agents to install. An existing `.agents/config.yaml` decides (its `agents:`, else all);
  * `--agents` applies only when setup will create that file, so the file stays the one place to edit.
+ * `harness` is the configured harness when a config exists (`claude` by default), else null, so
+ * the CLI can tell a first run (which may prompt or default) from a re-run.
  * @param {{ repoDir: string, agentsFlag: string[] | undefined }} options
- * @returns {{ agents: string[], source: "config" | "flag" | "default" }}
+ * @returns {{ agents: string[], source: "config" | "flag" | "default", harness: string | null }}
  */
 export const readSelection = ({ repoDir, agentsFlag }) => {
   const config = readText(repoDir, CONFIG);
@@ -62,13 +66,17 @@ export const readSelection = ({ repoDir, agentsFlag }) => {
       );
     }
     const listed = readConfiguredAgents(config);
-    return { agents: listed ? inManifestOrder(listed) : [...AGENT_NAMES], source: "config" };
+    return {
+      agents: listed ? inManifestOrder(listed) : [...AGENT_NAMES],
+      source: "config",
+      harness: readConfiguredHarness(config),
+    };
   }
   if (agentsFlag) {
     const names = checkAgentNames(agentsFlag, "--agents", (message) => new Error(message));
-    return { agents: inManifestOrder(names), source: "flag" };
+    return { agents: inManifestOrder(names), source: "flag", harness: null };
   }
-  return { agents: [...AGENT_NAMES], source: "default" };
+  return { agents: [...AGENT_NAMES], source: "default", harness: null };
 };
 
 /**
@@ -146,32 +154,40 @@ const hasOldPluginId = (text) => {
 };
 
 /**
- * `.agents/config.yaml`: created when missing. An existing one is changed only to move a v1
- * `plugins:` list to v2 (see migratePlugins), byte for byte otherwise, CRLF included.
+ * `.agents/config.yaml`: created when missing. An existing one is changed to move a v1 `plugins:`
+ * list to v2 (see migratePlugins) and, when `switchHarness` is set (a `--harness` that differs from
+ * the configured one), to rewrite the `harness`/`model` keys. It is byte for byte otherwise, CRLF
+ * included.
  * @param {string} repoDir
  * @param {string} content the starter, for a new file
+ * @param {string | null} switchHarness the harness to switch to, or null to leave harness alone
  * @returns {Action}
  */
-const planConfig = (repoDir, content) => {
+const planConfig = (repoDir, content, switchHarness) => {
   const existing = readText(repoDir, CONFIG);
   if (existing === null) return { path: CONFIG, kind: "create", content };
   const raw = fs.readFileSync(path.join(repoDir, CONFIG), "utf8");
-  const { text, migrated, warnings } = migratePlugins(raw);
+  const { text: migratedText, migrated, warnings } = migratePlugins(raw);
+  const text = switchHarness ? rewriteHarness(migratedText, switchHarness) : migratedText;
   // A layout the line reader didn't find (such as `? plugins`) must still be reported.
   if (warnings.length === 0 && hasOldPluginId(text)) warnings.push(handEditWarning());
   const extra = warnings.length > 0 ? { warnings } : {};
-  if (migrated === 0) return { path: CONFIG, kind: "unchanged", ...extra };
-  const reason = `migrated ${migrated} \`plugins:\` ${migrated === 1 ? "entry" : "entries"} to v2`;
-  return { path: CONFIG, kind: "update", reason, content: text, ...extra };
+  if (text === raw) return { path: CONFIG, kind: "unchanged", ...extra };
+  const reasons = [
+    migrated > 0 && `migrated ${migrated} \`plugins:\` ${migrated === 1 ? "entry" : "entries"} to v2`,
+    switchHarness && text !== migratedText && `switched harness to ${switchHarness}`,
+  ].filter((reason) => typeof reason === "string");
+  return { path: CONFIG, kind: "update", reason: reasons.join("; "), content: text, ...extra };
 };
 
 /**
  * Every file action for this run. Reads the repo, writes nothing.
  * `keepShaPins` leaves shims pinned to a commit SHA alone; the CLI turns it off for --ref.
- * @param {{ repoDir: string, agents: readonly string[], ref: string, writeAgentsToConfig: boolean, keepShaPins?: boolean }} options
+ * `harness` sets the keys a new config writes; `switchHarness` rewrites them in an existing one.
+ * @param {{ repoDir: string, agents: readonly string[], ref: string, writeAgentsToConfig: boolean, keepShaPins?: boolean, harness?: string, switchHarness?: string | null }} options
  * @returns {Action[]}
  */
-export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig, keepShaPins = true }) => {
+export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig, keepShaPins = true, harness, switchHarness = null }) => {
   /** @type {Action[]} */
   const actions = [];
   for (const agent of AGENTS) {
@@ -180,10 +196,10 @@ export const planFiles = ({ repoDir, agents, ref, writeAgentsToConfig, keepShaPi
   }
 
   const selected = AGENTS.filter((agent) => agents.includes(agent.name));
-  const config = configStarter(writeAgentsToConfig ? { agents: inManifestOrder(agents) } : {});
+  const config = configStarter(writeAgentsToConfig ? { agents: inManifestOrder(agents), harness } : { harness });
   actions.push(
     planStarter(repoDir, ".agents/CODING_STANDARDS.md", codingStandardsStarter()),
-    planConfig(repoDir, config),
+    planConfig(repoDir, config, switchHarness),
     planStarter(repoDir, ".agents/prompts/README.md", promptsReadme()),
     ...selected.flatMap((agent) =>
       agent.promptIds.map((id) => planStarter(repoDir, `.agents/prompts/${id}/README.md`, promptIdReadme(id))),

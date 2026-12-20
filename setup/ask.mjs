@@ -6,6 +6,13 @@ import * as readline from "node:readline";
 import { Writable } from "node:stream";
 import { setSecret, setVariable } from "./github.mjs";
 
+/** How each agent secret's prompt names where to get the value.
+ * @type {Record<string, string>} */
+const SECRET_HINTS = {
+  CLAUDE_CODE_OAUTH_TOKEN: "from `claude setup-token`",
+  OPENCODE_API_KEY: "your model provider's API key",
+};
+
 /**
  * @typedef {import("./github.mjs").GhRunner} GhRunner
  * @typedef {import("./github.mjs").Repo} Repo
@@ -118,12 +125,31 @@ export const askForMissing = async ({ readiness, gh, repo, ask: askUser = askLin
     }
   }
 
-  if (readiness.secrets.CLAUDE_CODE_OAUTH_TOKEN === "missing") {
-    const name = "CLAUDE_CODE_OAUTH_TOKEN";
-    const value = await ask(`${name} (from \`claude setup-token\`; input hidden, empty to skip): `, { hidden: true });
+  // The one secret the chosen harness needs: the only secret in the map other than the App key.
+  const agentSecret = Object.keys(readiness.secrets).find((name) => name !== "AGENT_APP_PRIVATE_KEY");
+  if (agentSecret && readiness.secrets[agentSecret] === "missing") {
+    const name = agentSecret;
+    const hint = SECRET_HINTS[name] ?? "the API key";
+    const value = await ask(`${name} (${hint}; input hidden, empty to skip): `, { hidden: true });
     if (!value) results.push({ name, ...skipped() });
     else record(name, setSecret(gh, repo, name, value));
   }
 
   return results;
+};
+
+/**
+ * Ask which harness to set up. Any answer that isn't `opencode` (including an empty one or closed
+ * input) is the default, `claude`.
+ * @param {Ask} ask
+ * @returns {Promise<string>}
+ */
+export const askHarness = async (ask) => {
+  try {
+    const answer = (await ask("Harness — claude or opencode (default claude): ")).trim().toLowerCase();
+    return answer === "opencode" ? "opencode" : "claude";
+  } catch (error) {
+    if (error instanceof InputClosed) return "claude";
+    throw error;
+  }
 };
