@@ -16,10 +16,15 @@ import { CENTRAL_REPO, LABELS } from "./manifest.mjs";
  * @typedef {object} Readiness
  * @property {"installed" | "not installed" | "unknown"} app
  * @property {{ AGENT_APP_CLIENT_ID: Presence }} variables
- * @property {{ AGENT_APP_PRIVATE_KEY: Presence, CLAUDE_CODE_OAUTH_TOKEN: Presence }} secrets
+ * @property {{ AGENT_APP_PRIVATE_KEY: Presence } & Record<string, Presence>} secrets the App key
+ *   and the one secret the chosen harness needs (AGENT_SECRET)
  */
 
 const GH_TIMEOUT_MS = 120_000;
+
+/** The one secret each harness's agent step needs.
+ * @type {Record<string, string>} */
+export const AGENT_SECRET = { claude: "CLAUDE_CODE_OAUTH_TOKEN", opencode: "OPENCODE_API_KEY" };
 
 /** The real runner: `gh` with argv and optional stdin. @returns {GhRunner} */
 export const ghRunner = () => (args, opts = {}) => {
@@ -197,20 +202,23 @@ const checkApp = (gh, repo) => {
 };
 
 /**
- * What the workflows need from the repo: the App, the variable and the secrets (names only).
+ * What the workflows need from the repo: the App, the variable and the secrets (names only). The
+ * agent secret checked depends on the harness (AGENT_SECRET).
  * @param {GhRunner} gh
  * @param {Repo} repo
+ * @param {string} harness
  * @returns {Readiness}
  */
-export const checkReadiness = (gh, repo) => {
+export const checkReadiness = (gh, repo, harness) => {
   const variables = listNames(gh, ["variable", "list", "--repo", repo.nameWithOwner, "--json", "name"], "variable");
   const secrets = listNames(gh, ["secret", "list", "--repo", repo.nameWithOwner, "--json", "name"], "secret");
+  const agentSecret = AGENT_SECRET[harness];
   return {
     app: checkApp(gh, repo),
     variables: { AGENT_APP_CLIENT_ID: presence(variables, "AGENT_APP_CLIENT_ID") },
     secrets: {
       AGENT_APP_PRIVATE_KEY: presence(secrets, "AGENT_APP_PRIVATE_KEY"),
-      CLAUDE_CODE_OAUTH_TOKEN: presence(secrets, "CLAUDE_CODE_OAUTH_TOKEN"),
+      [agentSecret]: presence(secrets, agentSecret),
     },
   };
 };

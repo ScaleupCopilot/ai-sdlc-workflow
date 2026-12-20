@@ -197,10 +197,22 @@ describe("checkReadiness: variable and secrets", () => {
       [VAR_GET]: ok("Iv1.abc\n"),
       [INSTALLS]: tsv(["Iv1.abc", "all"]),
     });
-    const readiness = checkReadiness(gh, orgRepo);
+    const readiness = checkReadiness(gh, orgRepo, "claude");
     assert.deepEqual(readiness.variables, { AGENT_APP_CLIENT_ID: "present" });
     assert.deepEqual(readiness.secrets, { AGENT_APP_PRIVATE_KEY: "missing", CLAUDE_CODE_OAUTH_TOKEN: "present" });
     assertRepoOnEveryCall(gh.calls, R);
+  });
+
+  it("checks the opencode secret, not the claude one, on harness opencode", () => {
+    const gh = fakeGh({
+      [VARS]: names("AGENT_APP_CLIENT_ID"),
+      [SECRETS]: names("OPENCODE_API_KEY"),
+      [VAR_GET]: ok("Iv1.abc\n"),
+      [INSTALLS]: tsv(["Iv1.abc", "all"]),
+    });
+    const readiness = checkReadiness(gh, orgRepo, "opencode");
+    assert.deepEqual(readiness.secrets, { AGENT_APP_PRIVATE_KEY: "missing", OPENCODE_API_KEY: "present" });
+    assert.ok(!("CLAUDE_CODE_OAUTH_TOKEN" in readiness.secrets));
   });
 
   it("marks everything from a failed listing unknown, not missing", () => {
@@ -209,7 +221,7 @@ describe("checkReadiness: variable and secrets", () => {
       [SECRETS]: fail("HTTP 403: Resource not accessible by integration"),
       [VAR_GET]: fail("HTTP 403"),
     });
-    const readiness = checkReadiness(gh, orgRepo);
+    const readiness = checkReadiness(gh, orgRepo, "claude");
     assert.deepEqual(readiness.variables, { AGENT_APP_CLIENT_ID: "unknown" });
     assert.deepEqual(readiness.secrets, { AGENT_APP_PRIVATE_KEY: "unknown", CLAUDE_CODE_OAUTH_TOKEN: "unknown" });
     assert.equal(readiness.app, "unknown");
@@ -217,7 +229,7 @@ describe("checkReadiness: variable and secrets", () => {
 
   it("marks a missing variable missing", () => {
     const gh = fakeGh({ [VARS]: names(), [SECRETS]: names(), [VAR_GET]: fail("variable AGENT_APP_CLIENT_ID was not found") });
-    assert.deepEqual(checkReadiness(gh, orgRepo).variables, { AGENT_APP_CLIENT_ID: "missing" });
+    assert.deepEqual(checkReadiness(gh, orgRepo, "claude").variables, { AGENT_APP_CLIENT_ID: "missing" });
   });
 });
 
@@ -229,41 +241,41 @@ describe("checkReadiness: App", () => {
       [`variable list --repo ian/widgets --json name`]: names("AGENT_APP_CLIENT_ID"),
       [`secret list --repo ian/widgets --json name`]: names(),
     });
-    assert.equal(checkReadiness(gh, userRepo).app, "unknown");
+    assert.equal(checkReadiness(gh, userRepo, "claude").app, "unknown");
     assert.ok(!gh.calls.some(({ args }) => args[0] === "api"), "no installations call");
     assert.ok(!gh.calls.some(({ args }) => args.join(" ").includes("user/installations")));
   });
 
   it("is installed when the org's matching installation covers all repos", () => {
     const gh = fakeGh({ ...base, [INSTALLS]: tsv(["Iv1.other", "selected"], ["Iv1.abc", "all"]) });
-    assert.equal(checkReadiness(gh, orgRepo).app, "installed");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "installed");
     assert.ok(!gh.calls.some(({ args }) => args.join(" ").includes("user/installations")));
     assertRepoOnEveryCall(gh.calls, R);
   });
 
   it("is unknown when the matching installation covers selected repos", () => {
     const gh = fakeGh({ ...base, [INSTALLS]: tsv(["Iv1.abc", "selected"]) });
-    assert.equal(checkReadiness(gh, orgRepo).app, "unknown");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "unknown");
   });
 
   it("is not installed when the org listing has no match", () => {
     const gh = fakeGh({ ...base, [INSTALLS]: tsv(["Iv1.other", "all"]) });
-    assert.equal(checkReadiness(gh, orgRepo).app, "not installed");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "not installed");
   });
 
   it("is not installed when the org has no installations at all", () => {
     const gh = fakeGh({ ...base, [INSTALLS]: ok("") });
-    assert.equal(checkReadiness(gh, orgRepo).app, "not installed");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "not installed");
   });
 
   it("is unknown when the org listing is forbidden", () => {
     const gh = fakeGh({ ...base, [INSTALLS]: fail("gh: You must be an organization owner (HTTP 403)") });
-    assert.equal(checkReadiness(gh, orgRepo).app, "unknown");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "unknown");
   });
 
   it("is unknown when the client id variable is missing", () => {
     const gh = fakeGh({ ...base, [VARS]: names(), [VAR_GET]: fail("variable AGENT_APP_CLIENT_ID was not found") });
-    assert.equal(checkReadiness(gh, orgRepo).app, "unknown");
+    assert.equal(checkReadiness(gh, orgRepo, "claude").app, "unknown");
     assert.ok(!gh.calls.some(({ args }) => args[0] === "api"), "no installations call");
   });
 });

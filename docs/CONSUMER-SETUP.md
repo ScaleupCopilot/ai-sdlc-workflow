@@ -51,6 +51,7 @@ npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
 | `--pin minor` | Shims call `@v1.1`, so they pick up only `v1.1.x` releases. |
 | `--ref <ref>` | Shims call this tag, branch or commit SHA instead. It overrides `--pin`. |
 | `--agents a,b` | Install only these agents. Use it only on the first run, before `.agents/config.yaml` exists. After that, edit `agents:` in that file. |
+| `--harness claude\|opencode` | The agent harness. Default `claude`. On a first run (before `.agents/config.yaml` exists) it writes the harness into that file; without it, a terminal run asks. On a repo already set up, passing it switches the harness, rewriting the `harness` and `model` keys. See ["Choosing the harness"](#choosing-the-harness). |
 | `--repo owner/name` | Set up this GitHub repo. Needed when the checkout's remotes point at more than one repo (a fork with an `upstream` remote) and no `gh repo set-default` is set. |
 | `--no-input` | Don't ask for missing secrets; only report them. |
 | `--skills-only` | Only copy the vendored skills into `.claude/skills/` and stop. See ["Install the skills on their own"](#install-the-skills-on-their-own). |
@@ -58,6 +59,25 @@ npx's cache (`npx clear-npx-cache`, or delete `~/.npm/_npx`) and run it again.
 
 The agent names are `plan`, `implement`, `bug-fix`, `implement-pr`, `review`, `verify`,
 `update-branch`, `feature-map` and `triage`.
+
+## Choosing the harness
+
+The agents run on one of two harnesses: `claude` (Claude Code, the default) or `opencode`. The
+harness decides which API secret the workflows need and how the agents run. See
+[SETUP.md, "Running on opencode"](SETUP.md#running-on-opencode).
+
+- **A first run** (before `.agents/config.yaml` exists) resolves the harness from `--harness`, or,
+  in a terminal, by asking (default `claude`); without a terminal and without the flag it is
+  `claude`. For `opencode` it writes an active `harness: opencode` and a **placeholder**
+  `model: provider/model` into the config. opencode has no default model, so replace that
+  placeholder with a real `provider/model` (for example `anthropic/claude-opus-4-8`) before an
+  agent runs — the summary reminds you.
+- **A later run** with `--harness` switches the harness on the existing config, rewriting the
+  `harness` and `model` keys (switching to `opencode` writes the placeholder model again). Without
+  the flag, the configured harness is kept. Edit `.agents/config.yaml` by hand for any other change.
+
+The secret setup checks and offers depends on the harness: `CLAUDE_CODE_OAUTH_TOKEN` for `claude`,
+`OPENCODE_API_KEY` for `opencode`.
 
 ## Install the skills on their own
 
@@ -115,10 +135,13 @@ these exist on the repo. It never prints their values.
 |---|---|
 | `AGENT_APP_CLIENT_ID` | variable |
 | `AGENT_APP_PRIVATE_KEY` | secret |
-| `CLAUDE_CODE_OAUTH_TOKEN` | secret |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `OPENCODE_API_KEY` | secret |
+
+The last secret depends on the harness: `CLAUDE_CODE_OAUTH_TOKEN` for `claude`, `OPENCODE_API_KEY`
+for `opencode` (see ["Choosing the harness"](#choosing-the-harness)).
 
 When one is missing and you run setup in a terminal, it asks for the value. Press Enter to skip
-it. For `AGENT_APP_PRIVATE_KEY`, give the path to the App's `.pem` file. For the token, what you
+it. For `AGENT_APP_PRIVATE_KEY`, give the path to the App's `.pem` file. For the API key, what you
 type isn't shown.
 
 A check your `gh` login can't make is reported as **unknown**, not missing. The App check is
@@ -156,7 +179,8 @@ Run setup again after a release, or after changing `agents:`.
 - **A shim pinned to a commit SHA** keeps its pin, and reports "pinned to a commit; pass
   --ref to change it". Pass `--ref` to move it.
 - **`.agents/` files and labels** are never changed, except that setup moves a v1 `plugins:`
-  list in `.agents/config.yaml` to the v2 form (see [Moving to v2](#moving-to-v2)).
+  list in `.agents/config.yaml` to the v2 form (see [Moving to v2](#moving-to-v2)), and `--harness`
+  switches the harness (see [Choosing the harness](#choosing-the-harness)).
 
 A major release (`v2`) may need changes a version bump can't make, such as a new input. The
 release notes say what to do. For an edited shim, make that change by hand, or delete the file

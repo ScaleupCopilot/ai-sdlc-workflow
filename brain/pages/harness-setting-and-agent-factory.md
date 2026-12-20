@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-19T14:57:54"
+updated: "2026-12-20T17:40:36"
 ---
 
 <!-- compiled_truth -->
@@ -116,3 +116,9 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce
   summary: "Context7 moved from the claude-only MCP plugin to the vendored find-docs skill, so docs lookup is harness-neutral."
   source: "issue #45"
   affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-20T17:40:36
+  kind: decision
+  summary: "setup CLI harness prompt/flag and secret check shipped (#31); --harness on an existing config rewrites harness+model"
+  source: "issue #31"
+  affects: [setup-cli-harness-choice, harness-setting-and-agent-factory]
