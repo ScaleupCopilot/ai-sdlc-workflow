@@ -77,6 +77,11 @@ it, since these are vendored upstream copies. Add `--dry-run` to see what it wou
 writing anything. Commit the `.claude/skills/` files if you want them shared with everyone on the
 repo.
 
+Committing them doesn't change what the agents run: the agents install their own pinned copies of
+these skills and skip the repo's. Any *other* skill you commit under `.claude/skills/`,
+`.agents/skills/` or `.opencode/skills/` does reach the agents once it is on the default branch.
+See [SETUP.md, "Repository skills"](SETUP.md#repository-skills).
+
 ## What it changes
 
 **Shims.** It writes `.github/workflows/agent-<agent>.yaml` for each agent you chose. Each one

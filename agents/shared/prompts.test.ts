@@ -12,6 +12,7 @@ import {
   placeholdersIn,
   resolvePrompt,
 } from "./prompts";
+import { REPO_SKILLS_FILE, REPO_SKILLS_HEADING, repoSkillsBlock } from "./repo-skills";
 import {
   REQUIRED_SKILLS,
   REQUIRED_SKILLS_HEADING,
@@ -225,6 +226,54 @@ describe("resolvePrompt", () => {
       if (previous === undefined) delete process.env.OUTPUT_DIR;
       else process.env.OUTPUT_DIR = previous;
     }
+  });
+});
+
+describe("repository skills block", () => {
+  const skillsFile = (...names: string[]) => ({
+    [REPO_SKILLS_FILE]: JSON.stringify({
+      version: 1,
+      skills: names.map((name) => ({
+        name,
+        description: `Use ${name} when\n  the task needs it.`,
+        source: `.claude/skills/${name}`,
+        files: [{ path: "SKILL.md", executable: false, content: "" }],
+      })),
+    }),
+  });
+
+  it("names the repo's skills with repo-skills: on claude, before the Required skills block", () => {
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: configDir(skillsFile("conventions", "deploy")), harness: "claude" }));
+    assert.ok(text.indexOf(REPO_SKILLS_HEADING) > 0 && text.indexOf(REPO_SKILLS_HEADING) < text.indexOf(REQUIRED_SKILLS_HEADING));
+    assert.match(text, /^- `repo-skills:conventions`: Use conventions when the task needs it\.$/m);
+    assert.match(text, /^- `repo-skills:deploy`: /m);
+    assert.match(text, /When one fits the task, or a step of it, load it with the Skill tool/);
+    assert.ok(text.endsWith(requiredSkillsBlock("plan", "claude") ?? ""));
+  });
+
+  it("names them by bare name on opencode", () => {
+    const text = read(resolvePrompt("verify", { required: [], configDir: configDir(skillsFile("conventions")), harness: "opencode" }));
+    assert.equal(text, `${central("verify").trimEnd()}\n\n${repoSkillsBlock([{ name: "conventions", description: "Use conventions when the task needs it.", source: "", files: [] }], "opencode")}`);
+    assert.match(text, /^- `conventions`: /m);
+  });
+
+  it("adds the block to a replacement prompt too, after append.md", () => {
+    const dir = configDir({
+      ...skillsFile("conventions"),
+      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT_PATH}}.\n",
+      [overrideFileName("plan", "append.md")]: "Be terse.",
+    });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
+    assert.ok(text.startsWith(`Plan {{ISSUE_CONTEXT_PATH}}.\n\n${APPEND_HEADING}\n\nBe terse.\n\n${REPO_SKILLS_HEADING}`));
+    assert.doesNotMatch(text, new RegExp(REQUIRED_SKILLS_HEADING));
+  });
+
+  it("adds nothing when the repo has no skills", () => {
+    assert.equal(read(resolvePrompt("verify", { required: [], configDir: configDir(), harness: "claude" })), central("verify"));
+  });
+
+  it("fails closed on a malformed repo-skills.json", () => {
+    assert.throws(() => resolvePrompt("verify", { required: [], configDir: configDir({ [REPO_SKILLS_FILE]: "{" }), harness: "claude" }), /not valid JSON/);
   });
 });
 

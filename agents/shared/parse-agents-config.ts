@@ -18,6 +18,7 @@ import {
   type OpenCodeProvider,
   type PluginEntry,
 } from "./agents-config";
+import { REPO_SKILLS_PLUGIN } from "./repo-skills";
 
 const FILE = "`.agents/config.yaml`";
 const KEYS = ["setup", "harness", "model", "plugins", "brain", "agents", "provider"] as const;
@@ -68,9 +69,9 @@ const parsePluginItem = (value: unknown, index: number): PluginEntry => {
   const field = `plugins[${index}]`;
   const text = nonEmptyString(value, field).trim();
   const entry = parsePluginEntry(text);
-  if (entry?.plugin === AGENT_SKILLS_PLUGIN) {
+  if (entry?.plugin === AGENT_SKILLS_PLUGIN || entry?.plugin === REPO_SKILLS_PLUGIN) {
     throw invalid(
-      `\`${field}\`: the plugin name \`${AGENT_SKILLS_PLUGIN}\` is reserved for the skills the workflow installs itself. Remove the line.`,
+      `\`${field}\`: the plugin name \`${entry.plugin}\` is reserved for the skills the workflow installs itself. Remove the line.`,
     );
   }
   if (entry) return entry;

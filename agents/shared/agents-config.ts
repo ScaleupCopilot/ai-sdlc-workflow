@@ -54,6 +54,16 @@ export interface PluginEntry {
  */
 export const AGENT_SKILLS_PLUGIN = "agent-skills";
 
+/** The vendored skills (this repo's skills/) every run gets in AGENT_SKILLS_PLUGIN. */
+export const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
+
+/**
+ * True when AGENT_SKILLS_PLUGIN already holds a skill of this name: a vendored skill, or, with
+ * brain on, a `brain-*` skill from the brain checkout.
+ */
+export const isAgentSkillsName = (name: string, brain: boolean): boolean =>
+  (VENDORED_SKILLS as readonly string[]).includes(name) || (brain && name.startsWith("brain-"));
+
 /** How an entry is written, for error messages and docs. */
 export const PLUGIN_ENTRY_FORMAT = "<owner>/<repo>:<plugin>[@<ref>]";
 
