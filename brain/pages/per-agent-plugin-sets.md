@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [plugins, skills, consumers, prompts]
 created: "2026-12-20T16:58:55"
-updated: "2026-12-20T16:58:55"
+updated: "2026-12-20T17:11:27"
 ---
 
 <!-- compiled_truth -->
@@ -44,4 +44,9 @@ Consumer additions: `.agents/prompts/<id>/config.yaml` with `plugins:` (the glob
   kind: decision
   summary: initial decision
   source: "issue #47"
+  affects: [per-agent-plugin-sets]
+
+- time: 2026-12-20T17:11:27
+  kind: decision
+  summary: "A repo's committed copy of a built-in skill (find-docs, build-ticket, brain-*) is still skipped, but every agent then installs the workflow's pinned copy (repoSkillCopies in agents-config.json), so per-agent selection never removes a skill the repo chose to have."
   affects: [per-agent-plugin-sets]
