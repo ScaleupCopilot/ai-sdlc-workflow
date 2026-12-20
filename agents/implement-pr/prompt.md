@@ -13,9 +13,7 @@ This is not a fresh review. Focus on the PR conversation and unresolved feedback
 
 # CURRENT DIFF TO {{BASE_BRANCH}}
 
-```diff
-{{DIFF_TO_MAIN}}
-```
+The diff is in a file — read it: `{{DIFF_PATH}}`
 
 # PROJECT DOCS
 
@@ -25,9 +23,7 @@ Read the project's docs where they exist:
 
 # PR COMMENTS
 
-```json
-{{PR_COMMENTS_JSON}}
-```
+The PR comments are a JSON array in a file — read it: `{{PR_COMMENTS_PATH}}`
 
 # TICKET VERIFICATION COMMENTS
 

@@ -9,7 +9,7 @@ Inside a string value, never write the literal characters `</output>`: they clos
 <output>
 {
   "threadReplies": [
-    { "commentId": "GraphQL node id from PR_COMMENTS_JSON", "body": "Markdown reply", "outcome": "fixed", "commit": "a1b2c3d" }
+    { "commentId": "GraphQL node id from the PR comments", "body": "Markdown reply", "outcome": "fixed", "commit": "a1b2c3d" }
   ],
   "newInlineComments": [
     { "path": "relative/file.ts", "line": 123, "body": "Markdown comment" }

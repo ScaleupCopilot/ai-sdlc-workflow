@@ -80,9 +80,12 @@ export const writeJson = (filename: string, value: unknown): void => {
   );
 };
 
-export const writeText = (filename: string, value: string): void => {
+/** Writes `value` to `filename` in OUTPUT_DIR and returns its absolute path (for a prompt arg). */
+export const writeText = (filename: string, value: string): string => {
   fs.mkdirSync(outputDir(), { recursive: true });
-  fs.writeFileSync(path.join(outputDir(), filename), value);
+  const file = path.join(outputDir(), filename);
+  fs.writeFileSync(file, value);
+  return file;
 };
 
 /** Single-quotes `value` for a POSIX shell, the way sandcastle quotes `--model`. */

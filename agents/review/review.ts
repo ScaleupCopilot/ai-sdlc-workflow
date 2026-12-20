@@ -32,7 +32,7 @@ try {
     agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: resolvePrompt("review", { required: ["DIFF_TO_MAIN", "PR_COMMENTS_JSON", "LINKED_ISSUE"] }),
+    promptFile: resolvePrompt("review", { required: ["DIFF_PATH", "PR_COMMENTS_PATH", "LINKED_ISSUE"] }),
     promptArgs: {
       PR_NUMBER,
       BRANCH,
@@ -40,6 +40,10 @@ try {
       ISSUE_NUMBER: context.issueNumber || "(none)",
       ISSUE_TITLE: context.issueTitle || "(no linked issue)",
       LINKED_ISSUE: context.linkedIssue,
+      // Large values go to files so a big diff/comment set can't overflow opencode's argv limit.
+      DIFF_PATH: writeText("diff.txt", context.diff),
+      PR_COMMENTS_PATH: writeText("pr_comments.json", context.prCommentsJson),
+      // ponytail: deprecated inline aliases, kept one release for old-name overrides (issue #30).
       DIFF_TO_MAIN: context.diff,
       PR_COMMENTS_JSON: context.prCommentsJson,
       BASE_BRANCH: config.baseBranch,

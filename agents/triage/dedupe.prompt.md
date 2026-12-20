@@ -12,9 +12,7 @@ closes anything.
 
 Title: {{ISSUE_TITLE}}
 
-Body:
-
-{{ISSUE_BODY}}
+The issue body is in a file — read it: `{{ISSUE_BODY_PATH}}`
 
 # CANDIDATE ISSUES
 
