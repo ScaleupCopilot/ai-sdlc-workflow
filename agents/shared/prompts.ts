@@ -131,9 +131,9 @@ export interface ResolvePromptOptions {
  * central prompt. An installed `append.md` follows under APPEND_HEADING. When the consumer repo
  * has skills of its own (repo-skills.ts, installed in the config dir), a "Repository skills" block
  * naming them follows, on a replacement prompt too. A central prompt with required skills then
- * ends with their "Required skills" block (required-skills.ts); a replacement prompt gets none. With no config dir (a
- * workflow that runs no resolver) the central prompt is used. Overrides are read only from the
- * config dir, never OUTPUT_DIR, which PR code can write.
+ * ends with their "Required skills" block (required-skills.ts); a replacement prompt gets none.
+ * With no config dir (a workflow that runs no resolver) the central prompt is used. Overrides are
+ * read only from the config dir, never OUTPUT_DIR, which PR code can write.
  */
 export const resolvePrompt = (
   id: PromptId,
@@ -212,16 +212,17 @@ export const resolvePrompt = (
 
   const withAppend = append === null ? base : `${base.trimEnd()}\n\n${APPEND_HEADING}\n\n${append.trim()}\n`;
   // The config is read only when a block is due, so a prompt with neither never needs it.
-  const harness = (): Harness => options.harness ?? loadAgentsConfig().harness;
+  let resolvedHarness: Harness | undefined;
+  const harness = (): Harness => (resolvedHarness ??= options.harness ?? loadAgentsConfig().harness);
   const repoSkills = readRepoSkillsFile(configDir)?.skills ?? [];
   const repoBlock = repoSkills.length > 0 ? repoSkillsBlock(repoSkills, harness()) : null;
   // Code, not prompt text, owns stop-and-report. A replacement prompt owns its own skills.
   const requiredBlock =
     replacement === null && REQUIRED_SKILLS[id].length > 0 ? requiredSkillsBlock(id, harness()) : null;
-  const text = [repoBlock, requiredBlock].reduce<string>(
-    (prompt, block) => (block === null ? prompt : `${prompt.trimEnd()}\n\n${block}`),
-    withAppend,
-  );
+  let text = withAppend;
+  for (const block of [repoBlock, requiredBlock]) {
+    if (block !== null) text = `${text.trimEnd()}\n\n${block}`;
+  }
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), `agent-prompt-${id}-`)), "prompt.md");
   fs.writeFileSync(file, text);
   return file;

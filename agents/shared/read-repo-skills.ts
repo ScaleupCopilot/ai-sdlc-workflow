@@ -43,6 +43,9 @@ const gitBytes = (repoDir: string, args: string[]): Buffer =>
 
 const gitText = (repoDir: string, args: string[]): string => gitBytes(repoDir, args).toString("utf8");
 
+/** Orders `[key, value]` pairs by key, by UTF-16 code unit like the default sort (not locale-aware). */
+const byKey = <T>([a]: [string, T], [b]: [string, T]): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Parses `git ls-tree -z` output into a map of path to entry. */
 const parseListing = (listing: string): Map<string, TreeEntry> => {
   const entries = new Map<string, TreeEntry>();
@@ -159,12 +162,11 @@ export const parseSkillFrontmatter = (text: string): { name: unknown; descriptio
 };
 
 /**
- * Where a skills folder that is a symlink points, if that is another supported folder; null when
- * the folder is a real folder. Throws for a symlink anywhere else.
+ * Where a skills folder that is a symlink (`entry`) points, if that is another supported folder;
+ * null when the folder is a real folder. Throws for a symlink anywhere else.
  */
-const aliasOf = (repoDir: string, ref: string, folder: string): string | null => {
-  const entry = entryAt(repoDir, ref, folder);
-  if (entry === null || entry.mode !== SYMLINK_MODE) return null;
+const aliasOf = (repoDir: string, folder: string, entry: TreeEntry): string | null => {
+  if (entry.mode !== SYMLINK_MODE) return null;
   const target = gitText(repoDir, ["cat-file", "blob", entry.object]);
   const resolved = normalize(path.posix.join(path.posix.dirname(folder), target));
   if ((REPO_SKILL_FOLDERS as readonly string[]).includes(resolved) && resolved !== folder) return resolved;
@@ -193,16 +195,14 @@ export const readRepoSkills = (
   let totalBytes = 0;
 
   for (const folder of REPO_SKILL_FOLDERS) {
-    let alias: string | null;
+    const top = entryAt(repoDir, ref, folder);
+    if (top === null) continue;
     try {
-      alias = aliasOf(repoDir, ref, folder);
+      if (aliasOf(repoDir, folder, top) !== null) continue; // read as the folder it points at
     } catch (error) {
       problems.push(error instanceof Error ? error.message : String(error));
       continue;
     }
-    if (alias !== null) continue; // read as the folder it points at
-    const top = entryAt(repoDir, ref, folder);
-    if (top === null) continue;
     if (top.type !== "tree") {
       problems.push(`\`${folder}\` must be a folder, but it is a ${top.type === "blob" ? "file" : top.type}`);
       continue;
@@ -225,7 +225,7 @@ export const readRepoSkills = (
       files.set(file.slice(slash + 1), entry);
     }
 
-    for (const [name, entries] of [...bySkill].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const [name, entries] of [...bySkill].sort(byKey)) {
       const source = `${folder}/${name}`;
       const fail = (why: string) => problems.push(`skill \`${source}\`: ${why}`);
       if (ignore(name)) {
@@ -258,7 +258,7 @@ export const readRepoSkills = (
 
       const files: RepoSkillFile[] = [];
       let skillMd: Buffer | null = null;
-      for (const [file, entry] of resolved.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      for (const [file, entry] of resolved.sort(byKey)) {
         const bytes = gitBytes(repoDir, ["cat-file", "blob", entry.object]);
         totalBytes += bytes.length;
         if (file === SKILL_FILE) skillMd = bytes;

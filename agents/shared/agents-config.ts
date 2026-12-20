@@ -54,6 +54,12 @@ export interface PluginEntry {
  */
 export const AGENT_SKILLS_PLUGIN = "agent-skills";
 
+/** The plugin the install step generates from the consumer repo's own skills (repo-skills.ts). */
+export const REPO_SKILLS_PLUGIN = "repo-skills";
+
+/** Plugin names the install step generates itself, so a `plugins:` entry may not use them. */
+export const GENERATED_PLUGINS: readonly string[] = [AGENT_SKILLS_PLUGIN, REPO_SKILLS_PLUGIN];
+
 /** The vendored skills (this repo's skills/) every run gets in AGENT_SKILLS_PLUGIN. */
 export const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
 

@@ -11,10 +11,9 @@
 // Like prompts.ts, this module is loaded by the agents and must not import `yaml`.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isRecord, type Harness } from "./agents-config";
+import { isRecord, REPO_SKILLS_PLUGIN, type Harness } from "./agents-config";
 
-/** The plugin install-plugins.ts generates from the repo's skills. A `plugins:` entry may not use the name. */
-export const REPO_SKILLS_PLUGIN = "repo-skills";
+export { REPO_SKILLS_PLUGIN };
 
 /** The file the resolver writes and the agent job installs into AGENTS_CONFIG_DIR. */
 export const REPO_SKILLS_FILE = "repo-skills.json";
@@ -32,7 +31,7 @@ export const REPO_SKILLS_VERSION = 1;
  * most 64 characters. Claude Code and opencode both require this, and opencode also requires the
  * SKILL.md `name` to equal the folder name.
  */
-export const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const MAX_SKILL_NAME_LENGTH = 64;
 
 export const isSkillName = (value: unknown): value is string =>

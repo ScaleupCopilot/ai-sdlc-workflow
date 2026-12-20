@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import {
   AGENT_SKILLS_PLUGIN,
   agentsConfigDir,
+  GENERATED_PLUGINS,
   formatPluginEntry,
   isRecord,
   parsePluginEntry,
@@ -251,7 +252,7 @@ const sameSkillPaths = (a: readonly string[], b: readonly string[]): boolean => 
 export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): InstalledPlugin => {
   const { plugin } = entry;
   const gitUrl = options.gitUrl ?? githubUrl;
-  if (plugin === PLUGIN_MANIFEST_FILE || plugin === AGENT_SKILLS_PLUGIN || plugin === REPO_SKILLS_PLUGIN) throw new Error(`plugin ${plugin}: that name is reserved`);
+  if (plugin === PLUGIN_MANIFEST_FILE || GENERATED_PLUGINS.includes(plugin)) throw new Error(`plugin ${plugin}: that name is reserved`);
   const what = `plugin ${plugin} (${formatPluginEntry(entry)})`;
   const marketplace = fetchRepo(gitUrl(entry.repo), entry.ref, path.join(options.workDir, "marketplace"), what);
 
@@ -320,6 +321,35 @@ export interface AgentSkillsSources {
   readonly localSkillsDir: string;
 }
 
+/**
+ * The staging folder for a plugin the install step generates, `<stageDir>/<name>`; throws when it
+ * is already there.
+ */
+const newGeneratedPlugin = (name: string, stageDir: string): string => {
+  const staged = path.join(stageDir, name);
+  if (fs.existsSync(staged)) throw new Error(`plugin ${name}: ${staged} already exists`);
+  return staged;
+};
+
+/**
+ * Writes a generated plugin's plugin.json and returns its manifest entry, its skills being the
+ * folders under `<staged>/skills`, with paths under `targetDir`.
+ */
+const finishGeneratedPlugin = (name: string, description: string, staged: string, targetDir: string): InstalledPlugin => {
+  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({ name, description }, null, 2)}\n`);
+  const finalDir = path.join(targetDir, name);
+  return {
+    name,
+    dir: finalDir,
+    skillDirs: [path.join(finalDir, "skills")],
+    skills: skillNamesIn(path.join(staged, "skills")),
+    repo: null,
+    ref: null,
+    commit: null,
+  };
+};
+
 const hasSkill = (dir: string): boolean => fs.existsSync(path.join(dir, "SKILL.md"));
 
 /**
@@ -346,28 +376,17 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
     copies.push({ name, from, sourceDir: sources.localSkillsDir });
   }
 
-  const staged = path.join(stageDir, AGENT_SKILLS_PLUGIN);
-  if (fs.existsSync(staged)) throw new Error(`${what}: ${staged} already exists`);
+  const staged = newGeneratedPlugin(AGENT_SKILLS_PLUGIN, stageDir);
   const stagedSkills = path.join(staged, "skills");
   for (const copy of copies) {
     copyPlugin(copy.from, path.join(stagedSkills, copy.name), copy.sourceDir, AGENT_SKILLS_PLUGIN, "its source folder");
   }
-  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
-  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({
-    name: AGENT_SKILLS_PLUGIN,
-    description: "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
-  }, null, 2)}\n`);
-
-  const finalDir = path.join(targetDir, AGENT_SKILLS_PLUGIN);
-  return {
-    name: AGENT_SKILLS_PLUGIN,
-    dir: finalDir,
-    skillDirs: [path.join(finalDir, "skills")],
-    skills: skillNamesIn(stagedSkills),
-    repo: null,
-    ref: null,
-    commit: null,
-  };
+  return finishGeneratedPlugin(
+    AGENT_SKILLS_PLUGIN,
+    "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
+    staged,
+    targetDir,
+  );
 };
 
 /**
@@ -377,8 +396,7 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
  * stays inside its skill folder.
  */
 export const stageRepoSkills = (skills: RepoSkills, stageDir: string, targetDir: string): InstalledPlugin => {
-  const staged = path.join(stageDir, REPO_SKILLS_PLUGIN);
-  if (fs.existsSync(staged)) throw new Error(`plugin ${REPO_SKILLS_PLUGIN}: ${staged} already exists`);
+  const staged = newGeneratedPlugin(REPO_SKILLS_PLUGIN, stageDir);
   const stagedSkills = path.join(staged, "skills");
   for (const skill of skills.skills) {
     const skillDir = path.join(stagedSkills, skill.name);
@@ -389,22 +407,7 @@ export const stageRepoSkills = (skills: RepoSkills, stageDir: string, targetDir:
       fs.writeFileSync(target, Buffer.from(file.content, "base64"), { mode: file.executable ? 0o755 : 0o644 });
     }
   }
-  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
-  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({
-    name: REPO_SKILLS_PLUGIN,
-    description: "The consumer repository's own skills, from its default branch.",
-  }, null, 2)}\n`);
-
-  const finalDir = path.join(targetDir, REPO_SKILLS_PLUGIN);
-  return {
-    name: REPO_SKILLS_PLUGIN,
-    dir: finalDir,
-    skillDirs: [path.join(finalDir, "skills")],
-    skills: skillNamesIn(stagedSkills),
-    repo: null,
-    ref: null,
-    commit: null,
-  };
+  return finishGeneratedPlugin(REPO_SKILLS_PLUGIN, "The consumer repository's own skills, from its default branch.", staged, targetDir);
 };
 
 /** Writes `<stageDir>/manifest.json`, checked first. */
@@ -446,8 +449,8 @@ export interface InstallPluginsOptions {
 
 /**
  * Stages every entry, then the generated `agent-skills` plugin when `agentSkills` is given, then
- * `repo-skills` when `repoSkills` has any, writes the manifest, then runs install-plugins.sh to copy the tree into `targetDir` root-owned
- * and read-only. Throws naming the plugin; nothing is installed then.
+ * `repo-skills` when `repoSkills` has any, writes the manifest, then runs install-plugins.sh to
+ * copy the tree into `targetDir` root-owned and read-only. Throws naming the plugin; nothing is installed then.
  */
 export const installPlugins = (options: InstallPluginsOptions): PluginManifest => {
   const stageDir = path.join(options.workDir, "stage");
