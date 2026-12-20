@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-20T17:40:36"
+updated: "2026-12-20T17:36:39"
 ---
 
 <!-- compiled_truth -->
@@ -42,9 +42,16 @@ updated: "2026-12-20T17:40:36"
 - The managed `/etc/opencode` file, not an `OPENCODE_CONFIG` file, because project and `.opencode` config outrank `OPENCODE_CONFIG`; the managed dir outranks everything a PR could write.
 - Our own fetch + `--plugin-dir`, not `claude plugin install`, so both harnesses read one manifest and nothing depends on Claude Code's private install state.
 
+## Large context goes in files (#30)
+opencode gets its prompt as one command-line argument, which Linux caps at 128 KiB. Diffs, PR comments, issue bodies and issue context are written to files, and prompts carry `DIFF_PATH`, `PR_COMMENTS_PATH`, `ISSUE_BODY_PATH` and `ISSUE_CONTEXT_PATH`, on both harnesses so prompts don't fork. The old inline names keep resolving for one release (see [[per-repo-prompt-overrides]]). A consumer override still using an old name can still hit the limit on opencode.
+
+## Setup CLI (#31)
+`setup --harness` writes the harness keys and checks that harness's secret. See [[setup-cli-harness-choice]].
+
 ## Not done
-- No live opencode run has been made yet (the VERIFY-WORKFLOWS.md opencode smoke). opencode receives the prompt as an argv argument, so very large prompts may hit OS limits (`large-context-as-files`).
-- opencode usage reporting; the setup CLI's harness prompt and secret check (`setup-cli-harness-choice`).
+- No live opencode run has been made yet: the opencode section of `docs/VERIFY-WORKFLOWS.md` (plan on opencode with skills loading, missing key, large PR) is unticked. Provider auth, `skills.paths` and the 1.19.x config keys are proven only by tests.
+- #30, #31 and per-agent plugins (#61) are merged after `v2.0.0` and not yet released, so consumers on `v2` don't have them.
+- opencode usage reporting (deliberately skipped with a log line).
 
 Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce-then-extract]], [[prompts-name-skills-not-slash]], [[no-token-in-agent-step]].
 
@@ -122,3 +129,9 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce
   summary: "setup CLI harness prompt/flag and secret check shipped (#31); --harness on an existing config rewrites harness+model"
   source: "issue #31"
   affects: [setup-cli-harness-choice, harness-setting-and-agent-factory]
+
+- time: 2026-12-20T17:36:39
+  kind: decision
+  summary: "Recorded #30 and #31 as shipped; Not done now lists only the live run, the release and usage reporting"
+  source: "PRs #58, #60"
+  affects: [harness-setting-and-agent-factory]

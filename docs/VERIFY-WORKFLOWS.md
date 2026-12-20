@@ -93,7 +93,9 @@ Restore the default branch afterwards.
 - [ ] **Missing key.** Delete the `OPENCODE_API_KEY` repo secret, add `agent:plan`,
       then set the secret again. The run fails at "Check the agent secret", before "Project setup", and the
       status comment names `OPENCODE_API_KEY`.
-- [ ] **Heaviest prompt.** Run review on a large PR. opencode takes the prompt as a command-line
-      argument, so a very large diff may hit the OS argument limit (`large-context-as-files`).
+- [ ] **Large PR.** Add `agent:review` to a PR whose diff is over 200 KiB (bigger than Linux's
+      128 KiB limit on one command-line argument, which is how opencode gets its prompt). The run
+      starts and the review posts. In "Run review agent", the agent reads the diff from `diff.txt`
+      in the output dir (`DIFF_PATH`, #30) instead of finding it in the prompt.
 
 When every item passes, close #4 and #5.
