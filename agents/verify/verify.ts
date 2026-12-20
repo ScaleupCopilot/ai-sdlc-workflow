@@ -14,6 +14,7 @@ import {
   required,
   standardSchema,
   writeJson,
+  writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
@@ -143,7 +144,7 @@ try {
     agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: resolvePrompt("verify", { required: ["DIFF_TO_MAIN", "CRITERIA", "LINKED_ISSUE"] }),
+    promptFile: resolvePrompt("verify", { required: ["DIFF_PATH", "CRITERIA", "LINKED_ISSUE"] }),
     promptArgs: {
       PR_NUMBER,
       BRANCH,
@@ -151,6 +152,9 @@ try {
       ISSUE_NUMBER: context.issueNumber || "(none)",
       ISSUE_TITLE: context.issueTitle || "(no linked issue)",
       LINKED_ISSUE: context.linkedIssue,
+      // The diff goes to a file so a big one can't overflow opencode's argv limit.
+      DIFF_PATH: writeText("diff.txt", context.diff),
+      // ponytail: deprecated inline alias, kept one release for old-name overrides (issue #30).
       DIFF_TO_MAIN: context.diff,
       CRITERIA: renderCriteriaList(plan),
       BASE_BRANCH: config.baseBranch,

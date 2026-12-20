@@ -654,16 +654,23 @@ and `.agents/prompts/<id>/` may hold either or both of these files:
 
 | Id | Agent | Required placeholders in a replacement `prompt.md` |
 |---|---|---|
-| `implement` | implement | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
-| `bug-fix` | bug-fix | `{{ISSUE_CONTEXT}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
-| `plan` | plan | `{{ISSUE_CONTEXT}}` |
-| `review` | review | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
-| `implement-pr` | implement-pr | `{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{LINKED_ISSUE}}` |
-| `verify` | verify | `{{DIFF_TO_MAIN}}`, `{{CRITERIA}}`, `{{LINKED_ISSUE}}` |
+| `implement` | implement | `{{ISSUE_CONTEXT_PATH}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `bug-fix` | bug-fix | `{{ISSUE_CONTEXT_PATH}}`, `{{BRANCH}}`, `{{PR_BODY_FILE}}` |
+| `plan` | plan | `{{ISSUE_CONTEXT_PATH}}` |
+| `review` | review | `{{DIFF_PATH}}`, `{{PR_COMMENTS_PATH}}`, `{{LINKED_ISSUE}}` |
+| `implement-pr` | implement-pr | `{{DIFF_PATH}}`, `{{PR_COMMENTS_PATH}}`, `{{LINKED_ISSUE}}` |
+| `verify` | verify | `{{DIFF_PATH}}`, `{{CRITERIA}}`, `{{LINKED_ISSUE}}` |
 | `update-branch` | update-branch | `{{PR_VIEW}}`, `{{BASE_REF}}` |
 | `feature-map` | feature-map | `{{FEATURE_MAP_PREFIX}}`, `{{BRANCH}}` |
-| `triage-format` | triage, format-and-label run | `{{ISSUE_BODY}}`, `{{EXISTING_LABELS}}` |
-| `triage-dedupe` | triage, duplicate-check run | `{{ISSUE_BODY}}`, `{{CANDIDATES}}` |
+| `triage-format` | triage, format-and-label run | `{{ISSUE_BODY_PATH}}`, `{{EXISTING_LABELS}}` |
+| `triage-dedupe` | triage, duplicate-check run | `{{ISSUE_BODY_PATH}}`, `{{CANDIDATES}}` |
+
+The `{{DIFF_PATH}}`, `{{PR_COMMENTS_PATH}}`, `{{ISSUE_BODY_PATH}}` and `{{ISSUE_CONTEXT_PATH}}`
+placeholders are **file paths** the agent reads, not the inline content — this keeps a large diff
+or issue body from overflowing opencode's command-line limit. Their former inline names
+(`{{DIFF_TO_MAIN}}`, `{{PR_COMMENTS_JSON}}`, `{{ISSUE_BODY}}`, `{{ISSUE_CONTEXT}}`) still resolve
+for one release so existing overrides keep working, with a deprecation warning; rename them to the
+`{{…_PATH}}` form before the next release removes them.
 
 A replacement or `append.md` may also use any other placeholder the central prompt uses (see
 `agents/<agent>/prompt.md`), plus `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}`. The extraction prompts (`extraction.md`) can't be overridden or

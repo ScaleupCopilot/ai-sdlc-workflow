@@ -10,6 +10,7 @@ import {
   outputDir,
   readContextFile,
   required,
+  writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
 import { resolvePrompt } from "../shared/prompts";
@@ -31,13 +32,16 @@ try {
     agent: agent(),
     sandbox: noSandbox(),
     logging: { type: "stdout" },
-    promptFile: resolvePrompt("implement", { required: ["ISSUE_CONTEXT", "BRANCH", "PR_BODY_FILE"] }),
+    promptFile: resolvePrompt("implement", { required: ["ISSUE_CONTEXT_PATH", "BRANCH", "PR_BODY_FILE"] }),
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       BRANCH,
       BASE_BRANCH: config.baseBranch,
       PROJECT_DOCS: projectDocs(config),
+      // The issue context goes to a file so a big body can't overflow opencode's argv limit.
+      ISSUE_CONTEXT_PATH: writeText("issue_context_prompt.txt", issueContext),
+      // ponytail: deprecated inline alias, kept one release for old-name overrides (issue #30).
       ISSUE_CONTEXT: issueContext,
       PR_BODY_FILE: path.join(outputDir(), "agent-pr-body.md"),
     },

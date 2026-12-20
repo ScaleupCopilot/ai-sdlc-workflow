@@ -13,9 +13,7 @@ handles duplicate detection, so ignore duplicates here.
 
 Title: {{ISSUE_TITLE}}
 
-Body:
-
-{{ISSUE_BODY}}
+The issue body is in a file — read it: `{{ISSUE_BODY_PATH}}`
 
 # EXISTING LABELS
 

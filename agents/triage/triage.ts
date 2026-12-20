@@ -16,6 +16,7 @@ import {
   required,
   standardSchema,
   writeJson,
+  writeText,
 } from "../shared/common";
 import { resolvePrompt } from "../shared/prompts";
 import { normalizeLabels } from "../shared/triage-comments";
@@ -93,8 +94,8 @@ try {
   const existingLabels = readExistingLabels();
 
   // Build both prompts first, so a broken dedupe override fails before the format run, not after.
-  const formatPrompt = resolvePrompt("triage-format", { required: ["ISSUE_BODY", "EXISTING_LABELS"] });
-  const dedupePrompt = resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY", "CANDIDATES"] });
+  const formatPrompt = resolvePrompt("triage-format", { required: ["ISSUE_BODY_PATH", "EXISTING_LABELS"] });
+  const dedupePrompt = resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY_PATH", "CANDIDATES"] });
 
   const format = await runWithExtraction({
     name: `triage-format-#${ISSUE_NUMBER}`,
@@ -105,6 +106,9 @@ try {
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE: issue.title,
+      // The body goes to a file so a big issue body can't overflow opencode's argv limit.
+      ISSUE_BODY_PATH: writeText("issue_body.txt", issue.body || "(empty)"),
+      // ponytail: deprecated inline alias, kept one release for old-name overrides (issue #30).
       ISSUE_BODY: issue.body || "(empty)",
       EXISTING_LABELS: existingLabels.length
         ? existingLabels.map((label) => `- ${label}`).join("\n")
@@ -129,6 +133,10 @@ try {
     promptArgs: {
       ISSUE_NUMBER,
       ISSUE_TITLE: issue.title,
+      // A separate file holds the reformatted body (when there is one), so dedupe sees the same
+      // text format produced; a big body can't overflow opencode's argv limit.
+      ISSUE_BODY_PATH: writeText("dedupe_issue_body.txt", effectiveBody || "(empty)"),
+      // ponytail: deprecated inline alias, kept one release for old-name overrides (issue #30).
       ISSUE_BODY: effectiveBody || "(empty)",
       CANDIDATES: renderCandidates(candidates),
     },
