@@ -192,6 +192,19 @@ const copyPlugin = (from: string, to: string, repoDir: string, plugin: string, w
       return true;
     },
   });
+  addOwnerWrite(to);
+};
+
+/**
+ * cpSync keeps each file's mode, so a copy of a read-only source (the root-owned
+ * /opt/agent-code/skills) is read-only too, and the scratch folder could not be removed.
+ * install-plugins.sh makes the installed tree read-only again.
+ */
+const addOwnerWrite = (target: string): void => {
+  const stat = fs.lstatSync(target);
+  if (stat.isSymbolicLink()) return;
+  fs.chmodSync(target, stat.mode | 0o200);
+  if (stat.isDirectory()) for (const name of fs.readdirSync(target)) addOwnerWrite(path.join(target, name));
 };
 
 export interface StagePluginOptions {
