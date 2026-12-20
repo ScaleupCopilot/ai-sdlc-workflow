@@ -1,11 +1,15 @@
 // Installs the resolved plugins root-owned and read-only, and writes the plugin manifest. The
 // agent job runs this after "Install agent settings" and before it drops sudo:
 //
-//   PLUGINS="$PLUGINS" agent-tsx agents/shared/install-plugins.ts
+//   PLUGINS="$PLUGINS" agent-tsx agents/shared/install-plugins.ts <prompt-id>[,<prompt-id>...]
 //
+// Args:
+//   <prompt-id>  the prompts the run uses, comma-separated (triage: `triage-format,triage-dedupe`);
+//                they decide what is installed (agent-plugins.ts selectInstall())
 // Env:
 //   PLUGINS             the prepare job's `plugins` output: one `<owner>/<repo>:<plugin>[@<ref>]`
-//                       per line (blank lines ignored)
+//                       per line (blank lines ignored), REQUIRED_PLUGINS merged with the global
+//                       `plugins:`
 //   RUNNER_TEMP         where the repos are fetched and the tree is staged (never the workspace)
 //   AGENT_PLUGINS_DIR   the plugins folder, default /opt/agent-plugins; must not exist yet
 //   AGENT_TOOLS_DIR     where install-plugins.sh is, default /opt/agent-tools
@@ -14,18 +18,22 @@
 //                       when brain is off
 //   LOCAL_SKILLS_DIR    the vendored skills, default /opt/agent-code/skills (the trusted copy)
 //   PLUGIN_GIT_TIMEOUT_MS  the limit on each git command, default 120000; a positive integer
-//   AGENTS_CONFIG_DIR   the root-owned settings folder; its repo-skills.json, when present, holds
-//                       the consumer repo's own skills
+//   AGENTS_CONFIG_DIR   the root-owned settings folder: agents-config.json holds the consumer's
+//                       per-prompt additions; repo-skills.json, when present, the repo's own skills
 //
-// For each entry it fetches the marketplace repo at the ref (a branch, tag or full SHA) with no
+// Of PLUGINS it installs only what the prompts need: the central plugins their skills (and
+// INSTALLED_EXTRAS) use, every global extra, and the plugins the consumer added for them, each
+// replacing an entry with its name. For each entry it fetches the marketplace repo at the ref (a branch, tag or full SHA) with no
 // credentials, resolves the plugin's source (plugin-source.ts), fetching a url or github source
 // as a second repo, checks plugin.json, and stages the plugin. Only when every plugin staged does
 // install-plugins.sh copy the tree into place, so a failure installs nothing. Every failure names
 // the plugin.
 //
-// After the fetched plugins it generates one more, `agent-skills`, from local folders: the brain
-// skills (`brain-*`, when brain is on) and the vendored build-ticket and build-feature-map. It is
-// installed and listed in the manifest like any other plugin, with no repo, ref or commit.
+// After the fetched plugins it generates one more, `agent-skills`, from local folders: of the
+// brain skills (`brain-*`, when brain is on) and the vendored skills (VENDORED_SKILLS), those the
+// prompts declare, plus brain-page when brain is on (the `brain` command runs from it). It is
+// installed and listed in the manifest like any other plugin, with no repo, ref or commit, and is
+// left out when it would have no skills.
 //
 // Last, when the consumer repo has skills of its own (repo-skills.ts: read from its default
 // branch in the prepare job, installed root-owned in AGENTS_CONFIG_DIR), it generates `repo-skills`
@@ -34,6 +42,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parsePromptIds, selectInstall } from "./agent-plugins";
 import {
   AGENT_SKILLS_PLUGIN,
   agentsConfigDir,
@@ -42,6 +51,7 @@ import {
   isRecord,
   parsePluginEntry,
   PLUGIN_ENTRY_FORMAT,
+  readPromptAdditions,
   type PluginEntry,
   VENDORED_SKILLS,
 } from "./agents-config";
@@ -319,7 +329,15 @@ export interface AgentSkillsSources {
   readonly brainSkillsDir: string | null;
   /** The folder holding the vendored skills (VENDORED_SKILLS). */
   readonly localSkillsDir: string;
+  /**
+   * The skills to include (brain-page is added when brain is on); omitted, every brain and
+   * vendored skill.
+   */
+  readonly skills?: readonly string[];
 }
+
+/** The brain skill the `brain` command runs from (its bin/brain.mjs): installed whenever brain is on. */
+export const BRAIN_CLI_SKILL = "brain-page";
 
 /**
  * The staging folder for a plugin the install step generates, `<stageDir>/<name>`; throws when it
@@ -354,12 +372,20 @@ const hasSkill = (dir: string): boolean => fs.existsSync(path.join(dir, "SKILL.m
 
 /**
  * Generates the `agent-skills` plugin at `<stageDir>/agent-skills`: a plugin.json and a copy of
- * each skill under skills/. Symlinks are copied as what they point at, and must stay inside their
- * source folder. Returns its manifest entry with paths under `targetDir`. Throws naming the plugin
- * and, for a missing vendored skill, the skill.
+ * each selected skill under skills/. Symlinks are copied as what they point at, and must stay
+ * inside their source folder. Returns its manifest entry with paths under `targetDir`, or null
+ * when no skill is selected. Throws naming the plugin and, for a missing or unknown skill, the skill.
  */
-export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, targetDir: string): InstalledPlugin => {
+export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, targetDir: string): InstalledPlugin | null => {
   const what = `plugin ${AGENT_SKILLS_PLUGIN}`;
+  const brainOn = sources.brainSkillsDir !== null;
+  const wanted = sources.skills === undefined ? null : new Set([...sources.skills, ...(brainOn ? [BRAIN_CLI_SKILL] : [])]);
+  const selected = (name: string): boolean => wanted === null || wanted.has(name);
+  for (const name of wanted ?? []) {
+    if (!(VENDORED_SKILLS as readonly string[]).includes(name) && !(brainOn && name.startsWith("brain-"))) {
+      throw new Error(`${what}: no skill ${name}${name.startsWith("brain-") ? " (brain is off)" : ""}`);
+    }
+  }
   const copies: { name: string; from: string; sourceDir: string }[] = [];
   if (sources.brainSkillsDir !== null) {
     const dir = sources.brainSkillsDir;
@@ -368,13 +394,17 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
       .filter((name) => name.startsWith("brain-") && hasSkill(path.join(dir, name)))
       .sort();
     if (names.length === 0) throw new Error(`${what}: brain skills folder ${dir} has no brain-* skills`);
-    for (const name of names) copies.push({ name, from: path.join(dir, name), sourceDir: dir });
+    for (const name of wanted ?? []) {
+      if (name.startsWith("brain-") && !names.includes(name)) throw new Error(`${what}: brain skill ${name} is missing from ${dir}`);
+    }
+    for (const name of names.filter(selected)) copies.push({ name, from: path.join(dir, name), sourceDir: dir });
   }
-  for (const name of VENDORED_SKILLS) {
+  for (const name of VENDORED_SKILLS.filter(selected)) {
     const from = path.join(sources.localSkillsDir, name);
     if (!hasSkill(from)) throw new Error(`${what}: skill ${name} is missing from ${sources.localSkillsDir}`);
     copies.push({ name, from, sourceDir: sources.localSkillsDir });
   }
+  if (copies.length === 0) return null;
 
   const staged = newGeneratedPlugin(AGENT_SKILLS_PLUGIN, stageDir);
   const stagedSkills = path.join(staged, "skills");
@@ -417,15 +447,19 @@ export const writePluginManifest = (stageDir: string, plugins: readonly Installe
   return manifest;
 };
 
-/** The step-summary table: plugin, repo, ref and commit. */
-export const pluginSummary = (plugins: readonly InstalledPlugin[]): string =>
+/** A generated plugin lists its skills by name in the summary, a fetched one by count. */
+const summarySkills = (plugin: InstalledPlugin): string =>
+  plugin.repo === null && plugin.skills.length > 0 ? `${plugin.skills.length}: ${plugin.skills.join(", ")}` : String(plugin.skills.length);
+
+/** The step-summary table: plugin, repo, ref and commit, headed by the prompts when given. */
+export const pluginSummary = (plugins: readonly InstalledPlugin[], ids: readonly string[] = []): string =>
   [
-    "### Agent plugins",
+    ids.length > 0 ? `### Agent plugins for ${ids.join(", ")}` : "### Agent plugins",
     "",
     "| Plugin | Repo | Ref | Commit | Skills |",
     "| --- | --- | --- | --- | --- |",
     ...plugins.map((plugin) =>
-      `| ${plugin.name} | ${plugin.repo ?? "(generated)"} | ${plugin.ref ?? "default branch"} | ${plugin.commit ? `\`${plugin.commit}\`` : "-"} | ${plugin.skills.length} |`),
+      `| ${plugin.name} | ${plugin.repo ?? "(generated)"} | ${plugin.ref ?? "default branch"} | ${plugin.commit ? `\`${plugin.commit}\`` : "-"} | ${summarySkills(plugin)} |`),
     "",
   ].join("\n");
 
@@ -441,7 +475,10 @@ export interface InstallPluginsOptions {
   readonly scriptEnv?: NodeJS.ProcessEnv;
   readonly gitUrl?: (repo: string) => string;
   readonly allowFileUrls?: boolean;
-  /** Where the generated `agent-skills` plugin's skills come from; omitted, it is not generated. */
+  /**
+   * Where the generated `agent-skills` plugin's skills come from, and which; omitted, or with no
+   * skill selected, it is not generated.
+   */
   readonly agentSkills?: AgentSkillsSources;
   /** The consumer repo's own skills; omitted, null or empty, `repo-skills` is not generated. */
   readonly repoSkills?: RepoSkills | null;
@@ -464,7 +501,8 @@ export const installPlugins = (options: InstallPluginsOptions): PluginManifest =
         gitUrl: options.gitUrl,
         allowFileUrls: options.allowFileUrls,
       }));
-    if (options.agentSkills) plugins.push(stageAgentSkills(options.agentSkills, stageDir, options.targetDir));
+    const agentSkills = options.agentSkills ? stageAgentSkills(options.agentSkills, stageDir, options.targetDir) : null;
+    if (agentSkills) plugins.push(agentSkills);
     if (options.repoSkills && options.repoSkills.skills.length > 0) {
       plugins.push(stageRepoSkills(options.repoSkills, stageDir, options.targetDir));
     }
@@ -492,20 +530,25 @@ if (isCli) {
   try {
     const runnerTemp = process.env.RUNNER_TEMP;
     if (!runnerTemp) throw new Error("RUNNER_TEMP is not set");
-    const entries = parsePluginList(process.env.PLUGINS ?? "");
+    if (!process.argv[2]) throw new Error("usage: install-plugins.ts <prompt-id>[,<prompt-id>...]");
+    const ids = parsePromptIds(process.argv[2]);
+    const configDir = agentsConfigDir();
+    const selection = selectInstall(parsePluginList(process.env.PLUGINS ?? ""), ids, readPromptAdditions(configDir));
     const targetDir = agentPluginsDir();
     const manifest = installPlugins({
-      entries,
+      entries: selection.entries,
       workDir: fs.mkdtempSync(path.join(runnerTemp, "agent-plugins-")),
       targetDir,
       script: path.join(process.env.AGENT_TOOLS_DIR || "/opt/agent-tools", "install-plugins.sh"),
       agentSkills: {
         brainSkillsDir: process.env.BRAIN_SKILLS_DIR || null,
         localSkillsDir: process.env.LOCAL_SKILLS_DIR || DEFAULT_LOCAL_SKILLS_DIR,
+        skills: selection.agentSkills,
       },
-      repoSkills: readRepoSkillsFile(agentsConfigDir()),
+      repoSkills: readRepoSkillsFile(configDir),
     });
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, pluginSummary(manifest.plugins));
+    console.log(`Plugins for ${ids.join(", ")}:`);
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, pluginSummary(manifest.plugins, ids));
     for (const plugin of manifest.plugins) {
       const from = plugin.repo ? `${plugin.repo}@${plugin.commit}` : "generated";
       console.log(`plugin ${plugin.name}: ${from}, ${plugin.skills.length} skill(s)${plugin.skills.length ? `: ${plugin.skills.join(", ")}` : ""}`);

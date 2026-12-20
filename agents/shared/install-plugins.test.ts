@@ -1,12 +1,12 @@
 // Run: npx tsx --test agents/shared/install-plugins.test.ts
 // Every repo is a local git fixture fetched over file://; nothing touches the network.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
-import type { PluginEntry } from "./agents-config";
+import { AGENTS_CONFIG_FILE, formatPluginEntry, mergePlugins, type PluginEntry } from "./agents-config";
 import { type AgentSkillsSources, DEFAULT_GIT_TIMEOUT_MS, gitTimeoutMs, installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
 import { checkPluginManifest, readPluginManifest, type InstalledPlugin } from "./plugin-manifest";
 import { checkRepoSkills, readRepoSkillsFile, type RepoSkills } from "./repo-skills";
@@ -484,6 +484,21 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     assert.deepEqual(fs.readdirSync(path.join(targetDir, "agent-skills", "skills")).sort(), ["build-feature-map", "build-ticket", "find-docs"]);
   });
 
+  it("with a selection, holds only the selected skills, plus brain-page when brain is on", () => {
+    const brainOn = install({ agentSkills: { ...sources(), skills: ["find-docs"] } });
+    assert.deepEqual(only(brainOn.manifest.plugins).skills, ["brain-page", "find-docs"]);
+    assert.equal(fs.existsSync(path.join(brainOn.targetDir, "agent-skills", "skills", "brain-page", "bin", "brain.mjs")), true,
+      "the brain command's script is there");
+    const brainOff = install({ agentSkills: { ...sources({ brain: false }), skills: ["build-ticket"] } });
+    assert.deepEqual(only(brainOff.manifest.plugins).skills, ["build-ticket"]);
+    assert.deepEqual(only(install({ agentSkills: { ...sources(), skills: ["brain-ingest"] } }).manifest.plugins).skills,
+      ["brain-ingest", "brain-page"]);
+  });
+
+  it("is left out when nothing is selected and brain is off", () => {
+    assert.deepEqual(install({ agentSkills: { ...sources({ brain: false }), skills: [] } }).manifest.plugins, []);
+  });
+
   it("generates a plugin.json named agent-skills, in the shape fetched plugins must have", () => {
     const { targetDir } = install({ agentSkills: sources({ brain: false }) });
     const json = JSON.parse(fs.readFileSync(path.join(targetDir, "agent-skills", ".claude-plugin", "plugin.json"), "utf8"));
@@ -534,6 +549,12 @@ describe("installPlugins: the generated agent-skills plugin", () => {
       assert.match(installFails({ agentSkills: sources({ vendored: ["build-feature-map"] }) }), /plugin agent-skills: skill build-ticket is missing from /);
       assert.match(installFails({ agentSkills: sources({ brain: false, vendored: ["build-ticket"] }) }), /plugin agent-skills: skill build-feature-map is missing from /);
       assert.match(installFails({ agentSkills: sources({ brain: false, vendored: ["build-ticket", "build-feature-map"] }) }), /plugin agent-skills: skill find-docs is missing from /);
+    });
+
+    it("when a selected skill is unknown, a brain skill with brain off, or missing from the checkout", () => {
+      assert.match(installFails({ agentSkills: { ...sources(), skills: ["nope"] } }), /plugin agent-skills: no skill nope/);
+      assert.match(installFails({ agentSkills: { ...sources({ brain: false }), skills: ["brain-page"] } }), /plugin agent-skills: no skill brain-page \(brain is off\)/);
+      assert.match(installFails({ agentSkills: { ...sources(), skills: ["brain-missing"] } }), /plugin agent-skills: brain skill brain-missing is missing from/);
     });
 
     it("when the brain skills folder is missing or has no brain-* skills", () => {
@@ -688,6 +709,14 @@ describe("pluginSummary", () => {
     assert.match(summary, new RegExp(`\\| p \\| o/r \\| default branch \\| \`${"a".repeat(40)}\` \\| 2 \\|`));
     assert.match(summary, /\| g \| \(generated\) \| default branch \| - \| 0 \|/);
   });
+
+  it("heads the table with the prompts and names a generated plugin's skills", () => {
+    const summary = pluginSummary([
+      { name: "agent-skills", dir: "/x/a", skillDirs: [], skills: ["brain-page", "find-docs"], repo: null, ref: null, commit: null },
+    ], ["triage-format", "triage-dedupe"]);
+    assert.match(summary, /^### Agent plugins for triage-format, triage-dedupe\n/);
+    assert.match(summary, /\| agent-skills \| \(generated\) \| default branch \| - \| 2: brain-page, find-docs \|/);
+  });
 });
 
 describe("readPluginManifest", () => {
@@ -730,5 +759,65 @@ describe("readPluginManifest", () => {
     ] as const) {
       assert.throws(() => checkPluginManifest(bad), pattern);
     }
+  });
+});
+
+describe("install-plugins CLI", () => {
+  const CLI = path.join(import.meta.dirname, "install-plugins.ts");
+  const REPO = path.resolve(import.meta.dirname, "../..");
+  /** Runs the CLI with the default plugin list; the prompts chosen need no fetched plugin. */
+  const runCli = (args: string[], prompts: unknown = {}) => {
+    const configDir = tempDir("cli-config-");
+    fs.writeFileSync(path.join(configDir, AGENTS_CONFIG_FILE), JSON.stringify({
+      setup: null, harness: "claude", model: "m", plugins: [], brain: false, provider: null,
+      baseBranch: "main", codingStandardsFile: null, prompts,
+    }));
+    const runnerTemp = tempDir("cli-runner-");
+    const targetDir = path.join(tempDir("cli-target-"), "plugins");
+    const summary = path.join(runnerTemp, "summary.md");
+    const result = spawnSync(process.execPath, ["--import", "tsx", CLI, ...args], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        RUNNER_TEMP: runnerTemp,
+        AGENT_PLUGINS_DIR: targetDir,
+        AGENT_TOOLS_DIR: path.join(REPO, "agent-tools"),
+        LOCAL_SKILLS_DIR: path.join(REPO, "skills"),
+        AGENTS_CONFIG_DIR: configDir,
+        BRAIN_SKILLS_DIR: "",
+        OUTPUT_DIR: runnerTemp,
+        GITHUB_STEP_SUMMARY: summary,
+        INSTALL_SUDO: "",
+        INSTALL_OWNER: "",
+        PLUGINS: mergePlugins([]).map(formatPluginEntry).join("\n"),
+      },
+    });
+    return { result, targetDir, summary };
+  };
+
+  it("installs only the agent-skills skills triage's two prompts declare, with the consumer's additions", () => {
+    const { result, targetDir, summary } = runCli(["triage-format,triage-dedupe"], {
+      "triage-dedupe": { plugins: [], skills: [{ plugin: "agent-skills", skill: "find-docs" }] },
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const manifest = readPluginManifest(targetDir);
+    assert.deepEqual(manifest.plugins.map((plugin) => [plugin.name, plugin.skills]), [["agent-skills", ["build-ticket", "find-docs"]]]);
+    assert.match(fs.readFileSync(summary, "utf8"), /### Agent plugins for triage-format, triage-dedupe/);
+  });
+
+  it("installs nothing for a prompt with no skills and no extras", () => {
+    const { result, targetDir } = runCli(["verify"]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.deepEqual(readPluginManifest(targetDir).plugins, []);
+  });
+
+  it("fails without a prompt id, or with an unknown one", () => {
+    const output = (args: string[]) => {
+      const { result } = runCli(args);
+      assert.notEqual(result.status, 0);
+      return result.stdout + result.stderr;
+    };
+    assert.match(output([]), /usage: install-plugins\.ts <prompt-id>/);
+    assert.match(output(["nope"]), /`nope` is not a prompt id/);
   });
 });

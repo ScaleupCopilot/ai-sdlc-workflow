@@ -292,6 +292,7 @@ describe("readAgentsConfig", () => {
       provider: null,
       baseBranch: "trunk",
       codingStandardsFile: null,
+      prompts: {},
     });
   });
 
@@ -320,7 +321,20 @@ describe("readAgentsConfig", () => {
     assert.deepEqual(readAgentsConfig(dir, { BASE_BRANCH: "ignored" }), {
       ...resolved,
       codingStandardsFile: path.join(dir, CODING_STANDARDS_COPY),
+      prompts: {},
     });
+  });
+
+  it("reads the per-prompt additions", () => {
+    const dir = tempDir();
+    const prompts = {
+      plan: { plugins: [{ repo: "o/r", plugin: "p", ref: "v1" }], skills: [{ plugin: "p", skill: "s" }] },
+    };
+    fs.writeFileSync(path.join(dir, AGENTS_CONFIG_FILE), JSON.stringify({
+      setup: null, harness: "claude", model: DEFAULT_MODEL, plugins: [], brain: true, provider: null,
+      baseBranch: "main", codingStandardsFile: null, prompts,
+    }));
+    assert.deepEqual(readAgentsConfig(dir, {}).prompts, prompts);
   });
 
   it("rejects a standards file name other than the resolver's copy", () => {
@@ -359,6 +373,7 @@ describe("readAgentsConfig", () => {
     brain: "yes",
     provider: { name: "X", baseUrl: 3 },
     baseBranch: null,
+    prompts: { plan: { plugins: [], skills: ["p:s"] } },
   };
   for (const [field, bad] of Object.entries(wrongTypes)) {
     it(`names \`${field}\` when it has the wrong type`, () => {

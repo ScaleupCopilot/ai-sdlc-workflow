@@ -262,15 +262,18 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/brain"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      # Fetches each resolved plugin (public repos, no credentials) and builds the agent-skills
-      # plugin (brain skills, build-ticket, build-feature-map) and, when the default branch has
-      # skills of its own, the repo-skills plugin, then installs them root-owned and
-      # read-only in /opt/agent-plugins with a manifest. The agent loads only these. Needs sudo.
+      # Installs only what this agent's prompts need: of the resolved plugins, the ones their skills
+      # use plus the global extras and the default branch's per-prompt additions
+      # (.agents/prompts/<id>/config.yaml), fetched from public repos with no credentials. Builds
+      # the agent-skills plugin from the skills they declare (plus brain-page, the brain command,
+      # when brain is on) and, when the default branch has skills of its own, the repo-skills
+      # plugin, then installs them root-owned and read-only in /opt/agent-plugins with a manifest.
+      # The agent loads only these. Needs sudo.
       - name: Install plugins and skills
         env:
           PLUGINS: ${{ needs.prepare.outputs.plugins }}
           BRAIN_SKILLS_DIR: ${{ needs.prepare.outputs.brain == 'true' && format('{0}/brain/skills', runner.temp) || '' }}
-        run: agent-tsx agents/shared/install-plugins.ts
+        run: agent-tsx agents/shared/install-plugins.ts review
 
       # opencode reads /etc/opencode last, over any user, env or project config, so the provider,
       # its key ({env:OPENCODE_API_KEY}), the installed plugins' skill folders (from the manifest)

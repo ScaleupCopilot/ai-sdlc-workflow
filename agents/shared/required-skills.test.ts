@@ -5,7 +5,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { AGENTS_CONFIG_FILE } from "./agents-config";
+import { selectInstall } from "./agent-plugins";
+import { AGENTS_CONFIG_FILE, mergePlugins } from "./agents-config";
 import { checkRequiredSkills } from "./check-required-skills";
 import { PLUGIN_MANIFEST_FILE, type InstalledPlugin, type PluginManifest } from "./plugin-manifest";
 import { PROMPT_IDS, centralPromptPath, overrideFileName, type PromptId } from "./prompts";
@@ -14,8 +15,10 @@ import {
   SKILL_UNAVAILABLE_FILE,
   assertSkillsLoaded,
   clearSkillUnavailable,
+  promptSkills,
   qualifiedName,
   requiredSkillsBlock,
+  type RequiredSkill,
 } from "./required-skills";
 
 const tempDir = (prefix: string) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -49,8 +52,12 @@ const configDir = (files: Record<string, string> = {}): string => {
   return dir;
 };
 
-const check = (id: PromptId, plugins: InstalledPlugin[], options: { harness?: "claude" | "opencode"; configDir?: string } = {}) =>
-  checkRequiredSkills({ id, harness: options.harness ?? "claude", manifest: manifest(...plugins), configDir: options.configDir });
+const check = (
+  id: PromptId,
+  plugins: InstalledPlugin[],
+  options: { harness?: "claude" | "opencode"; configDir?: string; added?: RequiredSkill[] } = {},
+) =>
+  checkRequiredSkills({ id, harness: options.harness ?? "claude", manifest: manifest(...plugins), configDir: options.configDir, added: options.added });
 
 const problemsOf = (result: ReturnType<typeof check>): readonly string[] =>
   result.status === "failed" ? result.problems : [];
@@ -143,6 +150,43 @@ describe("checkRequiredSkills", () => {
   it("passes a prompt that requires no skills with no plugins at all", () => {
     assert.deepEqual(check("verify", []), { status: "ok", checked: [] });
   });
+
+  it("checks the consumer's declared skills after the central ones", () => {
+    const added = [{ plugin: "mattpocock-skills", skill: "tdd" }];
+    assert.deepEqual(check("plan", DEFAULT_INSTALL, { added }), { status: "ok", checked: ["compound-engineering:ce-plan", "mattpocock-skills:tdd"] });
+    assert.match(problemsOf(check("verify", [], { added })).join(), /mattpocock-skills:tdd: plugin mattpocock-skills is not installed/);
+  });
+
+  it("with a replacement prompt.md, checks only the declared skills", () => {
+    const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "Plan.\n" });
+    const added = [{ plugin: "mattpocock-skills", skill: "tdd" }];
+    assert.deepEqual(check("plan", without("compound-engineering"), { configDir: dir, added }), { status: "ok", checked: ["mattpocock-skills:tdd"] });
+    assert.equal(check("plan", without("mattpocock-skills"), { configDir: dir, added }).status, "failed");
+  });
+
+  it("checks each prompt with only the plugins selectInstall() gives its agent, on both harnesses", () => {
+    // The install keeps only the selected plugins; the check must still pass on that set.
+    const installed = (id: PromptId) => {
+      const { entries, agentSkills } = selectInstall(mergePlugins([]), [id], {});
+      const fetched = DEFAULT_INSTALL.filter((entry) => entries.some((selected) => selected.plugin === entry.name));
+      return agentSkills.length > 0 ? [...fetched, plugin("agent-skills", [...agentSkills])] : fetched;
+    };
+    for (const harness of ["claude", "opencode"] as const) {
+      for (const id of PROMPT_IDS) assert.equal(check(id, installed(id), { harness }).status, "ok", `${id} on ${harness}`);
+    }
+  });
+});
+
+describe("promptSkills", () => {
+  const tdd = { plugin: "mattpocock-skills", skill: "tdd" };
+  it("is the central skills then the declared ones, without repeats", () => {
+    assert.deepEqual(promptSkills("implement", { replaced: false, added: [tdd, { plugin: "mattpocock-skills", skill: "pr" }] }),
+      [...REQUIRED_SKILLS.implement, tdd]);
+  });
+  it("drops the central skills for a replaced prompt", () => {
+    assert.deepEqual(promptSkills("implement", { replaced: true, added: [tdd] }), [tdd]);
+    assert.deepEqual(promptSkills("implement", { replaced: true, added: [] }), []);
+  });
 });
 
 describe("check-required-skills CLI", () => {
@@ -195,6 +239,22 @@ describe("check-required-skills CLI", () => {
     assert.match(result.stderr, /opencode loads skills by bare name/);
   });
 
+  it("checks every comma-separated prompt with the consumer's declared skills from the resolved config", () => {
+    const dir = configDir({
+      [AGENTS_CONFIG_FILE]: JSON.stringify({
+        setup: null, harness: "claude", model: "m", plugins: [], brain: false, provider: null, baseBranch: "main",
+        codingStandardsFile: null, prompts: { "triage-dedupe": { plugins: [], skills: [{ plugin: "mattpocock-skills", skill: "tdd" }] } },
+      }),
+    });
+    const ok = runCli(["triage-format,triage-dedupe", "claude"], { AGENTS_CONFIG_DIR: dir, AGENT_PLUGINS_DIR: pluginsDir(DEFAULT_INSTALL) });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /triage-format prompt's required skills are installed .*agent-skills:build-ticket/);
+    assert.match(ok.stdout, /triage-dedupe prompt's required skills are installed .*mattpocock-skills:tdd/);
+    const failed = runCli(["triage-format,triage-dedupe", "claude"], { AGENTS_CONFIG_DIR: dir, AGENT_PLUGINS_DIR: pluginsDir(without("mattpocock-skills")) });
+    assert.equal(failed.status, 1);
+    assert.match(failed.reason, /triage-dedupe prompt needs skills .*\n.*mattpocock-skills:tdd: plugin mattpocock-skills is not installed/);
+  });
+
   it("skips when AGENTS_CONFIG_DIR holds a replacement prompt.md for the id", () => {
     const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT}}.\n" });
     const result = runCli(["plan", "claude"], { AGENTS_CONFIG_DIR: dir, AGENT_PLUGINS_DIR: pluginsDir([]) });
@@ -214,19 +274,19 @@ describe("check-required-skills CLI", () => {
 
 describe("requiredSkillsBlock", () => {
   it("names plugin:skill on claude and the bare name on opencode, with the concrete report path", () => {
-    const claude = requiredSkillsBlock("review", "claude", "/out/skill-unavailable.txt") ?? "";
+    const claude = requiredSkillsBlock(REQUIRED_SKILLS["review"], "claude", "/out/skill-unavailable.txt") ?? "";
     assert.match(claude, /^## Required skills\n/);
     assert.match(claude, /- `compound-engineering:ce-code-review`\n- `ponytail:ponytail-review`\n/);
     assert.match(claude, /Write `\/out\/skill-unavailable\.txt` with the name of each skill that did not load/);
     assert.match(claude, /then stop/);
     assert.match(claude, /These are the exact names to load on this runner: do not try other spellings of them or substitute other skills\./);
-    const opencode = requiredSkillsBlock("review", "opencode", "/out/skill-unavailable.txt") ?? "";
+    const opencode = requiredSkillsBlock(REQUIRED_SKILLS["review"], "opencode", "/out/skill-unavailable.txt") ?? "";
     assert.match(opencode, /- `ce-code-review`\n- `ponytail-review`\n/);
     assert.doesNotMatch(opencode, /compound-engineering:/);
   });
 
   it("is null for a prompt that requires no skills", () => {
-    for (const id of ["verify", "update-branch", "triage-dedupe"] as const) assert.equal(requiredSkillsBlock(id, "claude"), null);
+    for (const id of ["verify", "update-branch", "triage-dedupe"] as const) assert.equal(requiredSkillsBlock(REQUIRED_SKILLS[id], "claude"), null);
   });
 });
 

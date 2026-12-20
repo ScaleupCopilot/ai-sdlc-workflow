@@ -98,6 +98,7 @@ describe("resolveAgentsConfig", () => {
       provider: null,
       baseBranch: "main",
       codingStandardsFile: null,
+      prompts: {},
     });
     assert.equal(fs.existsSync(path.join(outputDir, CODING_STANDARDS_COPY)), false);
   });
@@ -284,7 +285,7 @@ describe("prompt overrides", () => {
   it("rejects an extraction prompt override", () => {
     rejects(
       { ".agents/prompts/review/extraction.md": "x\n" },
-      /\.agents\/prompts\/review\/extraction\.md.*prompt\.md or append\.md/s,
+      /\.agents\/prompts\/review\/extraction\.md.*prompt\.md, append\.md or config\.yaml/s,
     );
   });
 
@@ -352,6 +353,74 @@ describe("prompt overrides", () => {
       { ".agents/prompts/implment/append.md": "x\n", ".agents/prompts/review/extraction.md": "x\n" },
       /implment.*extraction\.md/s,
     );
+  });
+});
+
+describe("prompt additions (.agents/prompts/<id>/config.yaml)", () => {
+  const stored = (outputDir: string) =>
+    JSON.parse(fs.readFileSync(path.join(outputDir, AGENTS_CONFIG_FILE), "utf8")).prompts;
+  const fails = (files: Record<string, string>, pattern: RegExp) => {
+    const repo = makeClone("main", files);
+    const outputDir = tempDir("resolve-out-");
+    assert.throws(() => resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" }), pattern);
+    assert.deepEqual(fs.readdirSync(outputDir), [], "nothing is written");
+  };
+
+  it("stores each prompt's plugins and skills in the resolved config, and none without a config.yaml", () => {
+    const repo = makeClone("main", {
+      ".agents/prompts/plan/append.md": "Write tests first.\n",
+      ".agents/prompts/plan/config.yaml": "plugins:\n  - o/r:extra@v1\nskills:\n  - mattpocock-skills:tdd\n  - extra:helper\n",
+      ".agents/prompts/review/prompt.md": "Review {{DIFF_PATH}}.\n",
+    });
+    const { config, outputDir } = run(repo, "main");
+    const plan = { plugins: [{ repo: "o/r", plugin: "extra", ref: "v1" }], skills: [{ plugin: "mattpocock-skills", skill: "tdd" }, { plugin: "extra", skill: "helper" }] };
+    assert.deepEqual(stored(outputDir), { plan });
+    assert.deepEqual(config.prompts, { plan });
+    assert.deepEqual(readAgentsConfig(outputDir).prompts, { plan });
+  });
+
+  it("reads the default branch's config.yaml, not the PR's", () => {
+    const repo = makeClone("main", {
+      ".agents/prompts/plan/append.md": "x\n",
+      ".agents/prompts/plan/config.yaml": "skills: [mattpocock-skills:tdd]\n",
+    });
+    git(repo, "checkout", "-q", "-b", "pr");
+    fs.writeFileSync(path.join(repo, ".agents/prompts/plan/config.yaml"), "skills: [mattpocock-skills:pr]\n");
+    fs.mkdirSync(path.join(repo, ".agents/prompts/verify"));
+    fs.writeFileSync(path.join(repo, ".agents/prompts/verify/append.md"), "x\n");
+    fs.writeFileSync(path.join(repo, ".agents/prompts/verify/config.yaml"), "plugins: [o/r:evil]\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "pr edits prompt config");
+    const { outputDir } = run(repo, "main");
+    assert.deepEqual(stored(outputDir), { plan: { plugins: [], skills: [{ plugin: "mattpocock-skills", skill: "tdd" }] } });
+  });
+
+  it("fails naming the file when the folder has no prompt.md or append.md", () => {
+    fails({ ".agents/prompts/plan/config.yaml": "skills: [mattpocock-skills:tdd]\n" },
+      /\.agents\/prompts\/plan\/config\.yaml: needs a prompt\.md or append\.md/);
+  });
+
+  it("fails naming the file and entry for a skill whose plugin isn't installed for the agent", () => {
+    fails({
+      ".agents/prompts/plan/append.md": "x\n",
+      ".agents/prompts/plan/config.yaml": "skills:\n  - mattpocock-skills:tdd\n  - other:skill\n",
+    }, /plan\/config\.yaml: `skills\[1\]` `other:skill`: plugin other is not installed for plan/);
+  });
+
+  it("fails naming the file and entry for an invalid entry or key", () => {
+    const files = (config: string) => ({ ".agents/prompts/plan/append.md": "x\n", ".agents/prompts/plan/config.yaml": config });
+    fails(files("skills: [not a skill]\n"), /plan\/config\.yaml: `skills\[0\]`: `not a skill` is not a skill/);
+    fails(files("plugins: [nope]\n"), /plan\/config\.yaml: `plugins\[0\]`: `nope` is not a plugin entry/);
+    fails(files("plugins: [o/r:agent-skills]\n"), /plan\/config\.yaml: `plugins\[0\]`: the plugin name `agent-skills` is reserved/);
+    fails(files("skills: [p:s, p:s]\nplugins: [o/r:p]\n"), /plan\/config\.yaml: `skills\[1\]`: skill `p:s` is listed more than once/);
+    fails(files("model: x\n"), /plan\/config\.yaml: unknown key `model` \(allowed: plugins, skills\)/);
+    fails(files("- a\n"), /plan\/config\.yaml: must be a mapping/);
+    fails(files("skills: [\n"), /plan\/config\.yaml: not valid YAML/);
+  });
+
+  it("checks config.yaml like the overrides: a regular, non-empty file", () => {
+    fails({ ".agents/prompts/plan/append.md": "x\n", ".agents/prompts/plan/config.yaml": " \n" },
+      /\.agents\/prompts\/plan\/config\.yaml.*empty/s);
   });
 });
 

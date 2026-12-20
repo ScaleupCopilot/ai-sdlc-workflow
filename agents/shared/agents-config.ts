@@ -7,6 +7,8 @@
 // the resolver needs the parser (parse-agents-config.ts).
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { PromptId } from "./prompts";
+import type { RequiredSkill } from "./required-skills";
 
 export const DEFAULT_MODEL = "claude-opus-4-8";
 
@@ -93,6 +95,20 @@ export const parsePluginEntry = (text: string): PluginEntry | null => {
   return { repo, plugin, ref: ref ?? null };
 };
 
+/** How a skill is written in a prompt's `config.yaml`, for error messages and docs. */
+export const SKILL_REF_FORMAT = "<plugin>:<skill>";
+
+const SKILL_REF = new RegExp(String.raw`^(${PLUGIN_NAME_PATTERN}):(${PLUGIN_NAME_PATTERN})$`);
+
+/** Parses `<plugin>:<skill>`, or returns null when the text is not in that form. */
+export const parseSkillRef = (text: string): RequiredSkill | null => {
+  const match = SKILL_REF.exec(text);
+  if (!match) return null;
+  const [, plugin, skill] = match;
+  if ([plugin, skill].some((part) => part === "." || part === "..")) return null;
+  return { plugin, skill };
+};
+
 /** An entry in its config form, `<owner>/<repo>:<plugin>[@<ref>]`. */
 export const formatPluginEntry = (entry: PluginEntry): string =>
   `${entry.repo}:${entry.plugin}${entry.ref ? `@${entry.ref}` : ""}`;
@@ -125,6 +141,19 @@ export const mergePlugins = (extras: readonly PluginEntry[]): PluginEntry[] => {
   const requiredNames = new Set(REQUIRED_PLUGINS.map((entry) => entry.plugin));
   return [...required, ...extras.filter((entry) => !requiredNames.has(entry.plugin))];
 };
+
+/**
+ * What a consumer adds for one prompt in `.agents/prompts/<id>/config.yaml`: plugins installed for
+ * that agent only (a name already in the list replaces that entry for this agent), and skills the
+ * prompt requires, checked before the run and named in its "Required skills" block.
+ */
+export interface PromptAdditions {
+  readonly plugins: readonly PluginEntry[];
+  readonly skills: readonly RequiredSkill[];
+}
+
+/** The consumer's additions by prompt id; an id without a `config.yaml` has no entry. */
+export type PromptAdditionsMap = Readonly<Partial<Record<PromptId, PromptAdditions>>>;
 
 /** The base branch when no resolved config exists and BASE_BRANCH is unset. */
 export const DEFAULT_BASE_BRANCH = "main";
@@ -177,6 +206,8 @@ export interface ResolvedAgentsConfig extends AgentsSettings {
    * from, because the workflow moves the resolver's output to a root-owned directory.
    */
   readonly codingStandardsFile: string | null;
+  /** The consumer's per-prompt additions (`.agents/prompts/<id>/config.yaml`). */
+  readonly prompts: PromptAdditionsMap;
 }
 
 export const defaultSettings = (): AgentsSettings => ({
@@ -198,6 +229,27 @@ export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string | 
 
 export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
+
+/** Resolved per-prompt additions: each a plugin list and a list of `{ plugin, skill }`. */
+const checkPromptAdditions = (value: unknown): PromptAdditionsMap | null => {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return null;
+  const result: Partial<Record<string, PromptAdditions>> = {};
+  for (const [id, additions] of Object.entries(value)) {
+    if (!/^[a-z][a-z-]*$/.test(id) || !isRecord(additions) || Object.keys(additions).length !== 2) return null;
+    const plugins = checkPlugins(additions.plugins);
+    if (!plugins || !Array.isArray(additions.skills)) return null;
+    const skills: RequiredSkill[] = [];
+    for (const item of additions.skills) {
+      if (!isRecord(item) || Object.keys(item).length !== 2 || typeof item.plugin !== "string" || typeof item.skill !== "string") return null;
+      const parsed = parseSkillRef(`${item.plugin}:${item.skill}`);
+      if (!parsed || parsed.plugin !== item.plugin || parsed.skill !== item.skill) return null;
+      skills.push(parsed);
+    }
+    result[id] = { plugins, skills };
+  }
+  return result as PromptAdditionsMap;
+};
 
 /** A resolved plugin list: entries that round-trip through the config form, names unique. */
 const checkPlugins = (value: unknown): PluginEntry[] | null => {
@@ -249,6 +301,8 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     provider = { name: value.name, baseUrl: value.baseUrl };
   }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
+  const prompts = checkPromptAdditions(record.prompts);
+  if (!prompts) throw bad("prompts");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
   }
@@ -262,6 +316,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     baseBranch: record.baseBranch,
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),
+    prompts,
   };
 };
 
@@ -280,6 +335,7 @@ export const readAgentsConfig = (
       ...defaultSettings(),
       baseBranch: env.BASE_BRANCH || DEFAULT_BASE_BRANCH,
       codingStandardsFile: null,
+      prompts: {},
     };
   }
   const file = path.join(dir, AGENTS_CONFIG_FILE);
@@ -299,6 +355,13 @@ export const readAgentsConfig = (
   }
   return checkResolved(parsed, dir);
 };
+
+/**
+ * The per-prompt additions in `dir`'s resolved config; none when there is no `dir` or the dir has
+ * no resolved config (a prompt-only config dir, as in tests). resolvePrompt() reads it.
+ */
+export const readPromptAdditions = (dir: string | undefined): PromptAdditionsMap =>
+  dir && fs.existsSync(path.join(dir, AGENTS_CONFIG_FILE)) ? readAgentsConfig(dir).prompts : {};
 
 /**
  * The `{{PROJECT_DOCS}}` prompt argument: the docs an agent should read. The conventions are
