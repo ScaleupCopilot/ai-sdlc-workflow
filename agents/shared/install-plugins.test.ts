@@ -504,6 +504,15 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     assert.equal(fs.readFileSync(path.join(copied, "SKILL.md"), "utf8"), "# linked");
   });
 
+  it("installs from a read-only skills folder, as /opt/agent-code/skills is, and removes its scratch folder", () => {
+    const agentSkills = sources({ brain: false });
+    execFileSync("chmod", ["-R", "a-w", agentSkills.localSkillsDir]);
+    const options = installOptions({ agentSkills }, []);
+    const manifest = installPlugins(options);
+    assert.deepEqual(only(manifest.plugins).skills, ["build-feature-map", "build-ticket", "find-docs"]);
+    assert.equal(fs.existsSync(options.workDir), false, "the scratch folder is removed");
+  });
+
   it("installs from this repo's skills folder, where the vendored find-docs pins the ctx7 CLI", () => {
     const localSkillsDir = path.resolve(import.meta.dirname, "../../skills");
     const { manifest } = install({ agentSkills: { brainSkillsDir: null, localSkillsDir } });
