@@ -5,12 +5,12 @@ category: decision
 status: active
 tags: [consumers, setup, releases]
 created: "2026-12-16T14:27:13"
-updated: "2026-12-19T14:35:14"
+updated: "2026-12-20T17:36:39"
 ---
 
 <!-- compiled_truth -->
 ## Decision
-`npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`, run inside a consumer repo, writes one wrapper workflow ("shim") per selected agent, seeds `.agents/` with starter files, creates every label in `setup/manifest.mjs`, and reports (and can ask for) the App, the `AGENT_APP_CLIENT_ID` variable and the two secrets.
+`npx github:ScaleupCopilot/ai-sdlc-workflow#v1 setup`, run inside a consumer repo, writes one wrapper workflow ("shim") per selected agent, seeds `.agents/` with starter files, creates every label in `setup/manifest.mjs`, and reports (and can ask for) the App, the `AGENT_APP_CLIENT_ID` variable and the two secrets: `AGENT_APP_PRIVATE_KEY` and the chosen harness's agent secret (`CLAUDE_CODE_OAUTH_TOKEN` or `OPENCODE_API_KEY`; see [[setup-cli-harness-choice]]).
 
 - **Pin:** shims call `@v<major>` by default, or `@v<major>.<minor>` with `--pin minor`. The version comes from `package.json`, so a release must bump `version` and move both floating tags (see `docs/RELEASING.md`). The user chose this over pinning the exact `vX.Y.Z`.
 - **SHA pins are kept:** a shim whose central refs are all commit SHAs is skipped on a run without `--ref` ("pinned to a commit; pass --ref to change it"). Only an explicit `--ref` moves it, so a Dependabot-maintained exact pin is never silently loosened to a floating tag.
@@ -72,4 +72,10 @@ updated: "2026-12-19T14:35:14"
   kind: decision
   summary: "Re-running setup at #v2 migrates an existing .agents/config.yaml plugins: list (the only edit setup makes to an existing config): the three former required IDs are deleted, context7 is rewritten to the new form, and a list left holding only the former defaults loses the key so the central SHA pins apply; plugins: [] when only required ones were listed; unknown @ IDs and flow lists are left with a warning. Line-based, comment-preserving, idempotent."
   source: "issue #45"
+  affects: [consumer-setup-command]
+
+- time: 2026-12-20T17:36:39
+  kind: decision
+  summary: The agent secret setup checks now depends on the harness
+  source: "PR #60"
   affects: [consumer-setup-command]
