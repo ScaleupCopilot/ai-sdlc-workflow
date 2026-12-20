@@ -7,6 +7,8 @@ follow it to plan this issue. Pass it the issue number and title above as the
 feature description. Do this before any other exploration: the skill decides how
 to research and structure the plan.
 
+If the `compound-engineering:ce-plan` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no assessment, no plan).
+
 You are running headless in a CI pipeline (no person is watching), so treat this
 as ce-plan's **pipeline mode**:
 

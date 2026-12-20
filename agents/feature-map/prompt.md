@@ -4,6 +4,8 @@ Update the feature map for PR #{{PR_NUMBER}}.
 
 Run the `build-feature-map` skill in **update mode**. It is installed on this runner. Do not switch to create mode unless the skill requires it because the synced commit is missing from history.
 
+If the `build-feature-map` skill does not load, stop: write one line to `{{FAILURE_FILE}}` naming the skill that did not load, and do not produce the task's output (no feature-map edits, no commits).
+
 You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # RULES
