@@ -615,6 +615,23 @@ describe("installPlugins: the generated repo-skills plugin", () => {
   });
 });
 
+describe("checkRepoSkills", () => {
+  const file = (filePath: string, content = "") => ({ path: filePath, executable: false, content });
+  const skill = (files = [file("SKILL.md")], name = "one") => ({ name, description: "d", source: `.claude/skills/${name}`, files });
+  const rejects: [string, unknown, RegExp][] = [
+    ["a wrong version", { version: 2, skills: [] }, /version must be 1/],
+    ["a skill listed twice", { version: 1, skills: [skill(), skill()] }, /skill one is listed twice/],
+    ["a file listed twice", { version: 1, skills: [skill([file("SKILL.md"), file("SKILL.md")])] }, /file SKILL\.md is listed twice/],
+    ["content that is not base64", { version: 1, skills: [skill([file("SKILL.md", "not base64!")])] }, /content must be base64/],
+    ["a path that is both a file and a folder", { version: 1, skills: [skill([file("SKILL.md"), file("a"), file("a/b")])] }, /a is both a file and a folder/],
+    ["a skill without SKILL.md", { version: 1, skills: [skill([file("notes.md")])] }, /one: has no SKILL\.md/],
+    ["an empty description", { version: 1, skills: [{ ...skill(), description: " " }] }, /description must be a non-empty string/],
+  ];
+  for (const [what, value, pattern] of rejects) {
+    it(`rejects ${what}`, () => assert.throws(() => checkRepoSkills(value), pattern));
+  }
+});
+
 describe("readRepoSkillsFile", () => {
   it("is null with no config dir or no repo-skills.json, and fails closed on a malformed one", () => {
     assert.equal(readRepoSkillsFile(undefined), null);

@@ -150,8 +150,12 @@ export const REPO_SKILLS_HEADING = "## Repository skills";
 /** Longest description quoted in the block; the Skill tool shows the agent the full one. */
 const MAX_DESCRIPTION_CHARS = 300;
 
+/**
+ * One line of description text, safe to put in a prompt: sandcastle fills every `{{ name }}` with
+ * no escape and fails the run on an unknown name, so every `{{` and `}}` gets a space (`{ {`).
+ */
 const oneLine = (text: string): string => {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = text.replace(/\s+/g, " ").trim().replace(/\{(?=\{)/g, "{ ").replace(/\}(?=\})/g, "} ");
   return flat.length > MAX_DESCRIPTION_CHARS ? `${flat.slice(0, MAX_DESCRIPTION_CHARS - 1)}…` : flat;
 };
 

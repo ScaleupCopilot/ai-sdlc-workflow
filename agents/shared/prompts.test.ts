@@ -268,6 +268,18 @@ describe("repository skills block", () => {
     assert.doesNotMatch(text, new RegExp(REQUIRED_SKILLS_HEADING));
   });
 
+  it("breaks up {{ }} in a description, so sandcastle sees no placeholder", () => {
+    const dir = configDir({
+      [REPO_SKILLS_FILE]: JSON.stringify({
+        version: 1,
+        skills: [{ name: "vue", description: "Renders {{ message }} and {{{raw}}} templates.", source: ".claude/skills/vue", files: [{ path: "SKILL.md", executable: false, content: "" }] }],
+      }),
+    });
+    const text = read(resolvePrompt("verify", { required: [], configDir: dir, harness: "claude" }));
+    assert.equal(placeholdersIn(text).size, placeholdersIn(central("verify")).size);
+    assert.match(text, /Renders \{ \{ message \} \} and \{ \{ \{raw\} \} \} templates/);
+  });
+
   it("adds nothing when the repo has no skills", () => {
     assert.equal(read(resolvePrompt("verify", { required: [], configDir: configDir(), harness: "claude" })), central("verify"));
   });

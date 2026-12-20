@@ -620,7 +620,9 @@ Rules:
   ../.agents/skills`); it is read once.
 - **Names are unique.** A skill name in two of the folders fails. On opencode, where skill names
   are bare, a repo skill with the name of a required skill (`ce-plan`, say) fails the "Check
-  required skills" step.
+  required skills" step; rename your skill.
+- **Descriptions are quoted in the prompt.** A `{{` or `}}` in a description is listed as `{ {`
+  or `} }`, because sandcastle would read it as a placeholder.
 - **Copies of the built-in skills are skipped.** `build-ticket`, `build-feature-map`,
   `find-docs`, and the `brain-*` skills when `brain` is on, come from the workflow's pinned
   copies in `agent-skills`. A repo copy of one (from `setup --skills-only`, say) is skipped,

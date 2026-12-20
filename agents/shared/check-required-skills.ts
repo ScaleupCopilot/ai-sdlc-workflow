@@ -23,6 +23,7 @@ import { agentsConfigDir, HARNESS_NAMES, isHarness, readAgentsConfig, type Harne
 import { fail } from "./common";
 import { agentPluginsDir, readPluginManifest, type PluginManifest } from "./plugin-manifest";
 import { consumerOverridePath, isPromptId, overrideFileName, PROMPT_IDS, type PromptId } from "./prompts";
+import { REPO_SKILL_FOLDERS, REPO_SKILLS_PLUGIN } from "./repo-skills";
 import { harnessSkillName, qualifiedName, REQUIRED_SKILLS } from "./required-skills";
 
 export interface CheckRequiredSkillsInput {
@@ -62,9 +63,13 @@ export const checkRequiredSkills = ({ id, harness, manifest, configDir }: CheckR
     if (harness === "opencode") {
       const providers = manifest.plugins.filter((candidate) => candidate.skills.includes(required.skill));
       if (providers.length > 1) {
+        // repo-skills is generated from the repo's own skill folders, not listed in `plugins:`.
+        const fix = providers.some((candidate) => candidate.name === REPO_SKILLS_PLUGIN)
+          ? `rename the repo's own \`${required.skill}\` skill (in ${REPO_SKILL_FOLDERS.join(", ")}) on the default branch`
+          : "remove the extra plugin from `plugins:`";
         problems.push(
           `${name}: opencode loads skills by bare name, and ${providers.length} installed plugins provide ` +
-            `\`${required.skill}\` (${providers.map((candidate) => candidate.name).join(", ")}); remove the extra plugin from \`plugins:\``,
+            `\`${required.skill}\` (${providers.map((candidate) => candidate.name).join(", ")}); ${fix}`,
         );
         continue;
       }

@@ -516,6 +516,25 @@ describe("repo skills", () => {
       fails({ ".claude/skills/one/SKILL.md": skillMd("one"), ".claude/skills/one/big.txt": "x".repeat(MAX_REPO_SKILLS_BYTES) },
         /over the 2 MiB limit/));
 
+    it("when SKILL.md is not UTF-8 text", () =>
+      fails({ ".claude/skills/one/notes.md": "x\n" }, /skill `\.claude\/skills\/one`: SKILL\.md is not UTF-8 text/,
+        (upstream) => fs.writeFileSync(path.join(upstream, ".claude/skills/one/SKILL.md"), Buffer.from([0xff, 0xfe, 0x00]))));
+
+    it("when a skill holds a submodule, or a skills folder holds one as a skill", () => {
+      // A nested repository, which `git add` records as a gitlink (a submodule entry).
+      const commitWith = (files: Record<string, string>, where: string) =>
+        makeClone("main", files, (upstream) => {
+          const nested = path.join(upstream, where);
+          fs.mkdirSync(nested, { recursive: true });
+          git(nested, "init", "-q");
+          git(nested, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "n");
+        });
+      assert.throws(() => run(commitWith({ ".claude/skills/one/SKILL.md": skillMd("one") }, ".claude/skills/one/vendor"), "main"),
+        /skill `\.claude\/skills\/one`: vendor is a submodule, which a skill can't hold/);
+      assert.throws(() => run(commitWith({ ".claude/skills/README.md": "x\n" }, ".claude/skills/sub"), "main"),
+        /`\.claude\/skills\/sub`: a skill can't be a submodule/);
+    });
+
     it("naming every bad skill at once", () =>
       fails({ ".claude/skills/one/notes.md": "x\n", ".agents/skills/two/SKILL.md": "# two\n" },
         /`\.claude\/skills\/one`: has no SKILL\.md.*`\.agents\/skills\/two`: SKILL\.md must start/s));
