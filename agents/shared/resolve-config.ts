@@ -7,7 +7,8 @@
 // It reads `.agents/config.yaml` and `.agents/CODING_STANDARDS.md` from the git objects of
 // AGENTS_CONFIG_REF (default `origin/<DEFAULT_BRANCH>`), never from the working tree, which
 // under pull_request_target is the PR head. It writes AGENTS_CONFIG_FILE (plus the standards
-// copy) to OUTPUT_DIR, and `base_branch`, `harness`, `setup`, `plugins` and `brain` to $GITHUB_OUTPUT.
+// copy, any prompt overrides and, when the repo has skills, REPO_SKILLS_FILE) to OUTPUT_DIR,
+// and `base_branch`, `harness`, `setup`, `plugins` and `brain` to $GITHUB_OUTPUT.
 // The workflow must then copy OUTPUT_DIR's files into a root-owned directory and set
 // AGENTS_CONFIG_DIR to it before any PR code (such as the setup command) runs.
 import { execFileSync } from "node:child_process";
@@ -19,9 +20,12 @@ import {
   AGENTS_CONFIG_FILE,
   CODING_STANDARDS_COPY,
   formatPluginEntry,
+  isAgentSkillsName,
   type ResolvedAgentsConfig,
 } from "./agents-config";
 import { parseAgentsConfig } from "./parse-agents-config";
+import { readRepoSkills } from "./read-repo-skills";
+import { readRepoSkillsFile, REPO_SKILLS_FILE } from "./repo-skills";
 import {
   MAX_OVERRIDE_BYTES,
   OVERRIDE_FILE_PREFIX,
@@ -208,6 +212,13 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   const standards = readAtRef(repoDir, ref, STANDARDS_PATH);
   const hasStandards = standards !== null;
   const overrides = readPromptOverrides(repoDir, ref);
+  // A repo copy of a skill agent-skills already installs (from `setup --skills-only`) is skipped:
+  // the workflow's pinned copy is the one the prompts are written for, and on opencode two skills
+  // with one bare name would fail the required-skill check.
+  const { repoSkills, ignored } = readRepoSkills(repoDir, ref, (name) => isAgentSkillsName(name, settings.brain));
+  for (const source of ignored) {
+    console.log(`::notice title=Repo skill skipped::${source} is skipped: the workflow installs its own copy of that skill in the agent-skills plugin.`);
+  }
 
   fs.mkdirSync(outputDir, { recursive: true });
   // Flat names only (handoff.sh carries top-level files), built from validated ids, never raw paths.
@@ -216,6 +227,13 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   }
   for (const { id, file, content } of overrides) {
     fs.writeFileSync(path.join(outputDir, overrideFileName(id, file)), content);
+  }
+  // Only when the repo has skills, so a repo without any runs exactly as before.
+  const skillsPath = path.join(outputDir, REPO_SKILLS_FILE);
+  if (repoSkills.skills.length > 0) {
+    fs.writeFileSync(skillsPath, JSON.stringify(repoSkills));
+  } else {
+    fs.rmSync(skillsPath, { force: true });
   }
   const copyPath = path.join(outputDir, CODING_STANDARDS_COPY);
   if (hasStandards) {
@@ -273,11 +291,13 @@ if (isCli) {
     const overrides = fs
       .readdirSync(outputDir())
       .filter((name) => name.startsWith(OVERRIDE_FILE_PREFIX)).length;
+    const repoSkills = readRepoSkillsFile(outputDir())?.skills ?? [];
     console.log(
       `Agent settings from ${config.baseBranch}: harness ${config.harness}, model ${config.model}, ` +
         `${config.plugins.length} plugin(s), brain ${config.brain ? "on" : "off"}, ` +
         `setup ${config.setup ? "set" : "none"}, coding standards ${config.codingStandardsFile ? "found" : "none"}, ` +
-        `${overrides} prompt override file(s).`,
+        `${overrides} prompt override file(s), ${repoSkills.length} repo skill(s)` +
+        `${repoSkills.length ? `: ${repoSkills.map((skill) => skill.source).join(", ")}` : ""}.`,
     );
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, security, consumers]
 created: "2026-12-16T12:11:28"
-updated: "2026-12-20T16:52:05"
+updated: "2026-12-20T12:27:57"
 ---
 
 <!-- compiled_truth -->
@@ -64,3 +64,9 @@ Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per
   summary: "Four large placeholders now carry a file PATH, not inline content: DIFF_TO_MAIN->DIFF_PATH, PR_COMMENTS_JSON->PR_COMMENTS_PATH, ISSUE_BODY->ISSUE_BODY_PATH, ISSUE_CONTEXT->ISSUE_CONTEXT_PATH. The agent reads the file, so a big diff/issue can't overflow opencode's 128 KiB argv limit (opencode passes the whole prompt as one arg; claude/codex/pi/cursor use stdin). Old inline names keep resolving for one release via RENAMED_PLACEHOLDERS in prompts.ts (required satisfied by old-or-new name, old names stay allowed, deprecation ::warning::); scripts pass both the path and the old inline value so old-name overrides substitute as before. Removed next release -> old name then errors naming the replacement."
   source: "issue #30; docs/plans/2026-12-20-feat-pass-large-prompt-context-as-files-plan.md"
   affects: [per-repo-prompt-overrides]
+
+- time: 2026-12-20T12:27:57
+  kind: note
+  summary: "Consumer repo skills (#46) ride the same settings path: repo-skills.json in AGENTS_CONFIG_DIR; see repo-skills-from-default-branch."
+  source: "issue #46"
+  affects: [per-repo-prompt-overrides, repo-skills-from-default-branch]

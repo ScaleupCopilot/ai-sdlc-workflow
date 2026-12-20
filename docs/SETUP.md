@@ -273,7 +273,9 @@ deletes `.sandcastle/.env`, `.claude/`, `opencode.json`, `opencode.jsonc`,
 command could write. So the repo can't change the agent's own settings or plant
 a skill that the agent would load in place of a plugin's. The agent loads
 plugins and skills only from the root-owned `/opt/agent-plugins`, and Claude
-Code reads no user settings (`--setting-sources project,local`).
+Code reads no user settings (`--setting-sources project,local`). The repo's
+own committed skills still reach the agent, read from the default branch in
+the prepare job and installed there as `repo-skills` (see "Repository skills").
 
 **No `sudo` from the setup command on.** The agent job deletes the runner's
 passwordless `sudo` grant in `/etc/sudoers.d/`, and fails if `sudo -n true`
@@ -499,8 +501,8 @@ plugins:
 The form is `<owner>/<repo>:<plugin>[@<ref>]`. `<plugin>` is the plugin's name in the
 marketplace, which is also the prefix of its skills (`compound-engineering:ce-plan`). Without a
 ref, the run fetches the repo's default branch, so a pinned SHA is the safer choice. Two entries
-with the same plugin name fail the run, and so does the name `agent-skills`, which the workflow
-uses itself (below).
+with the same plugin name fail the run, and so do the names `agent-skills` and `repo-skills`,
+which the workflow uses itself (below).
 
 **Required plugins and extras.** The agents' prompts depend on three plugins, so every run
 installs them, at the commits this repo pins:
@@ -552,6 +554,9 @@ vendored `build-ticket`, `build-feature-map` and `find-docs` skills. The prompts
 CLI (pinned, through `npx`) in Bash, so it works on both harnesses. It needs no API key; runs
 use Context7's anonymous rate limits.
 
+Last, when your default branch has skills of its own, the step builds `repo-skills` from them
+(see "Repository skills" below).
+
 **How each harness loads them.** Claude Code gets one `--plugin-dir` per installed plugin, so a
 plugin's skills, MCP servers, hooks and commands all load. opencode gets each plugin's skill
 folders in `skills.paths` and loads **only the skills**. MCP servers, hooks and commands load
@@ -582,6 +587,50 @@ doesn't skip it.
 The agent's prompt ends with a "Required skills" block that names the same skills. If one still
 won't load when the agent runs, the agent writes `skill-unavailable.txt` and stops. The run
 fails with the agent's reason, and nothing is posted. A replaced `prompt.md` gets no block.
+
+### Repository skills
+
+Skills you commit to your repo reach the agents too. Put each in its own folder, with a
+`SKILL.md`, under any of:
+
+- `.claude/skills/<name>/` (where `setup --skills-only` and Claude Code put them)
+- `.agents/skills/<name>/`
+- `.opencode/skills/<name>/`
+
+Every run installs them, root-owned and read-only, as one more plugin, `repo-skills`, next to the
+others in `/opt/agent-plugins`, and both harnesses load them: Claude Code as
+`repo-skills:<name>`, opencode by bare name. The agent's prompt lists them, with their
+descriptions, under "Repository skills" and tells the agent to use one when it fits the task.
+That includes a replaced `prompt.md`. A repo with no skills runs exactly as before. There is no
+setting to turn this off: to keep a skill away from the agents, move it out of these folders.
+
+Rules:
+
+- **Default branch only.** The skills are read in the prepare job from the default branch's git
+  objects, like `.agents/`. A PR that adds or edits a skill runs with the default branch's
+  version, or without it. The change applies once it is merged. The workspace `.claude`,
+  `.opencode` and `.agents/skills` are still deleted before the agent runs.
+- **A valid `SKILL.md`.** It starts with YAML frontmatter holding `name`, equal to the folder
+  name, and a non-empty `description`. The name is lowercase letters and digits in
+  hyphen-separated words, at most 64 characters (both harnesses' rule). Other files and folders
+  in the skill come along; the executable bit is kept.
+- **Symlinks stay inside the skill.** A symlink in a skill is copied as the file or folder it
+  points at, which must be in that skill's folder. A skill folder can't itself be a symlink. A
+  whole skills folder may be a symlink to another of the three (`.claude/skills ->
+  ../.agents/skills`); it is read once.
+- **Names are unique.** A skill name in two of the folders fails. On opencode, where skill names
+  are bare, a repo skill with the name of a required skill (`ce-plan`, say) fails the "Check
+  required skills" step; rename your skill.
+- **Descriptions are quoted in the prompt.** A `{{` or `}}` in a description is listed as `{ {`
+  or `} }`, because sandcastle would read it as a placeholder.
+- **Copies of the built-in skills are skipped.** `build-ticket`, `build-feature-map`,
+  `find-docs`, and the `brain-*` skills when `brain` is on, come from the workflow's pinned
+  copies in `agent-skills`. A repo copy of one (from `setup --skills-only`, say) is skipped,
+  unchecked, with a notice in the prepare log.
+- **Mistakes fail every agent.** A missing or invalid `SKILL.md`, a symlink out of its skill, a
+  submodule, a duplicate name, or more than 2 MiB of skill files in total fails the prepare step
+  of every agent. The status comment names each bad skill. Files directly in a skills folder
+  (a `README.md`) are ignored.
 
 ### Running on opencode
 
@@ -717,15 +766,16 @@ Rules:
    Re-adding the label alone won't help.
 2. The resolver writes `agents-config.json` (and `agents-coding-standards.md`
    when the repo has standards) into the prepare artifact, plus one
-   `agent-prompt.<id>.<file>.md` per prompt override. Its outputs
+   `agent-prompt.<id>.<file>.md` per prompt override, and `repo-skills.json` when the
+   default branch has skills (see "Repository skills"). Its outputs
    (`base_branch`, `harness`, `setup`, `plugins`, `brain`) become prepare's job outputs.
-3. The agent job copies the settings files and prompt overrides into a
+3. The agent job copies the settings files, prompt overrides and repo skills into a
    root-owned, read-only `/opt/agents-config` and sets `AGENTS_CONFIG_DIR` for
    its steps.
 4. It checks that the harness's secret is set, then, in this order:
    "Install Claude Code" (and opencode on `harness: opencode`), "Check out brain
    tools" and "Install brain tools" when `brain` is on, "Install plugins and
-   skills" (the required plugins, the extras and `agent-skills`), "Write
+   skills" (the required plugins, the extras, `agent-skills` and `repo-skills`), "Write
    opencode config" on opencode, and "Check required skills". Only then does it
    check out the consumer code, drop `sudo` and run the `setup` command (skipped
    when empty). After the setup command, "Remove repo-supplied agent settings"

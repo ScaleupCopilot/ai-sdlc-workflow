@@ -191,6 +191,13 @@ describe("parseAgentsConfig", () => {
     );
   });
 
+  it("rejects the reserved plugin name repo-skills, which the install step generates from the repo's skills", () => {
+    assert.throws(
+      () => parseAgentsConfig("plugins:\n  - o/m:repo-skills\n"),
+      /`plugins\[0\]`.*`repo-skills` is reserved/s,
+    );
+  });
+
   it("rejects the reserved plugin name agent-skills, which the install step generates", () => {
     assert.throws(
       () => parseAgentsConfig("plugins:\n  - a/one:ponytail\n  - o/m:agent-skills@v1\n"),

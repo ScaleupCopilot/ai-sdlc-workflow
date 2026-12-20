@@ -17,6 +17,7 @@ import {
   readAgentsConfig,
 } from "./agents-config";
 import { MAX_OVERRIDE_BYTES, OVERRIDE_FILE_PREFIX, overrideFileName } from "./prompts";
+import { MAX_REPO_SKILLS_BYTES, REPO_SKILLS_FILE, checkRepoSkills, type RepoSkills } from "./repo-skills";
 import { parseGithubOutput, resolveAgentsConfig } from "./resolve-config";
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -351,6 +352,192 @@ describe("prompt overrides", () => {
       { ".agents/prompts/implment/append.md": "x\n", ".agents/prompts/review/extraction.md": "x\n" },
       /implment.*extraction\.md/s,
     );
+  });
+});
+
+describe("repo skills", () => {
+  const skillMd = (name: string, description = `Use ${name} for things.`) =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
+  const readSkills = (outputDir: string): RepoSkills | null => {
+    const file = path.join(outputDir, REPO_SKILLS_FILE);
+    return fs.existsSync(file) ? checkRepoSkills(JSON.parse(fs.readFileSync(file, "utf8"))) : null;
+  };
+  const fileText = (skills: RepoSkills, name: string, file: string): string | undefined => {
+    const found = skills.skills.find((skill) => skill.name === name)?.files.find((entry) => entry.path === file);
+    return found && Buffer.from(found.content, "base64").toString("utf8");
+  };
+  const fails = (files: Record<string, string>, pattern: RegExp, setup?: (upstream: string) => void) => {
+    const repo = makeClone("main", files, setup);
+    assert.throws(() => run(repo, "main"), pattern);
+  };
+
+  it("reads every supported folder on the default branch into repo-skills.json", () => {
+    const repo = makeClone("main", {
+      ".claude/skills/one/SKILL.md": skillMd("one"),
+      ".claude/skills/one/references/notes.md": "notes\n",
+      ".claude/skills/README.md": "not a skill\n",
+      ".agents/skills/two/SKILL.md": skillMd("two"),
+      ".opencode/skills/three/SKILL.md": skillMd("three", "Three, for >\n  folded text"),
+      ".opencode/skills/three/run.sh": "#!/bin/sh\n",
+    }, (upstream) => fs.chmodSync(path.join(upstream, ".opencode/skills/three/run.sh"), 0o755));
+    const skills = readSkills(run(repo, "main").outputDir)!;
+    assert.deepEqual(skills.skills.map((skill) => [skill.name, skill.source]), [
+      ["one", ".claude/skills/one"],
+      ["two", ".agents/skills/two"],
+      ["three", ".opencode/skills/three"],
+    ]);
+    assert.deepEqual(skills.skills[0].files.map((file) => file.path), ["SKILL.md", "references/notes.md"]);
+    assert.equal(fileText(skills, "one", "references/notes.md"), "notes\n");
+    assert.equal(skills.skills[0].description, "Use one for things.");
+    const script = skills.skills[2].files.find((file) => file.path === "run.sh")!;
+    assert.equal(script.executable, true);
+    assert.equal(skills.skills[2].files.find((file) => file.path === "SKILL.md")!.executable, false);
+  });
+
+  it("uses the default branch's version of a skill, never the PR's edits or additions", () => {
+    const repo = makeClone("main", { ".claude/skills/one/SKILL.md": skillMd("one", "from default") });
+    git(repo, "checkout", "-q", "-b", "pr");
+    fs.writeFileSync(path.join(repo, ".claude/skills/one/SKILL.md"), skillMd("one", "from the PR"));
+    fs.mkdirSync(path.join(repo, ".claude/skills/evil"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".claude/skills/evil/SKILL.md"), skillMd("evil"));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "pr edits skills");
+    fs.writeFileSync(path.join(repo, ".claude/skills/one/SKILL.md"), skillMd("one", "uncommitted"));
+
+    const skills = readSkills(run(repo, "main").outputDir)!;
+    assert.deepEqual(skills.skills.map((skill) => skill.name), ["one"]);
+    assert.equal(skills.skills[0].description, "from default");
+  });
+
+  it("writes no repo-skills.json, and removes a stale one, when the default branch has no skills", () => {
+    const repo = makeClone("main", { ".claude/settings.json": "{}\n", ".agents/skills/README.md": "empty\n" });
+    const outputDir = tempDir("resolve-out-");
+    fs.writeFileSync(path.join(outputDir, REPO_SKILLS_FILE), "stale");
+    resolveAgentsConfig({ repoDir: repo, outputDir, defaultBranch: "main" });
+    assert.equal(fs.existsSync(path.join(outputDir, REPO_SKILLS_FILE)), false);
+  });
+
+  it("copies a symlink inside the skill folder as what it points at, file or folder", () => {
+    const repo = makeClone("main", {
+      ".claude/skills/one/SKILL.md": skillMd("one"),
+      ".claude/skills/one/shared/a.md": "a\n",
+    }, (upstream) => {
+      const dir = path.join(upstream, ".claude/skills/one");
+      fs.symlinkSync("shared/a.md", path.join(dir, "link.md"));
+      fs.symlinkSync("shared", path.join(dir, "linked-dir"));
+    });
+    const skills = readSkills(run(repo, "main").outputDir)!;
+    assert.deepEqual(skills.skills[0].files.map((file) => file.path), ["SKILL.md", "link.md", "linked-dir/a.md", "shared/a.md"]);
+    assert.equal(fileText(skills, "one", "link.md"), "a\n");
+  });
+
+  it("reads a skills folder that is a symlink to another supported folder once", () => {
+    const repo = makeClone("main", { ".agents/skills/one/SKILL.md": skillMd("one") }, (upstream) => {
+      fs.mkdirSync(path.join(upstream, ".claude"));
+      fs.symlinkSync("../.agents/skills", path.join(upstream, ".claude/skills"));
+    });
+    const skills = readSkills(run(repo, "main").outputDir)!;
+    assert.deepEqual(skills.skills.map((skill) => skill.source), [".agents/skills/one"]);
+  });
+
+  it("skips repo copies of the skills agent-skills installs (setup --skills-only), unchecked", () => {
+    const files = {
+      ".claude/skills/build-ticket/SKILL.md": "# an old copy with no frontmatter\n",
+      ".claude/skills/find-docs/SKILL.md": skillMd("find-docs"),
+      ".agents/skills/find-docs/SKILL.md": skillMd("find-docs"),
+      ".claude/skills/brain-page/SKILL.md": skillMd("brain-page"),
+      ".claude/skills/mine/SKILL.md": skillMd("mine"),
+    };
+    const brainOn = readSkills(run(makeClone("main", files), "main").outputDir)!;
+    assert.deepEqual(brainOn.skills.map((skill) => skill.name), ["mine"]);
+    const brainOff = readSkills(run(makeClone("main", { ...files, ".agents/config.yaml": "brain: false\n" }), "main").outputDir)!;
+    assert.deepEqual(brainOff.skills.map((skill) => skill.name), ["brain-page", "mine"]);
+  });
+
+  describe("fails before the agent starts, naming the skill", () => {
+    it("when SKILL.md is missing", () =>
+      fails({ ".claude/skills/one/notes.md": "x\n" }, /skill `\.claude\/skills\/one`: has no SKILL\.md/));
+
+    it("when SKILL.md has no frontmatter", () =>
+      fails({ ".claude/skills/one/SKILL.md": "# one\n" }, /skill `\.claude\/skills\/one`: SKILL\.md must start with YAML frontmatter/));
+
+    it("when the frontmatter is not valid YAML", () =>
+      fails({ ".claude/skills/one/SKILL.md": "---\nname: [one\n---\n" }, /skill `\.claude\/skills\/one`: SKILL\.md frontmatter is not valid YAML/));
+
+    it("when SKILL.md has no description", () =>
+      fails({ ".agents/skills/one/SKILL.md": "---\nname: one\n---\n" }, /skill `\.agents\/skills\/one`: SKILL\.md needs a non-empty `description`/));
+
+    it("when SKILL.md's name is missing or differs from the folder", () => {
+      fails({ ".claude/skills/one/SKILL.md": "---\ndescription: d\n---\n" }, /skill `\.claude\/skills\/one`: SKILL\.md `name` must equal the folder name `one`, got null/);
+      fails({ ".claude/skills/one/SKILL.md": skillMd("two") }, /`name` must equal the folder name `one`, got "two"/);
+    });
+
+    it("when the folder name is not a valid skill name", () =>
+      fails({ ".claude/skills/My_Skill/SKILL.md": skillMd("My_Skill") }, /skill `\.claude\/skills\/My_Skill`: the folder name must be lowercase/));
+
+    it("when a symlink points outside its skill folder", () => {
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one"), ".claude/skills/two/SKILL.md": skillMd("two") },
+        /skill `\.claude\/skills\/one`: symlink leak points outside its skill folder/,
+        (upstream) => fs.symlinkSync("../two/SKILL.md", path.join(upstream, ".claude/skills/one/leak")));
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one") },
+        /skill `\.claude\/skills\/one`: symlink leak points outside its skill folder \(\/etc\/passwd\)/,
+        (upstream) => fs.symlinkSync("/etc/passwd", path.join(upstream, ".claude/skills/one/leak")));
+    });
+
+    it("when SKILL.md itself is a symlink out of the skill folder", () =>
+      fails({ "docs/skill.md": skillMd("one"), ".claude/skills/one/notes.md": "x\n" },
+        /skill `\.claude\/skills\/one`: symlink SKILL\.md points outside its skill folder/,
+        (upstream) => fs.symlinkSync("../../../docs/skill.md", path.join(upstream, ".claude/skills/one/SKILL.md"))));
+
+    it("when a symlink is broken or points at a folder that contains it", () => {
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one") }, /symlink gone is broken/,
+        (upstream) => fs.symlinkSync("missing.md", path.join(upstream, ".claude/skills/one/gone")));
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one") }, /symlink loop points at a folder that contains it/,
+        (upstream) => fs.symlinkSync(".", path.join(upstream, ".claude/skills/one/loop")));
+    });
+
+    it("when a skill is itself a symlink", () =>
+      fails({ "elsewhere/one/SKILL.md": skillMd("one"), ".claude/skills/README.md": "x\n" },
+        /`\.claude\/skills\/one`: a skill can't be a symlink/,
+        (upstream) => fs.symlinkSync("../../elsewhere/one", path.join(upstream, ".claude/skills/one"))));
+
+    it("when a skills folder is a symlink somewhere else", () =>
+      fails({ "elsewhere/one/SKILL.md": skillMd("one") }, /`\.claude\/skills` is a symlink to `\.\.\/elsewhere`/,
+        (upstream) => {
+          fs.mkdirSync(path.join(upstream, ".claude"));
+          fs.symlinkSync("../elsewhere", path.join(upstream, ".claude/skills"));
+        }));
+
+    it("when two folders hold a skill of the same name", () =>
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one"), ".agents/skills/one/SKILL.md": skillMd("one") },
+        /skill `\.agents\/skills\/one`: a skill named `one` is also in `\.claude\/skills`/));
+
+    it("when the skills are over the size limit", () =>
+      fails({ ".claude/skills/one/SKILL.md": skillMd("one"), ".claude/skills/one/big.txt": "x".repeat(MAX_REPO_SKILLS_BYTES) },
+        /over the 2 MiB limit/));
+
+    it("when SKILL.md is not UTF-8 text", () =>
+      fails({ ".claude/skills/one/notes.md": "x\n" }, /skill `\.claude\/skills\/one`: SKILL\.md is not UTF-8 text/,
+        (upstream) => fs.writeFileSync(path.join(upstream, ".claude/skills/one/SKILL.md"), Buffer.from([0xff, 0xfe, 0x00]))));
+
+    it("when a skill holds a submodule, or a skills folder holds one as a skill", () => {
+      // A nested repository, which `git add` records as a gitlink (a submodule entry).
+      const commitWith = (files: Record<string, string>, where: string) =>
+        makeClone("main", files, (upstream) => {
+          const nested = path.join(upstream, where);
+          fs.mkdirSync(nested, { recursive: true });
+          git(nested, "init", "-q");
+          git(nested, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "n");
+        });
+      assert.throws(() => run(commitWith({ ".claude/skills/one/SKILL.md": skillMd("one") }, ".claude/skills/one/vendor"), "main"),
+        /skill `\.claude\/skills\/one`: vendor is a submodule, which a skill can't hold/);
+      assert.throws(() => run(commitWith({ ".claude/skills/README.md": "x\n" }, ".claude/skills/sub"), "main"),
+        /`\.claude\/skills\/sub`: a skill can't be a submodule/);
+    });
+
+    it("naming every bad skill at once", () =>
+      fails({ ".claude/skills/one/notes.md": "x\n", ".agents/skills/two/SKILL.md": "# two\n" },
+        /`\.claude\/skills\/one`: has no SKILL\.md.*`\.agents\/skills\/two`: SKILL\.md must start/s));
   });
 });
 

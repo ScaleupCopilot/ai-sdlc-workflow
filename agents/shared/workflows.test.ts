@@ -250,6 +250,11 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
         (settingsIndex >= 0 && secretCheckIndex > settingsIndex)) {
       problems.push("agent: must check the harness's secret before the settings, the setup command and the agent");
     }
+    // The repo's own skills ride the settings path: read from the default branch, installed
+    // root-owned before any consumer code, then built into the repo-skills plugin.
+    if (settingsIndex < 0 || !/\brepo-skills\.json\b/.test(steps[settingsIndex].run ?? "")) {
+      problems.push("agent: Install agent settings must install repo-skills.json (the repo's own skills) into AGENTS_CONFIG_DIR");
+    }
     if (cleanIndex < 0 || cleanIndex > runIndex || cleanIndex < setupIndex) {
       problems.push("agent: must remove .sandcastle/.env and .claude after setup and before the agent runs");
     }
@@ -642,7 +647,7 @@ jobs:
         env: { HAS_OPENCODE_API_KEY: "\${{ secrets.OPENCODE_API_KEY != '' }}" }
         run: /opt/agent-tools/check-agent-secret.sh
       - name: Install agent settings
-        run: sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
+        run: for file in agents-config.json repo-skills.json; do sudo install "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"; done
       - name: Install Claude Code
         run: |
           npm install -g @anthropic-ai/claude-code@1.2.3 opencode-ai@4.5.6
@@ -755,6 +760,8 @@ describe("checkCalledWorkflow", () => {
       /must check the harness's secret before/));
   it("flags another secret in the agent job", () =>
     fires(broken("run: agent-tsx agents/fixture/fixture.ts", "run: agent-tsx agents/fixture/fixture.ts\n        with: { x: \"${{ secrets.OTHER }}\" }"), /secrets\.OTHER/));
+  it("flags a settings step that does not install repo-skills.json", () =>
+    fires(broken("for file in agents-config.json repo-skills.json;", "for file in agents-config.json;"), /must install repo-skills\.json/));
   it("flags a missing settings clean-up", () => fires(broken("run: rm -rf .sandcastle/.env .claude", "run: echo"), /remove \.sandcastle/));
   it("flags Claude Code installed after setup", () =>
     fires(broken("npm install -g @anthropic-ai/claude-code@1.2.3 opencode-ai@4.5.6\n", "echo\n").replace("run: rm -rf .sandcastle/.env .claude", "run: rm -rf .sandcastle/.env .claude && npm install -g @anthropic-ai/claude-code@1.2.3"), /Claude Code before the setup/));
@@ -763,8 +770,8 @@ describe("checkCalledWorkflow", () => {
   it("flags a missing plugin install", () =>
     fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", ""), /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
   it("flags the plugin install before the agent settings", () =>
-    fires(broken("      - name: Install agent settings\n        run: sudo install -d -o root -g root -m 755 \"$AGENTS_CONFIG_DIR\"\n", "")
-      .replace("      - name: Check required skills\n", "      - name: Install agent settings\n        run: sudo install -d -o root -g root -m 755 \"$AGENTS_CONFIG_DIR\"\n      - name: Check required skills\n"),
+    fires(broken("      - name: Install agent settings\n        run: for file in agents-config.json repo-skills.json; do sudo install \"$OUTPUT_DIR/$file\" \"$AGENTS_CONFIG_DIR/$file\"; done\n", "")
+      .replace("      - name: Check required skills\n", "      - name: Install agent settings\n        run: for file in agents-config.json repo-skills.json; do sudo install \"$OUTPUT_DIR/$file\" \"$AGENTS_CONFIG_DIR/$file\"; done\n      - name: Check required skills\n"),
       /must install the plugins \(install-plugins\.ts\) after Install agent settings/));
   it("flags the plugin install after sudo is dropped", () =>
     fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", "")

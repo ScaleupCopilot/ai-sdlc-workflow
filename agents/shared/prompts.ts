@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { agentsConfigDir, loadAgentsConfig, type Harness } from "./agents-config";
+import { readRepoSkillsFile, repoSkillsBlock } from "./repo-skills";
 import { REQUIRED_SKILLS, requiredSkillsBlock } from "./required-skills";
 
 /** The agents/ folder, which the central prompt paths are relative to. */
@@ -127,11 +128,12 @@ export interface ResolvePromptOptions {
 /**
  * Builds the task prompt for `id` and returns the path of a new file holding it, for sandcastle's
  * `promptFile`. The base is the consumer's replacement `prompt.md` when installed, else the
- * central prompt. An installed `append.md` follows under APPEND_HEADING. A central prompt with
- * required skills then ends with their "Required skills" block (required-skills.ts), after any
- * append text; a replacement prompt gets no block. With no config dir (a
- * workflow that runs no resolver) the central prompt is used. Overrides are read only from the
- * config dir, never OUTPUT_DIR, which PR code can write.
+ * central prompt. An installed `append.md` follows under APPEND_HEADING. When the consumer repo
+ * has skills of its own (repo-skills.ts, installed in the config dir), a "Repository skills" block
+ * naming them follows, on a replacement prompt too. A central prompt with required skills then
+ * ends with their "Required skills" block (required-skills.ts); a replacement prompt gets none.
+ * With no config dir (a workflow that runs no resolver) the central prompt is used. Overrides are
+ * read only from the config dir, never OUTPUT_DIR, which PR code can write.
  */
 export const resolvePrompt = (
   id: PromptId,
@@ -209,13 +211,18 @@ export const resolvePrompt = (
   }
 
   const withAppend = append === null ? base : `${base.trimEnd()}\n\n${APPEND_HEADING}\n\n${append.trim()}\n`;
+  // The config is read only when a block is due, so a prompt with neither never needs it.
+  let resolvedHarness: Harness | undefined;
+  const harness = (): Harness => (resolvedHarness ??= options.harness ?? loadAgentsConfig().harness);
+  const repoSkills = readRepoSkillsFile(configDir)?.skills ?? [];
+  const repoBlock = repoSkills.length > 0 ? repoSkillsBlock(repoSkills, harness()) : null;
   // Code, not prompt text, owns stop-and-report. A replacement prompt owns its own skills.
-  // The config is read only when a block is due, so a skill-free prompt never needs it.
-  const block =
-    replacement === null && REQUIRED_SKILLS[id].length > 0
-      ? requiredSkillsBlock(id, options.harness ?? loadAgentsConfig().harness)
-      : null;
-  const text = block === null ? withAppend : `${withAppend.trimEnd()}\n\n${block}`;
+  const requiredBlock =
+    replacement === null && REQUIRED_SKILLS[id].length > 0 ? requiredSkillsBlock(id, harness()) : null;
+  let text = withAppend;
+  for (const block of [repoBlock, requiredBlock]) {
+    if (block !== null) text = `${text.trimEnd()}\n\n${block}`;
+  }
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), `agent-prompt-${id}-`)), "prompt.md");
   fs.writeFileSync(file, text);
   return file;

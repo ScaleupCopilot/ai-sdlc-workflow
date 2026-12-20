@@ -16,6 +16,7 @@ _Auto-generated. Last updated 2026-12-20T17:40:36.696Z._
 - [produce-then-extract](pages/produce-then-extract.md) — category: decision | tags: [agents, sandcastle] | ## Decision
 - [prompts-name-skills-not-slash](pages/prompts-name-skills-not-slash.md) — category: decision | tags: [prompts, plugins, skills] | **Skills in prompts.** Sandcastle pipes each prompt into `claude --print` on stdin. Headless
 - [public-central-repo](pages/public-central-repo.md) — category: decision | tags: [workflows, security, consumers] | ## Decision
+- [repo-skills-from-default-branch](pages/repo-skills-from-default-branch.md) — category: decision | tags: [security, skills, consumers] | ## Decision
 - [review-comments-only](pages/review-comments-only.md) — category: decision | tags: [review, implement-pr, label-driven-pipeline] | The review agent never changes code. It posts a `COMMENT` review (inline comments plus a
 - [setup-cli-harness-choice](pages/setup-cli-harness-choice.md) — category: decision | tags: [setup, harness, cli, opencode] | <current best understanding — replace this with the real content>
 - [triage-author-permission-gate](pages/triage-author-permission-gate.md) — category: decision | tags: [triage, security, workflows] | Triage starts on every `issues: opened/edited` event, so on a public repo anyone can feed text to an agent. The guard lives in `triage.yaml`

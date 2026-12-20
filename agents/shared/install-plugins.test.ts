@@ -9,6 +9,7 @@ import { after, describe, it } from "node:test";
 import type { PluginEntry } from "./agents-config";
 import { type AgentSkillsSources, DEFAULT_GIT_TIMEOUT_MS, gitTimeoutMs, installPlugins, parsePluginList, pluginSummary } from "./install-plugins";
 import { checkPluginManifest, readPluginManifest, type InstalledPlugin } from "./plugin-manifest";
+import { checkRepoSkills, readRepoSkillsFile, type RepoSkills } from "./repo-skills";
 
 const temps: string[] = [];
 const tempDir = (prefix: string) => {
@@ -71,10 +72,12 @@ interface InstallSetup {
   readonly repos?: ReturnType<typeof fixtures>;
   /** The generated agent-skills plugin's sources; omitted, it is not generated. */
   readonly agentSkills?: AgentSkillsSources;
+  /** The repo's own skills; omitted, repo-skills is not generated. */
+  readonly repoSkills?: RepoSkills | null;
 }
 
 /** installPlugins options for a fresh target and scratch folder, fetching over file://. */
-const installOptions = ({ repos = fixtures(), agentSkills }: InstallSetup, entries: PluginEntry[]) => ({
+const installOptions = ({ repos = fixtures(), agentSkills, repoSkills }: InstallSetup, entries: PluginEntry[]) => ({
   entries,
   workDir: tempDir("plugin-work-"),
   targetDir: path.join(tempDir("agent-plugins-"), "opt", "agent-plugins"),
@@ -83,6 +86,7 @@ const installOptions = ({ repos = fixtures(), agentSkills }: InstallSetup, entri
   gitUrl: repos.url,
   allowFileUrls: true,
   agentSkills,
+  repoSkills,
 });
 
 /** Runs installPlugins into a fresh target; returns the target and the manifest. */
@@ -550,6 +554,93 @@ describe("installPlugins: the generated agent-skills plugin", () => {
     it("when a plugins: entry uses the reserved name agent-skills", () => {
       assert.match(installFails({ agentSkills: sources() }, [entry("o/m", "agent-skills")]), /plugin agent-skills: that name is reserved/);
     });
+  });
+});
+
+describe("installPlugins: the generated repo-skills plugin", () => {
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  const skill = (name: string, extra: { path: string; content: string; executable?: boolean }[] = []) => ({
+    name,
+    description: `Use ${name}.`,
+    source: `.claude/skills/${name}`,
+    files: [
+      { path: "SKILL.md", executable: false, content: b64(`---\nname: ${name}\ndescription: Use ${name}.\n---\n`) },
+      ...extra.map((file) => ({ path: file.path, executable: file.executable ?? false, content: b64(file.content) })),
+    ],
+  });
+  const repoSkills = (...skills: ReturnType<typeof skill>[]): RepoSkills => ({ version: 1, skills });
+
+  it("installs the repo's skills after agent-skills, listed in the manifest", () => {
+    const localSkillsDir = path.join(tempDir("agent-code-"), "skills");
+    for (const name of ["build-ticket", "build-feature-map", "find-docs"]) write(path.join(localSkillsDir, name, "SKILL.md"), `# ${name}`);
+    const { targetDir, manifest } = install({
+      agentSkills: { brainSkillsDir: null, localSkillsDir },
+      repoSkills: repoSkills(
+        skill("conventions", [{ path: "references/style.md", content: "style\n" }, { path: "bin/run.sh", content: "#!/bin/sh\n", executable: true }]),
+        skill("deploy"),
+      ),
+    });
+    assert.deepEqual(manifest.plugins.map((plugin) => plugin.name), ["agent-skills", "repo-skills"]);
+    const dir = path.join(targetDir, "repo-skills");
+    assert.deepEqual(manifest.plugins[1], {
+      name: "repo-skills",
+      dir,
+      skillDirs: [path.join(dir, "skills")],
+      skills: ["conventions", "deploy"],
+      repo: null,
+      ref: null,
+      commit: null,
+    });
+    assert.equal(fs.readFileSync(path.join(dir, "skills", "conventions", "references", "style.md"), "utf8"), "style\n");
+    assert.ok(fs.statSync(path.join(dir, "skills", "conventions", "bin", "run.sh")).mode & 0o100, "keeps the executable bit");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, ".claude-plugin", "plugin.json"), "utf8")).name, "repo-skills");
+    assert.deepEqual(readPluginManifest(targetDir), manifest);
+    assert.throws(() => fs.writeFileSync(path.join(dir, "skills", "deploy", "SKILL.md"), "x"), /EACCES|EPERM/);
+  });
+
+  it("generates nothing for a repo without skills", () => {
+    assert.deepEqual(install({ repoSkills: null }).manifest.plugins, []);
+    assert.deepEqual(install({ repoSkills: repoSkills() }).manifest.plugins, []);
+  });
+
+  it("refuses a plugins: entry named repo-skills", () => {
+    assert.match(installFails({ repoSkills: repoSkills(skill("one")) }, [entry("o/m", "repo-skills")]), /plugin repo-skills: that name is reserved/);
+  });
+
+  it("rejects a repo-skills.json path that would leave its skill folder", () => {
+    const bad = { version: 1, skills: [{ ...skill("one"), files: [...skill("one").files, { path: "../escape", executable: false, content: "" }] }] };
+    assert.throws(() => checkRepoSkills(bad), /one: file path "\.\.\/escape" is not a safe relative path/);
+    const absolute = { version: 1, skills: [{ ...skill("one"), files: [...skill("one").files, { path: "/etc/x", executable: false, content: "" }] }] };
+    assert.throws(() => checkRepoSkills(absolute), /not a safe relative path/);
+  });
+});
+
+describe("checkRepoSkills", () => {
+  const file = (filePath: string, content = "") => ({ path: filePath, executable: false, content });
+  const skill = (files = [file("SKILL.md")], name = "one") => ({ name, description: "d", source: `.claude/skills/${name}`, files });
+  const rejects: [string, unknown, RegExp][] = [
+    ["a wrong version", { version: 2, skills: [] }, /version must be 1/],
+    ["a skill listed twice", { version: 1, skills: [skill(), skill()] }, /skill one is listed twice/],
+    ["a file listed twice", { version: 1, skills: [skill([file("SKILL.md"), file("SKILL.md")])] }, /file SKILL\.md is listed twice/],
+    ["content that is not base64", { version: 1, skills: [skill([file("SKILL.md", "not base64!")])] }, /content must be base64/],
+    ["a path that is both a file and a folder", { version: 1, skills: [skill([file("SKILL.md"), file("a"), file("a/b")])] }, /a is both a file and a folder/],
+    ["a skill without SKILL.md", { version: 1, skills: [skill([file("notes.md")])] }, /one: has no SKILL\.md/],
+    ["an empty description", { version: 1, skills: [{ ...skill(), description: " " }] }, /description must be a non-empty string/],
+  ];
+  for (const [what, value, pattern] of rejects) {
+    it(`rejects ${what}`, () => assert.throws(() => checkRepoSkills(value), pattern));
+  }
+});
+
+describe("readRepoSkillsFile", () => {
+  it("is null with no config dir or no repo-skills.json, and fails closed on a malformed one", () => {
+    assert.equal(readRepoSkillsFile(undefined), null);
+    const dir = tempDir("agents-config-");
+    assert.equal(readRepoSkillsFile(dir), null);
+    fs.writeFileSync(path.join(dir, "repo-skills.json"), "{");
+    assert.throws(() => readRepoSkillsFile(dir), /not valid JSON/);
+    fs.writeFileSync(path.join(dir, "repo-skills.json"), JSON.stringify({ version: 1, skills: [{ name: "Bad Name" }] }));
+    assert.throws(() => readRepoSkillsFile(dir), /is not a skill name/);
   });
 });
 

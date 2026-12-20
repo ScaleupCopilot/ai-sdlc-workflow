@@ -117,6 +117,12 @@ describe("checkRequiredSkills", () => {
     assert.match(problems[0], /compound-engineering:ce-plan: opencode loads skills by bare name, and 2 installed plugins provide `ce-plan` \(compound-engineering, other\)/);
   });
 
+  it("on opencode, tells the consumer to rename a repo skill that shares a required bare name", () => {
+    const problems = problemsOf(check("plan", [...DEFAULT_INSTALL, plugin("repo-skills", ["ce-plan"])], { harness: "opencode" }));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /provide `ce-plan` \(compound-engineering, repo-skills\); rename the repo's own `ce-plan` skill \(in \.claude\/skills, \.agents\/skills, \.opencode\/skills\) on the default branch/);
+  });
+
   it("is skipped when a consumer prompt.md replaces the prompt, even with compound-engineering missing", () => {
     const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT}}.\n" });
     const result = check("plan", without("compound-engineering"), { configDir: dir });

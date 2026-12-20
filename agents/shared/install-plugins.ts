@@ -14,6 +14,8 @@
 //                       when brain is off
 //   LOCAL_SKILLS_DIR    the vendored skills, default /opt/agent-code/skills (the trusted copy)
 //   PLUGIN_GIT_TIMEOUT_MS  the limit on each git command, default 120000; a positive integer
+//   AGENTS_CONFIG_DIR   the root-owned settings folder; its repo-skills.json, when present, holds
+//                       the consumer repo's own skills
 //
 // For each entry it fetches the marketplace repo at the ref (a branch, tag or full SHA) with no
 // credentials, resolves the plugin's source (plugin-source.ts), fetching a url or github source
@@ -24,11 +26,25 @@
 // After the fetched plugins it generates one more, `agent-skills`, from local folders: the brain
 // skills (`brain-*`, when brain is on) and the vendored build-ticket and build-feature-map. It is
 // installed and listed in the manifest like any other plugin, with no repo, ref or commit.
+//
+// Last, when the consumer repo has skills of its own (repo-skills.ts: read from its default
+// branch in the prepare job, installed root-owned in AGENTS_CONFIG_DIR), it generates `repo-skills`
+// from them the same way.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_SKILLS_PLUGIN, formatPluginEntry, isRecord, parsePluginEntry, PLUGIN_ENTRY_FORMAT, type PluginEntry } from "./agents-config";
+import {
+  AGENT_SKILLS_PLUGIN,
+  agentsConfigDir,
+  GENERATED_PLUGINS,
+  formatPluginEntry,
+  isRecord,
+  parsePluginEntry,
+  PLUGIN_ENTRY_FORMAT,
+  type PluginEntry,
+  VENDORED_SKILLS,
+} from "./agents-config";
 import {
   agentPluginsDir,
   checkPluginManifest,
@@ -49,6 +65,7 @@ import {
   resolvePluginSource,
   skillNamesIn,
 } from "./plugin-source";
+import { readRepoSkillsFile, REPO_SKILLS_PLUGIN, type RepoSkills } from "./repo-skills";
 
 /** Parses the `PLUGINS` text: one entry per non-blank line. Throws naming a bad line. */
 export const parsePluginList = (text: string): PluginEntry[] => {
@@ -235,7 +252,7 @@ const sameSkillPaths = (a: readonly string[], b: readonly string[]): boolean => 
 export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): InstalledPlugin => {
   const { plugin } = entry;
   const gitUrl = options.gitUrl ?? githubUrl;
-  if (plugin === PLUGIN_MANIFEST_FILE || plugin === AGENT_SKILLS_PLUGIN) throw new Error(`plugin ${plugin}: that name is reserved`);
+  if (plugin === PLUGIN_MANIFEST_FILE || GENERATED_PLUGINS.includes(plugin)) throw new Error(`plugin ${plugin}: that name is reserved`);
   const what = `plugin ${plugin} (${formatPluginEntry(entry)})`;
   const marketplace = fetchRepo(gitUrl(entry.repo), entry.ref, path.join(options.workDir, "marketplace"), what);
 
@@ -294,9 +311,6 @@ export const stagePlugin = (entry: PluginEntry, options: StagePluginOptions): In
   return { name: plugin, dir: finalDir, skillDirs, skills, repo: entry.repo, ref: entry.ref, commit: from.commit };
 };
 
-/** The vendored skills every run gets, whether or not brain is on. */
-const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
-
 /** Where the vendored skills are when LOCAL_SKILLS_DIR is unset: the trusted copy of this repo. */
 const DEFAULT_LOCAL_SKILLS_DIR = "/opt/agent-code/skills";
 
@@ -306,6 +320,35 @@ export interface AgentSkillsSources {
   /** The folder holding the vendored skills (VENDORED_SKILLS). */
   readonly localSkillsDir: string;
 }
+
+/**
+ * The staging folder for a plugin the install step generates, `<stageDir>/<name>`; throws when it
+ * is already there.
+ */
+const newGeneratedPlugin = (name: string, stageDir: string): string => {
+  const staged = path.join(stageDir, name);
+  if (fs.existsSync(staged)) throw new Error(`plugin ${name}: ${staged} already exists`);
+  return staged;
+};
+
+/**
+ * Writes a generated plugin's plugin.json and returns its manifest entry, its skills being the
+ * folders under `<staged>/skills`, with paths under `targetDir`.
+ */
+const finishGeneratedPlugin = (name: string, description: string, staged: string, targetDir: string): InstalledPlugin => {
+  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({ name, description }, null, 2)}\n`);
+  const finalDir = path.join(targetDir, name);
+  return {
+    name,
+    dir: finalDir,
+    skillDirs: [path.join(finalDir, "skills")],
+    skills: skillNamesIn(path.join(staged, "skills")),
+    repo: null,
+    ref: null,
+    commit: null,
+  };
+};
 
 const hasSkill = (dir: string): boolean => fs.existsSync(path.join(dir, "SKILL.md"));
 
@@ -333,28 +376,38 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
     copies.push({ name, from, sourceDir: sources.localSkillsDir });
   }
 
-  const staged = path.join(stageDir, AGENT_SKILLS_PLUGIN);
-  if (fs.existsSync(staged)) throw new Error(`${what}: ${staged} already exists`);
+  const staged = newGeneratedPlugin(AGENT_SKILLS_PLUGIN, stageDir);
   const stagedSkills = path.join(staged, "skills");
   for (const copy of copies) {
     copyPlugin(copy.from, path.join(stagedSkills, copy.name), copy.sourceDir, AGENT_SKILLS_PLUGIN, "its source folder");
   }
-  fs.mkdirSync(path.dirname(path.join(staged, PLUGIN_FILE)), { recursive: true });
-  fs.writeFileSync(path.join(staged, PLUGIN_FILE), `${JSON.stringify({
-    name: AGENT_SKILLS_PLUGIN,
-    description: "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
-  }, null, 2)}\n`);
+  return finishGeneratedPlugin(
+    AGENT_SKILLS_PLUGIN,
+    "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
+    staged,
+    targetDir,
+  );
+};
 
-  const finalDir = path.join(targetDir, AGENT_SKILLS_PLUGIN);
-  return {
-    name: AGENT_SKILLS_PLUGIN,
-    dir: finalDir,
-    skillDirs: [path.join(finalDir, "skills")],
-    skills: skillNamesIn(stagedSkills),
-    repo: null,
-    ref: null,
-    commit: null,
-  };
+/**
+ * Generates the `repo-skills` plugin at `<stageDir>/repo-skills` from the consumer repo's skills:
+ * a plugin.json and each skill's files under skills/<name>/. Returns its manifest entry with paths
+ * under `targetDir`. `skills` is already checked (checkRepoSkills), so every path is relative and
+ * stays inside its skill folder.
+ */
+export const stageRepoSkills = (skills: RepoSkills, stageDir: string, targetDir: string): InstalledPlugin => {
+  const staged = newGeneratedPlugin(REPO_SKILLS_PLUGIN, stageDir);
+  const stagedSkills = path.join(staged, "skills");
+  for (const skill of skills.skills) {
+    const skillDir = path.join(stagedSkills, skill.name);
+    for (const file of skill.files) {
+      const target = path.join(skillDir, ...file.path.split("/"));
+      if (!isInside(skillDir, target)) throw new Error(`plugin ${REPO_SKILLS_PLUGIN}: skill ${skill.name}: ${file.path} is outside its folder`);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, Buffer.from(file.content, "base64"), { mode: file.executable ? 0o755 : 0o644 });
+    }
+  }
+  return finishGeneratedPlugin(REPO_SKILLS_PLUGIN, "The consumer repository's own skills, from its default branch.", staged, targetDir);
 };
 
 /** Writes `<stageDir>/manifest.json`, checked first. */
@@ -390,12 +443,14 @@ export interface InstallPluginsOptions {
   readonly allowFileUrls?: boolean;
   /** Where the generated `agent-skills` plugin's skills come from; omitted, it is not generated. */
   readonly agentSkills?: AgentSkillsSources;
+  /** The consumer repo's own skills; omitted, null or empty, `repo-skills` is not generated. */
+  readonly repoSkills?: RepoSkills | null;
 }
 
 /**
- * Stages every entry, then the generated `agent-skills` plugin when `agentSkills` is given,
- * writes the manifest, then runs install-plugins.sh to copy the tree into `targetDir` root-owned
- * and read-only. Throws naming the plugin; nothing is installed then.
+ * Stages every entry, then the generated `agent-skills` plugin when `agentSkills` is given, then
+ * `repo-skills` when `repoSkills` has any, writes the manifest, then runs install-plugins.sh to
+ * copy the tree into `targetDir` root-owned and read-only. Throws naming the plugin; nothing is installed then.
  */
 export const installPlugins = (options: InstallPluginsOptions): PluginManifest => {
   const stageDir = path.join(options.workDir, "stage");
@@ -410,6 +465,9 @@ export const installPlugins = (options: InstallPluginsOptions): PluginManifest =
         allowFileUrls: options.allowFileUrls,
       }));
     if (options.agentSkills) plugins.push(stageAgentSkills(options.agentSkills, stageDir, options.targetDir));
+    if (options.repoSkills && options.repoSkills.skills.length > 0) {
+      plugins.push(stageRepoSkills(options.repoSkills, stageDir, options.targetDir));
+    }
     const manifest = writePluginManifest(stageDir, plugins);
     try {
       execFileSync("bash", [options.script, stageDir], {
@@ -445,6 +503,7 @@ if (isCli) {
         brainSkillsDir: process.env.BRAIN_SKILLS_DIR || null,
         localSkillsDir: process.env.LOCAL_SKILLS_DIR || DEFAULT_LOCAL_SKILLS_DIR,
       },
+      repoSkills: readRepoSkillsFile(agentsConfigDir()),
     });
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, pluginSummary(manifest.plugins));
     for (const plugin of manifest.plugins) {

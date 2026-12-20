@@ -221,7 +221,8 @@ jobs:
       - name: Install agent settings
         run: |
           sudo install -d -o root -g root -m 755 "$AGENTS_CONFIG_DIR"
-          for file in agents-config.json agents-coding-standards.md; do
+          # repo-skills.json: the repo's own skills from the default branch (install-plugins.ts).
+          for file in agents-config.json agents-coding-standards.md repo-skills.json; do
             if [ -f "$OUTPUT_DIR/$file" ]; then
               sudo install -o root -g root -m 444 "$OUTPUT_DIR/$file" "$AGENTS_CONFIG_DIR/$file"
             fi
@@ -262,7 +263,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # Fetches each resolved plugin (public repos, no credentials) and builds the agent-skills
-      # plugin (brain skills, build-ticket, build-feature-map), then installs them root-owned and
+      # plugin (brain skills, build-ticket, build-feature-map) and, when the default branch has
+      # skills of its own, the repo-skills plugin, then installs them root-owned and
       # read-only in /opt/agent-plugins with a manifest. The agent loads only these. Needs sudo.
       - name: Install plugins and skills
         env:
