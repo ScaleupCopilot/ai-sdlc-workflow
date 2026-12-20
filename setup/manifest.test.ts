@@ -54,6 +54,7 @@ describe("setup manifest", () => {
     // Each place outside setup that creates a label with `--color`, and the label it creates.
     const sites: Record<string, string> = {
       ".github/workflows/implement-pr.yaml": "agent:verify",
+      ".github/workflows/plan.yaml": "agent-plan",
       "agents/verify/github.ts": "agent-verified",
       "agents/triage/publish.ts": "agent-triaged",
     };
@@ -94,6 +95,6 @@ describe("setup manifest", () => {
     const names = new Set(LABELS.map((label) => label.name));
     const missing = [...used].filter((name) => !names.has(name));
     assert.deepEqual(missing, []);
-    for (const marker of ["agent-verified", "agent-triaged", "bug"]) assert.ok(names.has(marker), marker);
+    for (const marker of ["agent-plan", "agent-verified", "agent-triaged", "bug"]) assert.ok(names.has(marker), marker);
   });
 });

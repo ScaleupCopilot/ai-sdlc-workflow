@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [agents, github]
 created: "2026-12-15T10:13:54"
-updated: "2026-12-17T16:43:31"
+updated: "2026-12-20T11:44:06"
 ---
 
 <!-- compiled_truth -->
@@ -14,7 +14,7 @@ Agents start when GitHub labels are added: `agent:plan`, `agent:implement`, `age
 
 ## Label convention
 - **`agent:<name>` (colon)**: a trigger. Adding it starts a workflow.
-- **`agent-<state>` (hyphen)**: a marker that **starts nothing**: `agent-verified`, `agent-triaged`. This lets the bot's own edits (ticking checkboxes, reformatting a body) avoid re-triggering runs.
+- **`agent-<state>` (hyphen)**: a marker that **starts nothing**: `agent-plan` (plan agent posted its spec), `agent-verified`, `agent-triaged`. This lets the bot's own edits (ticking checkboxes, reformatting a body) avoid re-triggering runs.
 - State: `agent:in-progress`, `agent:blocked` (set on failures; verify never touches these).
 - Labels are created on demand when missing.
 
@@ -73,4 +73,16 @@ Wherever a label is created (code or the setup command):
   kind: decision
   summary: "Renamed the explore agent to plan: its label is now agent:plan."
   source: "issue #32"
+  affects: [label-driven-pipeline]
+
+- time: 2026-12-20T11:44:05
+  kind: decision
+  summary: Added agent-plan marker
+  source: "user, 2026-12-20"
+  affects: [label-driven-pipeline]
+
+- time: 2026-12-20T11:44:06
+  kind: decision
+  summary: "Plan agent adds the agent-plan marker (#c2e0c6) to the issue after posting its spec; setup creates it"
+  source: "user, 2026-12-20"
   affects: [label-driven-pipeline]

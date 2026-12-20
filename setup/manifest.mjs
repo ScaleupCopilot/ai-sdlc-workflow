@@ -60,6 +60,7 @@ export const LABELS = [
   { name: "agent:triage", color: TRIGGER, description: "Agent: the triage agent is formatting and labelling this issue" },
   { name: "agent:in-progress", color: "fbca04", description: "An agent is working on this" },
   { name: "agent:blocked", color: "b60205", description: "An agent run failed; see its status comment" },
+  { name: "agent-plan", color: MARKER, description: "The plan agent has posted its spec on this issue" },
   { name: "agent-verified", color: MARKER, description: "Every acceptance criterion of the linked issue is verified" },
   { name: "agent-triaged", color: MARKER, description: "Triage has run on this issue" },
   { name: "bug", color: "d73a4a", description: "Something isn't working; agent:implement runs the bug-fix agent" },

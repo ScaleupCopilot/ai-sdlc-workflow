@@ -9,7 +9,9 @@ wrappers (`.github/workflows/agent-*.yaml`).
 The agents are triggered by `agent:*` labels: `agent:plan`, `agent:implement`
 (feature or bug fix on an issue, follow-up on a PR), `agent:review`,
 `agent:verify`, `agent:update-branch`, plus the feature-map run on every new PR
-and the triage run on every new human-authored issue. They act on GitHub as a
+and the triage run on every new human-authored issue. When the plan agent posts
+its spec, it adds the `agent-plan` marker label to the issue (a hyphen, so it
+starts nothing; created if missing). They act on GitHub as a
 GitHub App called **`ai-sdlc-workflow`**, so their comments, PRs, label changes,
 pushes and commits show up as `ai-sdlc-workflow[bot]`.
 
