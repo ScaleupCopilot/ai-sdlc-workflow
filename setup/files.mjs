@@ -171,6 +171,15 @@ const planConfig = (repoDir, content, switchHarness) => {
   const text = switchHarness ? rewriteHarness(migratedText, switchHarness) : migratedText;
   // A layout the line reader didn't find (such as `? plugins`) must still be reported.
   if (warnings.length === 0 && hasOldPluginId(text)) warnings.push(handEditWarning());
+  // `provider:` is opencode-only (docs/SETUP.md). rewriteHarness touches only harness/model, so
+  // switching away from opencode leaves any active provider: behind, and parse-agents-config then
+  // rejects the config — every agent run fails. We can't know what to do with a hand-tuned block,
+  // so warn to remove it. (`^provider:` with no indent matches an active top-level key, not `# provider:`.)
+  if (switchHarness && switchHarness !== "opencode" && /^provider:/m.test(text)) {
+    warnings.push(
+      `${CONFIG}: \`provider:\` only applies to opencode; remove it by hand now that the harness is ${switchHarness}, or the agents won't run.`,
+    );
+  }
   const extra = warnings.length > 0 ? { warnings } : {};
   if (text === raw) return { path: CONFIG, kind: "unchanged", ...extra };
   const reasons = [

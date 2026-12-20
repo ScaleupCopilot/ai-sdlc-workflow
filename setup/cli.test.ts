@@ -332,6 +332,26 @@ describe("setup --harness", () => {
     assert.match(result.output, /secret OPENCODE_API_KEY\s+missing/);
   });
 
+  it("switches opencode back to claude: reverts model, re-checks CLAUDE_CODE_OAUTH_TOKEN, no model nag, warns on orphaned provider:", async () => {
+    const repo = tempRepo();
+    await run(repo, ["setup", "--harness", "opencode", "--no-input"], fakeGh());
+    // A hand-added opencode-only provider: block that must not silently survive the switch.
+    fs.appendFileSync(
+      path.join(repo, ".agents/config.yaml"),
+      "provider:\n  myorg:\n    options:\n      baseURL: https://example.com\n",
+    );
+
+    const result = await run(repo, ["setup", "--harness", "claude", "--no-input"], fakeGh());
+    assert.equal(result.code, 0, result.output);
+    assert.match(config(repo), /^harness: claude$/m);
+    assert.match(config(repo), /^model: claude-opus-4-8$/m);
+    assert.match(result.output, /switched harness to claude/);
+    assert.match(result.output, /secret CLAUDE_CODE_OAUTH_TOKEN\s+missing/);
+    assert.doesNotMatch(result.output, /OPENCODE_API_KEY/);
+    assert.doesNotMatch(result.output, /provider\/model/);
+    assert.match(result.output, /`provider:` only applies to opencode; remove it by hand/);
+  });
+
   it("leaves the config alone when --harness matches the configured harness", async () => {
     const repo = tempRepo();
     await run(repo, ["setup", "--no-input"], fakeGh());
