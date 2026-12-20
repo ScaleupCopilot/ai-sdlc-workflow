@@ -65,7 +65,7 @@ try {
       ISSUE_NUMBER,
       ISSUE_TITLE,
       // The issue context goes to a file so a big body can't overflow opencode's argv limit.
-      ISSUE_CONTEXT_PATH: writeText(ISSUE_CONTEXT_FILE, issueContext),
+      ISSUE_CONTEXT_PATH: writeText("issue_context_prompt.txt", issueContext),
       // ponytail: deprecated inline alias, kept one release for old-name overrides (issue #30).
       ISSUE_CONTEXT: issueContext,
       PROJECT_DOCS: projectDocs(loadAgentsConfig()),

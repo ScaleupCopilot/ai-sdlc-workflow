@@ -275,6 +275,18 @@ describe("deprecated placeholder aliases", () => {
       /NOPE_PATH/,
     );
   });
+
+  it("rejects an override using an old name that belongs to a different prompt", () => {
+    const dir = configDir({
+      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT_PATH}} with diff {{DIFF_TO_MAIN}}.\n",
+    });
+    assert.throws(
+      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir }),
+      (error: Error) =>
+        /\.agents\/prompts\/plan\/prompt\.md/.test(error.message) &&
+        /\{\{DIFF_TO_MAIN\}\}/.test(error.message),
+    );
+  });
 });
 
 // Claude Code names a plugin's skill `plugin:skill`; opencode names it by its bare frontmatter

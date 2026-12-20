@@ -167,10 +167,13 @@ export const resolvePrompt = (
   // An override may use only placeholders the agent supplies: the central prompt's (every agent
   // passes all of those) and sandcastle's built-ins. Checked here, so the error names the file
   // and comes before any run starts, rather than from sandcastle mid-job.
+  // Admit a deprecated old name only when the central prompt uses its new name, so an old name
+  // belonging to a different prompt stays an unknown placeholder and the guardrail still rejects it.
+  const centralNames = placeholdersIn(central());
   const allowed = new Set([
-    ...placeholdersIn(central()),
+    ...centralNames,
     ...SANDCASTLE_BUILT_INS,
-    ...Object.keys(RENAMED_PLACEHOLDERS),
+    ...Object.keys(RENAMED_PLACEHOLDERS).filter((old) => centralNames.has(RENAMED_PLACEHOLDERS[old])),
   ]);
   const unknown = (
     [
