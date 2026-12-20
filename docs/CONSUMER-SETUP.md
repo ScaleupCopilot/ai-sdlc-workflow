@@ -200,7 +200,8 @@ marketplace (`.claude-plugin/marketplace.json`), the plugin's name in it, and an
 branch, tag or commit SHA. See [SETUP.md, "Plugins"](SETUP.md#plugins).
 
 **The required plugins are always installed.** `compound-engineering`, `mattpocock-skills` and
-`ponytail` are installed whatever `plugins:` says, so `plugins:` now lists only extras. The
+`ponytail` are installed for the agents that use them whatever `plugins:` says, so `plugins:`
+now lists only extras. The
 former defaults map like this. Setup applies this table for you (see the steps below); it is
 here for hand edits:
 

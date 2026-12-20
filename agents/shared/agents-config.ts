@@ -114,8 +114,8 @@ export const formatPluginEntry = (entry: PluginEntry): string =>
   `${entry.repo}:${entry.plugin}${entry.ref ? `@${entry.ref}` : ""}`;
 
 /**
- * The plugins the central prompts depend on, always installed whatever `plugins:` says. A
- * `plugins:` entry with the same plugin name replaces one (its repo and ref). Central entries
+ * The plugins the central prompts depend on, installed for the agents whose prompts use them
+ * (agent-plugins.ts) whatever `plugins:` says. A `plugins:` entry with the same plugin name replaces one (its repo and ref). Central entries
  * pin a full SHA.
  */
 export const REQUIRED_PLUGINS: readonly PluginEntry[] = [
