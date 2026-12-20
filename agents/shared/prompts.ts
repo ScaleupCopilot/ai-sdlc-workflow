@@ -77,6 +77,25 @@ export const centralPromptPath = (id: PromptId): string => {
 /** Placeholders sandcastle fills itself, whatever promptArgs the agent passes. */
 const SANDCASTLE_BUILT_INS = ["SOURCE_BRANCH", "TARGET_BRANCH"] as const;
 
+/**
+ * Large placeholders renamed to `*_PATH` file-path forms (issue #30): the agent reads the value
+ * from a file instead of inlining it, so a big diff/issue body can't overflow the opencode argv
+ * limit. The old name keeps working for one release — an override still using it resolves and
+ * warns, and the agent scripts also pass the old content value so it substitutes with the inline
+ * text it was written for. Remove this map (and the dual-passed content args) next release, after
+ * which an old name is just an unknown placeholder and resolvePrompt fails naming the replacement.
+ */
+const RENAMED_PLACEHOLDERS: Readonly<Record<string, string>> = {
+  DIFF_TO_MAIN: "DIFF_PATH",
+  PR_COMMENTS_JSON: "PR_COMMENTS_PATH",
+  ISSUE_BODY: "ISSUE_BODY_PATH",
+  ISSUE_CONTEXT: "ISSUE_CONTEXT_PATH",
+};
+
+/** The deprecated old names that resolve to `newName`. */
+const oldAliasesOf = (newName: string): string[] =>
+  Object.keys(RENAMED_PLACEHOLDERS).filter((old) => RENAMED_PLACEHOLDERS[old] === newName);
+
 /** The placeholder names in a prompt, matched the way sandcastle matches them. */
 export const placeholdersIn = (text: string): Set<string> =>
   new Set([...text.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].map((match) => match[1]));
@@ -131,7 +150,10 @@ export const resolvePrompt = (
   const central = (): string => (centralText ??= fs.readFileSync(centralFile, "utf8"));
   const base = replacement ?? central();
   const present = placeholdersIn(base);
-  const missing = options.required.filter((name) => !present.has(name));
+  // A required (new) name is satisfied by the new name or, for one release, its deprecated alias.
+  const missing = options.required.filter(
+    (name) => !present.has(name) && !oldAliasesOf(name).some((old) => present.has(old)),
+  );
   if (missing.length > 0) {
     const source =
       replacement === null
@@ -145,7 +167,11 @@ export const resolvePrompt = (
   // An override may use only placeholders the agent supplies: the central prompt's (every agent
   // passes all of those) and sandcastle's built-ins. Checked here, so the error names the file
   // and comes before any run starts, rather than from sandcastle mid-job.
-  const allowed = new Set([...placeholdersIn(central()), ...SANDCASTLE_BUILT_INS]);
+  const allowed = new Set([
+    ...placeholdersIn(central()),
+    ...SANDCASTLE_BUILT_INS,
+    ...Object.keys(RENAMED_PLACEHOLDERS),
+  ]);
   const unknown = (
     [
       ["prompt.md", replacement],
@@ -161,6 +187,21 @@ export const resolvePrompt = (
     throw new Error(
       `Prompt override uses placeholder(s) the agent does not supply: ${unknown.join("; ")}. ` +
         `Allowed: ${[...allowed].map((name) => `{{${name}}}`).join(", ")}`,
+    );
+  }
+
+  // Warn (once per old name) when an override still uses a deprecated placeholder, so the author
+  // migrates before the next release removes it.
+  const deprecatedUsed = new Set(
+    [replacement, append]
+      .filter((content): content is string => content !== null)
+      .flatMap((content) => [...placeholdersIn(content)])
+      .filter((name) => name in RENAMED_PLACEHOLDERS),
+  );
+  for (const old of deprecatedUsed) {
+    console.log(
+      `::warning::Prompt override for \`${id}\` uses deprecated placeholder {{${old}}}; ` +
+        `rename it to {{${RENAMED_PLACEHOLDERS[old]}}} (the old name is removed next release).`,
     );
   }
 

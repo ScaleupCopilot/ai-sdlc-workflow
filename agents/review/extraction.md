@@ -13,7 +13,7 @@ Inside a string value, never write the literal characters `</output>`: they clos
     { "path": "relative/file.ts", "line": 123, "body": "Markdown comment" }
   ],
   "replies": [
-    { "commentId": "GraphQL node id from PR_COMMENTS_JSON", "body": "Markdown reply" }
+    { "commentId": "GraphQL node id from the PR comments", "body": "Markdown reply" }
   ]
 }
 </output>

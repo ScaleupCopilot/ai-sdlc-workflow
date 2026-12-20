@@ -13,15 +13,11 @@ You are an expert code reviewer. **Your output is review comments only: you do n
 
 # DIFF TO {{BASE_BRANCH}}
 
-```diff
-{{DIFF_TO_MAIN}}
-```
+The diff is in a file — read it: `{{DIFF_PATH}}`
 
 # PR COMMENTS
 
-```json
-{{PR_COMMENTS_JSON}}
-```
+The PR comments are a JSON array in a file — read it: `{{PR_COMMENTS_PATH}}`
 
 # REVIEW PROCESS
 

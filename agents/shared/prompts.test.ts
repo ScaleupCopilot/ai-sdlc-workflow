@@ -53,44 +53,44 @@ describe("centralPromptPath", () => {
 
 describe("resolvePrompt", () => {
   it("uses the central prompt when no config dir is set", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" });
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT_PATH"], configDir: undefined, harness: "claude" });
     assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("uses the central prompt when the config dir has no overrides", () => {
-    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: configDir(), harness: "claude" });
+    const file = resolvePrompt("implement", { required: ["ISSUE_CONTEXT_PATH"], configDir: configDir(), harness: "claude" });
     assert.equal(read(file), centralWithBlock("implement"));
   });
 
   it("adds append.md after the central prompt under the heading", () => {
     const dir = configDir({ [overrideFileName("implement", "append.md")]: "Use pnpm, not npm.\n" });
-    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    const text = read(resolvePrompt("implement", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
     assert.ok(text.startsWith(central("implement").trimEnd()));
     assert.ok(text.includes(`${APPEND_HEADING}\n\nUse pnpm, not npm.\n`));
   });
 
   it("replaces the central prompt with prompt.md", () => {
-    const replacement = "Review {{DIFF_TO_MAIN}} for {{LINKED_ISSUE}}.\n";
+    const replacement = "Review {{DIFF_PATH}} for {{LINKED_ISSUE}}.\n";
     const dir = configDir({ [overrideFileName("review", "prompt.md")]: replacement });
     const text = read(
-      resolvePrompt("review", { required: ["DIFF_TO_MAIN", "LINKED_ISSUE"], configDir: dir }),
+      resolvePrompt("review", { required: ["DIFF_PATH", "LINKED_ISSUE"], configDir: dir }),
     );
     assert.equal(text, replacement);
   });
 
   it("puts append.md after a replacement prompt", () => {
     const dir = configDir({
-      [overrideFileName("review", "prompt.md")]: "Review {{DIFF_TO_MAIN}}.\n",
+      [overrideFileName("review", "prompt.md")]: "Review {{DIFF_PATH}}.\n",
       [overrideFileName("review", "append.md")]: "Be terse.",
     });
-    const text = read(resolvePrompt("review", { required: ["DIFF_TO_MAIN"], configDir: dir }));
-    assert.equal(text, `Review {{DIFF_TO_MAIN}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
+    const text = read(resolvePrompt("review", { required: ["DIFF_PATH"], configDir: dir }));
+    assert.equal(text, `Review {{DIFF_PATH}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
   });
 
   it("counts a placeholder written with spaces as present", () => {
-    const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "{{ ISSUE_CONTEXT }}" });
+    const dir = configDir({ [overrideFileName("plan", "prompt.md")]: "{{ ISSUE_CONTEXT_PATH }}" });
     assert.doesNotThrow(() =>
-      resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir }),
     );
   });
 
@@ -99,13 +99,13 @@ describe("resolvePrompt", () => {
     assert.throws(
       () =>
         resolvePrompt("review", {
-          required: ["DIFF_TO_MAIN", "PR_COMMENTS_JSON", "LINKED_ISSUE"],
+          required: ["DIFF_PATH", "PR_COMMENTS_PATH", "LINKED_ISSUE"],
           configDir: dir,
         }),
       (error: Error) =>
         /\.agents\/prompts\/review\/prompt\.md/.test(error.message) &&
-        /DIFF_TO_MAIN/.test(error.message) &&
-        /PR_COMMENTS_JSON/.test(error.message) &&
+        /DIFF_PATH/.test(error.message) &&
+        /PR_COMMENTS_PATH/.test(error.message) &&
         /LINKED_ISSUE/.test(error.message),
     );
   });
@@ -113,11 +113,11 @@ describe("resolvePrompt", () => {
   it("does not let append.md supply a placeholder the replacement must carry", () => {
     const dir = configDir({
       [overrideFileName("plan", "prompt.md")]: "Plan.\n",
-      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT}}",
+      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT_PATH}}",
     });
     assert.throws(
-      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
-      /ISSUE_CONTEXT/,
+      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir }),
+      /ISSUE_CONTEXT_PATH/,
     );
   });
 
@@ -130,10 +130,10 @@ describe("resolvePrompt", () => {
 
   it("fails naming a placeholder in prompt.md the agent does not supply", () => {
     const dir = configDir({
-      [overrideFileName("triage-dedupe", "prompt.md")]: "{{ISSUE_BODY}} {{CANDIDATES}} {{EXISTING_LABELS}}",
+      [overrideFileName("triage-dedupe", "prompt.md")]: "{{ISSUE_BODY_PATH}} {{CANDIDATES}} {{EXISTING_LABELS}}",
     });
     assert.throws(
-      () => resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY", "CANDIDATES"], configDir: dir }),
+      () => resolvePrompt("triage-dedupe", { required: ["ISSUE_BODY_PATH", "CANDIDATES"], configDir: dir }),
       (error: Error) =>
         /\.agents\/prompts\/triage-dedupe\/prompt\.md/.test(error.message) &&
         /\{\{EXISTING_LABELS\}\}/.test(error.message),
@@ -143,7 +143,7 @@ describe("resolvePrompt", () => {
   it("fails naming a placeholder in append.md the agent does not supply", () => {
     const dir = configDir({ [overrideFileName("plan", "append.md")]: "See {{DOCS_URL}}." });
     assert.throws(
-      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      () => resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir }),
       (error: Error) =>
         /\.agents\/prompts\/plan\/append\.md/.test(error.message) &&
         /\{\{DOCS_URL\}\}/.test(error.message),
@@ -152,10 +152,10 @@ describe("resolvePrompt", () => {
 
   it("allows the central prompt's placeholders and sandcastle's built-ins in overrides", () => {
     const dir = configDir({
-      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT}} {{SOURCE_BRANCH}} {{TARGET_BRANCH}}",
+      [overrideFileName("plan", "append.md")]: "{{ISSUE_CONTEXT_PATH}} {{SOURCE_BRANCH}} {{TARGET_BRANCH}}",
     });
     assert.doesNotThrow(() =>
-      resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir }),
+      resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir }),
     );
   });
 
@@ -168,15 +168,15 @@ describe("resolvePrompt", () => {
 
   it("ends the plan prompt with the Required skills block, after the append text", () => {
     const dir = configDir({ [overrideFileName("plan", "append.md")]: "Keep plans short.\n" });
-    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
     const block = requiredSkillsBlock("plan", "claude") ?? "";
     assert.ok(text.endsWith(`${APPEND_HEADING}\n\nKeep plans short.\n\n${block}`));
     assert.ok(text.indexOf(APPEND_HEADING) < text.indexOf(REQUIRED_SKILLS_HEADING));
   });
 
   it("names compound-engineering:ce-plan in the block on claude and ce-plan on opencode", () => {
-    const claude = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "claude" }));
-    const opencode = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: undefined, harness: "opencode" }));
+    const claude = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: undefined, harness: "claude" }));
+    const opencode = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: undefined, harness: "opencode" }));
     const blockOf = (text: string) => text.slice(text.indexOf(REQUIRED_SKILLS_HEADING));
     assert.match(blockOf(claude), /^- `compound-engineering:ce-plan`$/m);
     assert.match(blockOf(opencode), /^- `ce-plan`$/m);
@@ -200,11 +200,11 @@ describe("resolvePrompt", () => {
 
   it("gives a replaced prompt no block, with or without append.md", () => {
     const dir = configDir({
-      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT}}.\n",
+      [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT_PATH}}.\n",
       [overrideFileName("plan", "append.md")]: "Be terse.",
     });
-    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT"], configDir: dir, harness: "claude" }));
-    assert.equal(text, `Plan {{ISSUE_CONTEXT}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
+    assert.equal(text, `Plan {{ISSUE_CONTEXT_PATH}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
   });
 
   it("adds no block to a prompt that requires no skills", () => {
@@ -225,6 +225,55 @@ describe("resolvePrompt", () => {
       if (previous === undefined) delete process.env.OUTPUT_DIR;
       else process.env.OUTPUT_DIR = previous;
     }
+  });
+});
+
+// Issue #30 renamed four large placeholders to `*_PATH` file-path forms. The old names keep
+// resolving for one release so existing overrides don't break: an override still using one
+// resolves (and the agent passes its inline value), a deprecation warning names the replacement,
+// and a required new name is satisfied by its old alias in the override.
+describe("deprecated placeholder aliases", () => {
+  const withWarnings = (fn: () => void): string[] => {
+    const warnings: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => void warnings.push(args.join(" "));
+    try {
+      fn();
+    } finally {
+      console.log = original;
+    }
+    return warnings.filter((line) => line.includes("::warning::"));
+  };
+
+  it("resolves an old-name override, satisfies the new required name, and warns", () => {
+    const dir = configDir({
+      [overrideFileName("review", "prompt.md")]: "Review {{DIFF_TO_MAIN}} for {{LINKED_ISSUE}}.\n",
+    });
+    let text = "";
+    const warnings = withWarnings(() => {
+      text = read(resolvePrompt("review", { required: ["DIFF_PATH", "LINKED_ISSUE"], configDir: dir }));
+    });
+    assert.match(text, /\{\{DIFF_TO_MAIN\}\}/);
+    assert.equal(warnings.length, 1, warnings.join("\n"));
+    assert.match(warnings[0], /DIFF_TO_MAIN/);
+    assert.match(warnings[0], /DIFF_PATH/);
+  });
+
+  it("does not warn when an override uses the new name", () => {
+    const dir = configDir({
+      [overrideFileName("review", "prompt.md")]: "Review {{DIFF_PATH}} for {{LINKED_ISSUE}}.\n",
+    });
+    const warnings = withWarnings(() =>
+      resolvePrompt("review", { required: ["DIFF_PATH", "LINKED_ISSUE"], configDir: dir }),
+    );
+    assert.deepEqual(warnings, []);
+  });
+
+  it("still fails when a required placeholder is in neither its new nor its old form", () => {
+    assert.throws(
+      () => resolvePrompt("review", { required: ["NOPE_PATH"], configDir: undefined }),
+      /NOPE_PATH/,
+    );
   });
 });
 

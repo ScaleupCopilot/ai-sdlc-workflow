@@ -16,9 +16,7 @@ review code quality, and you do **not** change anything.
 
 # DIFF TO {{BASE_BRANCH}}
 
-```diff
-{{DIFF_TO_MAIN}}
-```
+The diff is in a file — read it: `{{DIFF_PATH}}`
 
 # ACCEPTANCE CRITERIA
 

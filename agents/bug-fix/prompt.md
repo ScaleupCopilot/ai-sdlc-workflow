@@ -6,7 +6,7 @@ You are on branch `{{BRANCH}}`, already created from `{{BASE_BRANCH}}`.
 
 # ISSUE
 
-{{ISSUE_CONTEXT}}
+The issue's content is in a file — read it: `{{ISSUE_CONTEXT_PATH}}`
 
 # CONTEXT
 
