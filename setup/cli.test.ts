@@ -137,7 +137,7 @@ describe("setup command", () => {
     const second = await run(repo, ["setup"], gh);
     assert.equal(second.code, 0, second.output);
     assert.doesNotMatch(second.output, /^\s+(created|updated|removed)\s/m);
-    assert.match(second.output, /unchanged\s+12 label\(s\) already on the repo/);
+    assert.match(second.output, /unchanged\s+13 label\(s\) already on the repo/);
   });
 
   it("pins the minor tag with --pin minor, and any ref with --ref", async () => {

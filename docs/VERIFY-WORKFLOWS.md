@@ -22,8 +22,8 @@ every script run from `/opt/agent-code` through `agent-tsx`, and one status comm
 prepare creates and publish finishes.
 
 - [ ] **plan** (first). Open a throwaway issue and add `agent:plan`. The exploration
-      comment is posted, the status comment ends ✅ with usage in the footer, and
-      `agent:in-progress` is gone. The prepare log shows the central checkout at a SHA equal to
+      comment is posted, the issue carries `agent-plan`, the status comment ends ✅ with usage
+      in the footer, and `agent:in-progress` is gone. The prepare log shows the central checkout at a SHA equal to
       `main`'s tip, which confirms how `job.workflow_sha` resolves for a local `uses: ./`.
       In the agent job, the "Install plugins and skills" step summary lists
       `compound-engineering`, `mattpocock-skills`, `ponytail` and `agent-skills` (with

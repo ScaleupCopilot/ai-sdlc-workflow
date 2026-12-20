@@ -408,6 +408,16 @@ jobs:
           gh issue comment "$ISSUE_NUMBER" --body-file "$OUTPUT_DIR/comment.md"
           /opt/agent-tools/agent-status.sh running "Posted the exploration comment."
 
+      # Marks the issue as planned. A hyphen, not a colon, so the label starts no workflow. Create
+      # it first: `gh issue edit --add-label` errors on an unknown label.
+      - name: Mark the issue planned
+        if: needs.agent.result == 'success' && success()
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh label create "agent-plan" --color C2E0C6 --description "The plan agent has posted its spec on this issue" 2>/dev/null || true
+          gh issue edit "$ISSUE_NUMBER" --add-label "agent-plan"
+
       # Tick the open questions the agent settled from the docs.
       - name: Tick answered open questions
         if: needs.agent.result == 'success'
