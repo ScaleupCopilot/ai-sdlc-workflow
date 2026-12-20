@@ -48,6 +48,7 @@ import {
   agentsConfigDir,
   GENERATED_PLUGINS,
   formatPluginEntry,
+  isAgentSkillsName,
   isRecord,
   parsePluginEntry,
   PLUGIN_ENTRY_FORMAT,
@@ -337,7 +338,7 @@ export interface AgentSkillsSources {
 }
 
 /** The brain skill the `brain` command runs from (its bin/brain.mjs): installed whenever brain is on. */
-export const BRAIN_CLI_SKILL = "brain-page";
+const BRAIN_CLI_SKILL = "brain-page";
 
 /**
  * The staging folder for a plugin the install step generates, `<stageDir>/<name>`; throws when it
@@ -382,7 +383,7 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
   const wanted = sources.skills === undefined ? null : new Set([...sources.skills, ...(brainOn ? [BRAIN_CLI_SKILL] : [])]);
   const selected = (name: string): boolean => wanted === null || wanted.has(name);
   for (const name of wanted ?? []) {
-    if (!(VENDORED_SKILLS as readonly string[]).includes(name) && !(brainOn && name.startsWith("brain-"))) {
+    if (!isAgentSkillsName(name, brainOn)) {
       throw new Error(`${what}: no skill ${name}${name.startsWith("brain-") ? " (brain is off)" : ""}`);
     }
   }

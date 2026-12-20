@@ -236,12 +236,13 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   // Each prompt's additions, checked against what that agent installs.
   const prompts: Partial<Record<PromptId, PromptAdditions>> = {};
   const additionProblems: string[] = [];
+  const repoSkillNames = repoSkills.skills.map((skill) => skill.name);
   for (const { id, content } of configs) {
     const additions = parsePromptConfig(content, promptConfigPath(id));
     additionProblems.push(...checkPromptAdditions(id, additions, {
       plugins: settings.plugins,
       brain: settings.brain,
-      repoSkills: repoSkills.skills.map((skill) => skill.name),
+      repoSkills: repoSkillNames,
       hasPromptFile: overrides.some((override) => override.id === id),
     }));
     prompts[id] = additions;

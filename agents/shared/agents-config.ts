@@ -115,8 +115,8 @@ export const formatPluginEntry = (entry: PluginEntry): string =>
 
 /**
  * The plugins the central prompts depend on, installed for the agents whose prompts use them
- * (agent-plugins.ts) whatever `plugins:` says. A `plugins:` entry with the same plugin name replaces one (its repo and ref). Central entries
- * pin a full SHA.
+ * (agent-plugins.ts) whatever `plugins:` says. A `plugins:` entry with the same plugin name
+ * replaces one (its repo and ref). Central entries pin a full SHA.
  */
 export const REQUIRED_PLUGINS: readonly PluginEntry[] = [
   { repo: "EveryInc/compound-engineering-plugin", plugin: "compound-engineering", ref: "2797c4f322fdd0a11a7f3b1087599fa84442f084" },
@@ -231,7 +231,7 @@ export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
 /** Resolved per-prompt additions: each a plugin list and a list of `{ plugin, skill }`. */
-const checkPromptAdditions = (value: unknown): PromptAdditionsMap | null => {
+const checkResolvedPrompts = (value: unknown): PromptAdditionsMap | null => {
   if (value === undefined) return {};
   if (!isRecord(value)) return null;
   const result: Partial<Record<string, PromptAdditions>> = {};
@@ -301,7 +301,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     provider = { name: value.name, baseUrl: value.baseUrl };
   }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
-  const prompts = checkPromptAdditions(record.prompts);
+  const prompts = checkResolvedPrompts(record.prompts);
   if (!prompts) throw bad("prompts");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");

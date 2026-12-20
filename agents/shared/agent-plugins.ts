@@ -72,6 +72,8 @@ export const parsePromptIds = (text: string | undefined): PromptId[] => {
   return ids;
 };
 
+const CENTRAL_PLUGINS: ReadonlySet<string> = new Set(REQUIRED_PLUGINS.map((entry) => entry.plugin));
+
 /** What the install step installs for a run. */
 export interface AgentInstall {
   /** The plugins to fetch, in install order. */
@@ -106,6 +108,7 @@ export const selectInstall = (
     const added = additions[id];
     if (!added) continue;
     for (const entry of added.plugins) {
+      // addedBy limits the conflict check to two prompts adding one name; replacing a global entry is fine.
       const other = addedBy.get(entry.plugin);
       const current = table.get(entry.plugin);
       if (other && current && formatPluginEntry(current) !== formatPluginEntry(entry)) {
@@ -120,9 +123,8 @@ export const selectInstall = (
     }
     added.skills.forEach(use);
   }
-  const central = new Set(REQUIRED_PLUGINS.map((entry) => entry.plugin));
   return {
-    entries: [...table.values()].filter((entry) => needed.has(entry.plugin) || !central.has(entry.plugin)),
+    entries: [...table.values()].filter((entry) => needed.has(entry.plugin) || !CENTRAL_PLUGINS.has(entry.plugin)),
     agentSkills: [...agentSkills],
   };
 };
