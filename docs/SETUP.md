@@ -640,7 +640,8 @@ Rules:
 - **Copies of the built-in skills are skipped.** `build-ticket`, `build-feature-map`,
   `find-docs`, and the `brain-*` skills when `brain` is on, come from the workflow's pinned
   copies in `agent-skills`. A repo copy of one (from `setup --skills-only`, say) is skipped,
-  unchecked, with a notice in the prepare log.
+  unchecked, with a notice in the prepare log, and every agent installs the pinned copy in its
+  place, even an agent whose prompts don't use that skill.
 - **Mistakes fail every agent.** A missing or invalid `SKILL.md`, a symlink out of its skill, a
   submodule, a duplicate name, or more than 2 MiB of skill files in total fails the prepare step
   of every agent. The status comment names each bad skill. Files directly in a skills folder

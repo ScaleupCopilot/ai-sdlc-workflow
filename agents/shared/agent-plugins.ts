@@ -84,19 +84,21 @@ export interface AgentInstall {
 
 /**
  * The plugins and agent-skills skills a run of `ids` installs, from the resolved plugin list
- * `plugins` and the consumer's `additions`. Throws when two of the ids add the same plugin name from
- * different sources.
+ * `plugins` and the consumer's `additions`. `repoSkillCopies` names the agent-skills skills the repo
+ * committed copies of: the resolver skips those copies, so every agent gets the workflow's copy in
+ * their place. Throws when two of the ids add the same plugin name from different sources.
  */
 export const selectInstall = (
   plugins: readonly PluginEntry[],
   ids: readonly PromptId[],
   additions: PromptAdditionsMap,
+  repoSkillCopies: readonly string[] = [],
 ): AgentInstall => {
   // A Map keeps insertion order, and set() on an existing name replaces it in place.
   const table = new Map(plugins.map((entry) => [entry.plugin, entry]));
   const addedBy = new Map<string, PromptId>();
   const needed = new Set<string>();
-  const agentSkills = new Set<string>();
+  const agentSkills = new Set<string>(repoSkillCopies);
   const use = (skill: RequiredSkill): void => {
     if (skill.plugin === AGENT_SKILLS_PLUGIN) agentSkills.add(skill.skill);
     else needed.add(skill.plugin);

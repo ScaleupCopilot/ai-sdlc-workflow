@@ -293,6 +293,7 @@ describe("readAgentsConfig", () => {
       baseBranch: "trunk",
       codingStandardsFile: null,
       prompts: {},
+      repoSkillCopies: [],
     });
   });
 
@@ -322,6 +323,7 @@ describe("readAgentsConfig", () => {
       ...resolved,
       codingStandardsFile: path.join(dir, CODING_STANDARDS_COPY),
       prompts: {},
+      repoSkillCopies: [],
     });
   });
 
@@ -374,6 +376,7 @@ describe("readAgentsConfig", () => {
     provider: { name: "X", baseUrl: 3 },
     baseBranch: null,
     prompts: { plan: { plugins: [], skills: ["p:s"] } },
+    repoSkillCopies: ["find-docs", "find-docs"],
   };
   for (const [field, bad] of Object.entries(wrongTypes)) {
     it(`names \`${field}\` when it has the wrong type`, () => {

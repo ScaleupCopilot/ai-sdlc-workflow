@@ -53,6 +53,7 @@ import {
   parsePluginEntry,
   PLUGIN_ENTRY_FORMAT,
   readPromptAdditions,
+  readRepoSkillCopies,
   type PluginEntry,
   VENDORED_SKILLS,
 } from "./agents-config";
@@ -414,7 +415,7 @@ export const stageAgentSkills = (sources: AgentSkillsSources, stageDir: string, 
   }
   return finishGeneratedPlugin(
     AGENT_SKILLS_PLUGIN,
-    "Skills the agent workflows install from local folders: the brain skills and the vendored build-ticket, build-feature-map and find-docs (Context7).",
+    "Skills the agent workflows install from local folders: the brain and vendored skills this agent's prompts use.",
     staged,
     targetDir,
   );
@@ -534,7 +535,12 @@ if (isCli) {
     if (!process.argv[2]) throw new Error("usage: install-plugins.ts <prompt-id>[,<prompt-id>...]");
     const ids = parsePromptIds(process.argv[2]);
     const configDir = agentsConfigDir();
-    const selection = selectInstall(parsePluginList(process.env.PLUGINS ?? ""), ids, readPromptAdditions(configDir));
+    const selection = selectInstall(
+      parsePluginList(process.env.PLUGINS ?? ""),
+      ids,
+      readPromptAdditions(configDir),
+      readRepoSkillCopies(configDir),
+    );
     const targetDir = agentPluginsDir();
     const manifest = installPlugins({
       entries: selection.entries,

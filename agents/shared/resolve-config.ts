@@ -228,11 +228,13 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   const { overrides, configs } = readPromptFolder(repoDir, ref);
   // A repo copy of a skill agent-skills already installs (from `setup --skills-only`) is skipped:
   // the workflow's pinned copy is the one the prompts are written for, and on opencode two skills
-  // with one bare name would fail the required-skill check.
+  // with one bare name would fail the required-skill check. Every agent then gets the pinned copy
+  // (repoSkillCopies), so no agent loses a skill the repo committed.
   const { repoSkills, ignored } = readRepoSkills(repoDir, ref, (name) => isAgentSkillsName(name, settings.brain));
   for (const source of ignored) {
-    console.log(`::notice title=Repo skill skipped::${source} is skipped: the workflow installs its own copy of that skill in the agent-skills plugin.`);
+    console.log(`::notice title=Repo skill skipped::${source} is skipped: every agent installs the workflow's own copy of that skill in the agent-skills plugin.`);
   }
+  const repoSkillCopies = [...new Set(ignored.map((source) => path.posix.basename(source)))];
   // Each prompt's additions, checked against what that agent installs.
   const prompts: Partial<Record<PromptId, PromptAdditions>> = {};
   const additionProblems: string[] = [];
@@ -278,6 +280,7 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
         baseBranch: defaultBranch,
         codingStandardsFile: hasStandards ? CODING_STANDARDS_COPY : null,
         prompts,
+        repoSkillCopies,
       },
       null,
       2,
@@ -303,6 +306,7 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
     baseBranch: defaultBranch,
     codingStandardsFile: hasStandards ? copyPath : null,
     prompts,
+    repoSkillCopies,
   };
 };
 

@@ -99,6 +99,7 @@ describe("resolveAgentsConfig", () => {
       baseBranch: "main",
       codingStandardsFile: null,
       prompts: {},
+      repoSkillCopies: [],
     });
     assert.equal(fs.existsSync(path.join(outputDir, CODING_STANDARDS_COPY)), false);
   });
@@ -517,8 +518,11 @@ describe("repo skills", () => {
       ".claude/skills/brain-page/SKILL.md": skillMd("brain-page"),
       ".claude/skills/mine/SKILL.md": skillMd("mine"),
     };
-    const brainOn = readSkills(run(makeClone("main", files), "main").outputDir)!;
-    assert.deepEqual(brainOn.skills.map((skill) => skill.name), ["mine"]);
+    const brainOnDir = run(makeClone("main", files), "main").outputDir;
+    assert.deepEqual(readSkills(brainOnDir)!.skills.map((skill) => skill.name), ["mine"]);
+    // Every agent installs the workflow's copy in place of the skipped ones.
+    const copies = JSON.parse(fs.readFileSync(path.join(brainOnDir, AGENTS_CONFIG_FILE), "utf8")).repoSkillCopies;
+    assert.deepEqual([...copies].sort(), ["brain-page", "build-ticket", "find-docs"]);
     const brainOff = readSkills(run(makeClone("main", { ...files, ".agents/config.yaml": "brain: false\n" }), "main").outputDir)!;
     assert.deepEqual(brainOff.skills.map((skill) => skill.name), ["brain-page", "mine"]);
   });

@@ -62,7 +62,7 @@ export const REPO_SKILLS_PLUGIN = "repo-skills";
 /** Plugin names the install step generates itself, so a `plugins:` entry may not use them. */
 export const GENERATED_PLUGINS: readonly string[] = [AGENT_SKILLS_PLUGIN, REPO_SKILLS_PLUGIN];
 
-/** The vendored skills (this repo's skills/) every run gets in AGENT_SKILLS_PLUGIN. */
+/** The vendored skills (this repo's skills/) an agent can select into AGENT_SKILLS_PLUGIN. */
 export const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
 
 /**
@@ -208,6 +208,11 @@ export interface ResolvedAgentsConfig extends AgentsSettings {
   readonly codingStandardsFile: string | null;
   /** The consumer's per-prompt additions (`.agents/prompts/<id>/config.yaml`). */
   readonly prompts: PromptAdditionsMap;
+  /**
+   * The agent-skills skills the repo committed copies of. The resolver skips those copies, so
+   * every agent installs the workflow's copy in their place.
+   */
+  readonly repoSkillCopies: readonly string[];
 }
 
 export const defaultSettings = (): AgentsSettings => ({
@@ -249,6 +254,18 @@ const checkResolvedPrompts = (value: unknown): PromptAdditionsMap | null => {
     result[id] = { plugins, skills };
   }
   return result as PromptAdditionsMap;
+};
+
+/** Resolved repo skill copies: unique skill names. */
+const checkRepoSkillCopies = (value: unknown): string[] | null => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const names = new Set<string>();
+  for (const name of value) {
+    if (typeof name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(name) || names.has(name)) return null;
+    names.add(name);
+  }
+  return [...names];
 };
 
 /** A resolved plugin list: entries that round-trip through the config form, names unique. */
@@ -303,6 +320,8 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
   const prompts = checkResolvedPrompts(record.prompts);
   if (!prompts) throw bad("prompts");
+  const repoSkillCopies = checkRepoSkillCopies(record.repoSkillCopies);
+  if (!repoSkillCopies) throw bad("repoSkillCopies");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
   }
@@ -317,6 +336,7 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),
     prompts,
+    repoSkillCopies,
   };
 };
 
@@ -336,6 +356,7 @@ export const readAgentsConfig = (
       baseBranch: env.BASE_BRANCH || DEFAULT_BASE_BRANCH,
       codingStandardsFile: null,
       prompts: {},
+      repoSkillCopies: [],
     };
   }
   const file = path.join(dir, AGENTS_CONFIG_FILE);
@@ -356,12 +377,17 @@ export const readAgentsConfig = (
   return checkResolved(parsed, dir);
 };
 
-/**
- * The per-prompt additions in `dir`'s resolved config; none when there is no `dir` or the dir has
- * no resolved config (a prompt-only config dir, as in tests). resolvePrompt() reads it.
- */
+/** `dir`'s resolved config, or null when there is no `dir` or the dir has none (a prompt-only config dir, as in tests). */
+const readResolvedIfPresent = (dir: string | undefined): ResolvedAgentsConfig | null =>
+  dir && fs.existsSync(path.join(dir, AGENTS_CONFIG_FILE)) ? readAgentsConfig(dir) : null;
+
+/** The per-prompt additions in `dir`'s resolved config; none without one. resolvePrompt() reads it. */
 export const readPromptAdditions = (dir: string | undefined): PromptAdditionsMap =>
-  dir && fs.existsSync(path.join(dir, AGENTS_CONFIG_FILE)) ? readAgentsConfig(dir).prompts : {};
+  readResolvedIfPresent(dir)?.prompts ?? {};
+
+/** The repo skill copies in `dir`'s resolved config; none without one. */
+export const readRepoSkillCopies = (dir: string | undefined): readonly string[] =>
+  readResolvedIfPresent(dir)?.repoSkillCopies ?? [];
 
 /**
  * The `{{PROJECT_DOCS}}` prompt argument: the docs an agent should read. The conventions are

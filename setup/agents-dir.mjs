@@ -27,7 +27,7 @@ export const DEFAULTS = {
   /** The extra plugins (DEFAULT_PLUGINS), as `<owner>/<repo>:<plugin>@<ref>` lines. */
   /** @type {string[]} */
   plugins: [],
-  /** The names of the plugins always installed (REQUIRED_PLUGINS). */
+  /** The names of the required plugins (REQUIRED_PLUGINS), installed for the agents whose prompts use them. */
   requiredPlugins: ["compound-engineering", "mattpocock-skills", "ponytail"],
   brain: true,
   agents: [...AGENT_NAMES],
@@ -293,7 +293,7 @@ const handMapping = () => {
   const required = entries.filter(([, entry]) => isRequiredEntry(entry));
   const rewritten = entries.filter(([, entry]) => !isRequiredEntry(entry));
   return [
-    `delete ${required.map(([old]) => `"${old}"`).join(", ")} (always installed)`,
+    `delete ${required.map(([old]) => `"${old}"`).join(", ")} (installed for the agents that use them)`,
     ...rewritten.map(([old, entry]) => `replace "${old}" with "${entry}"`),
   ].join("; ");
 };

@@ -53,6 +53,11 @@ describe("selectInstall", () => {
     assert.deepEqual(INSTALLED_EXTRAS.plan.plugins, []);
   });
 
+  it("gives every agent the pinned copy of a skill the repo committed its own copy of", () => {
+    assert.deepEqual(selectInstall(DEFAULT, ["verify"], {}, ["find-docs"]).agentSkills, ["find-docs"]);
+    assert.deepEqual(selectInstall(DEFAULT, ["plan"], {}, ["build-ticket", "find-docs"]).agentSkills, ["build-ticket", "find-docs"]);
+  });
+
   it("installs the union for triage's two prompts", () => {
     assert.deepEqual(selectInstall(DEFAULT, ["triage-format", "triage-dedupe"], {}).agentSkills, ["build-ticket"]);
   });
