@@ -481,7 +481,7 @@ can also hold prompt overrides (see "Prompt overrides" below).
 | `setup` | No project install. A new consumer may not use npm. |
 | `harness` | `claude`. The only other value is `opencode`; any other value fails the run. |
 | `model` | `claude-opus-4-8`. With `harness: opencode` there is no default: you must set `model` in `provider/model` form (for example `anthropic/claude-opus-4-8`). A bare name or a missing key fails the run. |
-| `plugins` | None: only the required plugins, which are installed whatever the list says (see "Plugins" below). `plugins: []` is the same. Context7 docs lookup comes built in as the `find-docs` skill. |
+| `plugins` | None: each agent gets only the required plugins its prompts use (see "Plugins" below). `plugins: []` is the same. Context7 docs lookup comes built in as the `find-docs` skill. |
 | `brain` | `true` |
 | `provider` | None: opencode uses the provider named by `model`'s first segment, which it must know by name (`anthropic`, `openai`, `openrouter`, ...). Set it only with `harness: opencode`; see "Running on opencode". |
 | `agents` | Every agent. Only the `setup` command reads it (see [CONSUMER-SETUP.md](CONSUMER-SETUP.md#choosing-agents)); the agents check the names but otherwise ignore it. |
@@ -504,19 +504,25 @@ ref, the run fetches the repo's default branch, so a pinned SHA is the safer cho
 with the same plugin name fail the run, and so do the names `agent-skills` and `repo-skills`,
 which the workflow uses itself (below).
 
-**Required plugins and extras.** The agents' prompts depend on three plugins, so every run
-installs them, at the commits this repo pins:
+**Required plugins and extras.** The agents' prompts depend on three plugins, pinned by this
+repo to a commit. Each agent installs only the ones its prompts use: the plugins of its required
+skills (below), plus `ponytail` on the agents that write code, whose session hook keeps that
+code lean (claude only):
 
-| Plugin | Repo | Used by |
+| Plugin | Repo | Installed for |
 |---|---|---|
 | `compound-engineering` | `EveryInc/compound-engineering-plugin` | plan, implement, implement-pr, review, bug-fix |
 | `mattpocock-skills` | `mattpocock/skills` | implement, bug-fix |
-| `ponytail` | `MoxyWolfLLC/moxywolf-plugins` | review |
+| `ponytail` | `MoxyWolfLLC/moxywolf-plugins` | implement, implement-pr, bug-fix (its hook), review (`ponytail-review`) |
 
-`plugins:` lists extras on top of those. Without the key, or with `plugins: []`, you get only the
-required plugins. An entry with the same plugin name as a
-required plugin replaces that plugin's repo and ref, for example to try a newer
-`compound-engineering`. A list can't remove a required plugin.
+verify, update-branch, feature-map and triage fetch none of them, so an outage of one of those
+repos stops only the agents that use it.
+
+`plugins:` lists extras, installed for **every** agent. Without the key, or with `plugins: []`,
+you get only the required plugins. An entry with the same plugin name as a required plugin
+replaces that plugin's repo and ref wherever it is installed, for example to try a newer
+`compound-engineering`. A list can't remove a required plugin. To add a plugin for one agent
+only, see "Adding plugins and skills for one agent" under "Prompt overrides".
 
 **Old IDs fail.** Before v2.0.0 an entry was a registry ID in the form
 `@owner/marketplace/plugin`. Those now fail the prepare step, and for a
@@ -542,14 +548,19 @@ credentials. A private repo fails the same way as a missing one ("not found or p
 **When and where they are installed.** In the agent job, before `sudo` is dropped and before any
 consumer code runs, the "Install plugins and skills" step fetches each plugin into
 `$RUNNER_TEMP`, checks it, and copies it root-owned and read-only into `/opt/agent-plugins`, with
-a manifest. Its step summary lists each plugin's repo, ref, commit and skill count, so you can
-see exactly what a run used. If any plugin can't be fetched or resolved, the step fails, naming
+a manifest. Its step summary, headed by the agent's prompt ids, lists each plugin's repo, ref,
+commit and skill count (and the skills of the generated plugins by name), so you can see exactly
+what a run used. If any plugin can't be fetched or resolved, the step fails, naming
 the plugin, and nothing is installed.
 
 The same step builds one more plugin, `agent-skills`, from trusted local files: the brain skills
 (`brain-page`, `brain-ingest`, `brain-bootstrap`, `brain-setup`) when `brain` is on, and the
 vendored `build-ticket`, `build-feature-map` and `find-docs` skills. The prompts name them as
-`agent-skills:build-ticket` and so on. `find-docs` is Upstash's Context7 skill, copied from
+`agent-skills:build-ticket` and so on. Each agent gets only the ones its prompts declare:
+`find-docs` for plan, implement, implement-pr, bug-fix and review, `build-feature-map` for
+feature-map, `build-ticket` for triage. With `brain` on, every agent also gets `brain-page`,
+which holds the `brain` command. An agent with none of these (verify, update-branch, with brain
+off) gets no `agent-skills` plugin. `find-docs` is Upstash's Context7 skill, copied from
 `upstash/context7` at a pinned commit: it looks up current library docs by running the `ctx7`
 CLI (pinned, through `npx`) in Bash, so it works on both harnesses. It needs no API key; runs
 use Context7's anonymous rate limits.
@@ -580,13 +591,16 @@ The "Check required skills" step, after the install and before the `setup` comma
 run when an installed plugin doesn't provide one, naming the skill and its plugin. That can
 happen when a `plugins:` entry replaces a required plugin with a version that lacks the skill. On
 opencode, where skills have bare names, it also fails when two installed plugins provide the
-same required skill name. The check is skipped for a prompt your repo replaces with
-`.agents/prompts/<id>/prompt.md`, since your prompt decides which skills it uses. An `append.md`
-doesn't skip it.
+same required skill name. For a prompt your repo replaces with `.agents/prompts/<id>/prompt.md`,
+the central skills are dropped, since your prompt decides which skills it uses; the check then
+covers only the skills you declare in that folder's `config.yaml`, and is skipped when there are
+none. An `append.md` keeps the central skills, and your declared skills are added to them. Triage
+checks both of its prompts, `triage-format` and `triage-dedupe`.
 
 The agent's prompt ends with a "Required skills" block that names the same skills. If one still
 won't load when the agent runs, the agent writes `skill-unavailable.txt` and stops. The run
-fails with the agent's reason, and nothing is posted. A replaced `prompt.md` gets no block.
+fails with the agent's reason, and nothing is posted. A replaced `prompt.md` gets a block only
+for the skills you declare.
 
 ### Repository skills
 
@@ -626,7 +640,8 @@ Rules:
 - **Copies of the built-in skills are skipped.** `build-ticket`, `build-feature-map`,
   `find-docs`, and the `brain-*` skills when `brain` is on, come from the workflow's pinned
   copies in `agent-skills`. A repo copy of one (from `setup --skills-only`, say) is skipped,
-  unchecked, with a notice in the prepare log.
+  unchecked, with a notice in the prepare log, and every agent installs the pinned copy in its
+  place, even an agent whose prompts don't use that skill.
 - **Mistakes fail every agent.** A missing or invalid `SKILL.md`, a symlink out of its skill, a
   submodule, a duplicate name, or more than 2 MiB of skill files in total fails the prepare step
   of every agent. The status comment names each bad skill. Files directly in a skills folder
@@ -698,14 +713,16 @@ diff PRs against `origin/<default branch>`.
 ### Prompt overrides (`.agents/prompts/`)
 
 A repo can fit an agent's instructions to its own stack. Each agent's task prompt has an id,
-and `.agents/prompts/<id>/` may hold either or both of these files:
+and `.agents/prompts/<id>/` may hold either or both of these files, plus a `config.yaml` that
+adds plugins and skills for that agent (see "Adding plugins and skills for one agent" below):
 
 - `append.md`: added after the central prompt, under a `## Project-specific instructions`
   heading. This is the usual choice.
 - `prompt.md`: replaces the central prompt. It must keep the agent's required placeholders
   (table below); the run fails naming any that are missing. With both files, `append.md` follows
-  the replacement. A replacement owns its skills: the agent's required-skills check and the
-  "Required skills" block are left out (see "Plugins").
+  the replacement. A replacement owns its skills: the central prompt's required skills are left
+  out of the check and the "Required skills" block, which name only the skills its `config.yaml`
+  declares (see "Plugins").
 
 | Id | Agent | Required placeholders in a replacement `prompt.md` |
 |---|---|---|
@@ -738,8 +755,8 @@ Rules:
   branch's prompts. The change applies once it is merged.
 - **Mistakes in the folder fail every agent.** An unknown id (such as `implment/`), any other
   file (such as `review/extraction.md`; a `README.md` in `.agents/prompts/` or in an id's folder
-  is allowed and ignored), a nested folder, a symlink, an empty file or a file
-  over 64 KiB fails the prepare step of every agent in the repo. The status comment names the
+  is allowed and ignored), a nested folder, a symlink, an empty file, a file over 64 KiB or an
+  invalid `config.yaml` (below) fails the prepare step of every agent in the repo. The status comment names the
   entry. A replacement missing a required placeholder, or either file using a placeholder the
   agent doesn't supply, fails only that agent, when it starts, before any run. The error names
   the file and lists the allowed placeholders.
@@ -753,6 +770,39 @@ Rules:
   working-tree files or run repo scripts there. To pull a file into the prompt, read it from the
   default branch (use your default branch's name in place of `main`):
   `` !`git show origin/main:docs/agent-guidelines.md` ``.
+
+#### Adding plugins and skills for one agent
+
+`.agents/prompts/<id>/config.yaml` adds plugins and required skills for the agent that runs that
+prompt, and no other:
+
+```yaml
+# .agents/prompts/plan/config.yaml
+plugins:
+  - acme/agent-plugins:acme-standards@4f2c1e0d9b8a7c6e5f4d3c2b1a0f9e8d7c6b5a4f
+skills:
+  - acme-standards:api-design
+  - mattpocock-skills:tdd
+```
+
+- **`plugins:`** takes entries in the `.agents/config.yaml` form. They are installed only for
+  this agent. An entry with the same plugin name as a required plugin or a global extra replaces
+  that entry for this agent only.
+- **`skills:`** lists skills as `<plugin>:<skill>`. Each is checked before the run, like the
+  central required skills, and named in the prompt's "Required skills" block, after the central
+  ones (or alone, with a replacement `prompt.md`). A skill's plugin must be installed for this
+  agent: a required plugin (one the prompt doesn't otherwise use, such as `mattpocock-skills`
+  for plan, is then installed for it), a global extra, an entry in this file's `plugins:`,
+  `agent-skills` (a vendored skill, or a brain skill with `brain: true`) or `repo-skills` (one of
+  your repo's own skills).
+- **Only beside an override.** The folder must also hold a `prompt.md` or an `append.md`.
+- **Mistakes fail the prepare step of every agent**, naming the file and the entry: a
+  `config.yaml` with no override beside it, an unknown key, an entry not in the form above, a
+  repeated entry, or a skill whose plugin isn't installed for that agent. Whether that plugin
+  really has the skill is checked when the agent runs, in "Check required skills".
+- Triage runs both `triage-format` and `triage-dedupe` in one job, so it installs what either
+  folder adds. The two may not add one plugin name from different repos or refs.
+- Like the rest of `.agents/`, the file is read from the default branch only.
 
 ### How the workflows apply it
 
@@ -775,7 +825,8 @@ Rules:
 4. It checks that the harness's secret is set, then, in this order:
    "Install Claude Code" (and opencode on `harness: opencode`), "Check out brain
    tools" and "Install brain tools" when `brain` is on, "Install plugins and
-   skills" (the required plugins, the extras, `agent-skills` and `repo-skills`), "Write
+   skills" (the required plugins its prompts use, the extras, the prompts' `config.yaml`
+   additions, `agent-skills` and `repo-skills`), "Write
    opencode config" on opencode, and "Check required skills". Only then does it
    check out the consumer code, drop `sudo` and run the `setup` command (skipped
    when empty). After the setup command, "Remove repo-supplied agent settings"

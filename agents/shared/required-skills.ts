@@ -7,7 +7,9 @@
 // assertSkillsLoaded() fails the run on that file before any extraction or publish.
 //
 // A consumer that replaces a prompt (`.agents/prompts/<id>/prompt.md`) owns its skills, so that
-// id gets neither the check nor the block. An `append.md` changes neither.
+// id drops the central skills from the check and the block. An `append.md` keeps them. Either way
+// the skills the consumer declares for the id (`.agents/prompts/<id>/config.yaml`) are added
+// (promptSkills()).
 //
 // Like prompts.ts, this module must not import `yaml`, nor common.ts (sandcastle): the resolver
 // and the check CLI load it.
@@ -58,17 +60,34 @@ export const skillUnavailablePath = (env: NodeJS.ProcessEnv = process.env): stri
 /** The heading of the block resolvePrompt() adds. */
 export const REQUIRED_SKILLS_HEADING = "## Required skills";
 
+export interface PromptSkillsOptions {
+  /** Whether the consumer's `prompt.md` replaces the central prompt. */
+  readonly replaced: boolean;
+  /** The skills the consumer declares for the id in its `config.yaml`. */
+  readonly added: readonly RequiredSkill[];
+}
+
 /**
- * The block resolvePrompt() adds to a central prompt with required skills, naming each skill the
- * way `harness` loads it and the absolute path to write if one won't load. Null when the prompt
- * needs no skills.
+ * The skills a run of `id` requires: the central prompt's, unless the consumer replaced it, then
+ * the consumer's declared ones not already listed.
+ */
+export const promptSkills = (id: PromptId, { replaced, added }: PromptSkillsOptions): RequiredSkill[] => {
+  const skills = replaced ? [] : [...REQUIRED_SKILLS[id]];
+  for (const skill of added) {
+    if (!skills.some((other) => qualifiedName(other) === qualifiedName(skill))) skills.push(skill);
+  }
+  return skills;
+};
+
+/**
+ * The block resolvePrompt() adds to a prompt with required skills, naming each skill the way
+ * `harness` loads it and the absolute path to write if one won't load. Null when there are none.
  */
 export const requiredSkillsBlock = (
-  id: PromptId,
+  skills: readonly RequiredSkill[],
   harness: Harness,
   unavailablePath: string = skillUnavailablePath(),
 ): string | null => {
-  const skills = REQUIRED_SKILLS[id];
   if (skills.length === 0) return null;
   return [
     REQUIRED_SKILLS_HEADING,

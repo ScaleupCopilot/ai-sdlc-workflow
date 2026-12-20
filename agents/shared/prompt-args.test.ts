@@ -13,6 +13,8 @@ const config = (overrides: Partial<ResolvedAgentsConfig> = {}): ResolvedAgentsCo
   plugins: [],
   brain: true,
   provider: null,
+  prompts: {},
+  repoSkillCopies: [],
   baseBranch: "main",
   codingStandardsFile: null,
   ...overrides,

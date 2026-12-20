@@ -8,6 +8,7 @@
 // AGENTS_CONFIG_REF (default `origin/<DEFAULT_BRANCH>`), never from the working tree, which
 // under pull_request_target is the PR head. It writes AGENTS_CONFIG_FILE (plus the standards
 // copy, any prompt overrides and, when the repo has skills, REPO_SKILLS_FILE) to OUTPUT_DIR,
+// with each `.agents/prompts/<id>/config.yaml` checked and stored as AGENTS_CONFIG_FILE's `prompts`,
 // and `base_branch`, `harness`, `setup`, `plugins` and `brain` to $GITHUB_OUTPUT.
 // The workflow must then copy OUTPUT_DIR's files into a root-owned directory and set
 // AGENTS_CONFIG_DIR to it before any PR code (such as the setup command) runs.
@@ -16,14 +17,16 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkPromptAdditions, promptConfigPath } from "./agent-plugins";
 import {
   AGENTS_CONFIG_FILE,
   CODING_STANDARDS_COPY,
   formatPluginEntry,
   isAgentSkillsName,
+  type PromptAdditions,
   type ResolvedAgentsConfig,
 } from "./agents-config";
-import { parseAgentsConfig } from "./parse-agents-config";
+import { parseAgentsConfig, parsePromptConfig } from "./parse-agents-config";
 import { readRepoSkills } from "./read-repo-skills";
 import { readRepoSkillsFile, REPO_SKILLS_FILE } from "./repo-skills";
 import {
@@ -88,14 +91,23 @@ export interface PromptOverride {
   readonly content: string;
 }
 
+/** A prompt's `config.yaml` text, not yet parsed. */
+export interface PromptConfigText {
+  readonly id: PromptId;
+  readonly content: string;
+}
+
+/** The per-prompt additions file in `.agents/prompts/<id>/`. */
+const PROMPT_CONFIG = "config.yaml";
+
 /**
- * The prompt overrides under `.agents/prompts/` at `ref`. Each must be a regular file at
- * `<id>/prompt.md` or `<id>/append.md` for a known prompt id, non-empty UTF-8 text, and at most
- * MAX_OVERRIDE_BYTES. Anything else fails, naming every bad entry, so a typo can't silently run
- * the central prompts. Extraction prompts are never overridable.
+ * The prompt overrides and per-prompt config files under `.agents/prompts/` at `ref`. Each must be
+ * a regular file at `<id>/prompt.md`, `<id>/append.md` or `<id>/config.yaml` for a known prompt id,
+ * non-empty UTF-8 text, and at most MAX_OVERRIDE_BYTES. Anything else fails, naming every bad
+ * entry, so a typo can't silently run the central prompts. Extraction prompts are never overridable.
  */
-export const readPromptOverrides = (repoDir: string, ref: string): PromptOverride[] => {
-  if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${PROMPTS_PATH}`])) return [];
+export const readPromptFolder = (repoDir: string, ref: string): { overrides: PromptOverride[]; configs: PromptConfigText[] } => {
+  if (!gitSucceeds(repoDir, ["cat-file", "-e", `${ref}:${PROMPTS_PATH}`])) return { overrides: [], configs: [] };
   const type = gitText(repoDir, ["cat-file", "-t", `${ref}:${PROMPTS_PATH}`]).trim();
   if (type !== "tree") {
     throw new Error(`\`${PROMPTS_PATH}\` must be a folder, but it is a ${type === "blob" ? "file or symlink" : type}`);
@@ -105,7 +117,8 @@ export const readPromptOverrides = (repoDir: string, ref: string): PromptOverrid
   const listing = gitText(repoDir, ["ls-tree", "-r", "-z", `${ref}:${PROMPTS_PATH}`]);
   const problems: string[] = [];
   const overrides: PromptOverride[] = [];
-  const allowed = `Only \`<id>/prompt.md\` and \`<id>/append.md\` are allowed (extraction prompts can't be overridden); valid ids: ${PROMPT_IDS.join(", ")}`;
+  const configs: PromptConfigText[] = [];
+  const allowed = `Only \`<id>/prompt.md\`, \`<id>/append.md\` and \`<id>/${PROMPT_CONFIG}\` are allowed (extraction prompts can't be overridden); valid ids: ${PROMPT_IDS.join(", ")}`;
   for (const entry of listing.split("\0").filter(Boolean)) {
     const tab = entry.indexOf("\t");
     const [mode, objectType, object] = entry.slice(0, tab).split(" ");
@@ -126,8 +139,8 @@ export const readPromptOverrides = (repoDir: string, ref: string): PromptOverrid
       problems.push(`${shown}: \`${id}\` is not an agent prompt id. ${allowed}`);
       continue;
     }
-    if (!isOverrideFile(file)) {
-      problems.push(`${shown}: only prompt.md or append.md may go in an agent folder. ${allowed}`);
+    if (!isOverrideFile(file) && file !== PROMPT_CONFIG) {
+      problems.push(`${shown}: only prompt.md, append.md or ${PROMPT_CONFIG} may go in an agent folder. ${allowed}`);
       continue;
     }
     if (objectType !== "blob" || (mode !== "100644" && mode !== "100755")) {
@@ -154,12 +167,13 @@ export const readPromptOverrides = (repoDir: string, ref: string): PromptOverrid
       problems.push(`${shown}: is empty; delete it to use the central prompt`);
       continue;
     }
-    overrides.push({ id, file, content });
+    if (isOverrideFile(file)) overrides.push({ id, file, content });
+    else configs.push({ id, content });
   }
   if (problems.length > 0) {
     throw new Error(`Invalid prompt overrides: ${problems.join("; ")}`);
   }
-  return overrides;
+  return { overrides, configs };
 };
 
 /**
@@ -211,14 +225,31 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
   const settings = parseAgentsConfig(readAtRef(repoDir, ref, CONFIG_PATH));
   const standards = readAtRef(repoDir, ref, STANDARDS_PATH);
   const hasStandards = standards !== null;
-  const overrides = readPromptOverrides(repoDir, ref);
+  const { overrides, configs } = readPromptFolder(repoDir, ref);
   // A repo copy of a skill agent-skills already installs (from `setup --skills-only`) is skipped:
   // the workflow's pinned copy is the one the prompts are written for, and on opencode two skills
-  // with one bare name would fail the required-skill check.
+  // with one bare name would fail the required-skill check. Every agent then gets the pinned copy
+  // (repoSkillCopies), so no agent loses a skill the repo committed.
   const { repoSkills, ignored } = readRepoSkills(repoDir, ref, (name) => isAgentSkillsName(name, settings.brain));
   for (const source of ignored) {
-    console.log(`::notice title=Repo skill skipped::${source} is skipped: the workflow installs its own copy of that skill in the agent-skills plugin.`);
+    console.log(`::notice title=Repo skill skipped::${source} is skipped: every agent installs the workflow's own copy of that skill in the agent-skills plugin.`);
   }
+  const repoSkillCopies = [...new Set(ignored.map((source) => path.posix.basename(source)))];
+  // Each prompt's additions, checked against what that agent installs.
+  const prompts: Partial<Record<PromptId, PromptAdditions>> = {};
+  const additionProblems: string[] = [];
+  const repoSkillNames = repoSkills.skills.map((skill) => skill.name);
+  for (const { id, content } of configs) {
+    const additions = parsePromptConfig(content, promptConfigPath(id));
+    additionProblems.push(...checkPromptAdditions(id, additions, {
+      plugins: settings.plugins,
+      brain: settings.brain,
+      repoSkills: repoSkillNames,
+      hasPromptFile: overrides.some((override) => override.id === id),
+    }));
+    prompts[id] = additions;
+  }
+  if (additionProblems.length > 0) throw new Error(`Invalid prompt additions: ${additionProblems.join("; ")}`);
 
   fs.mkdirSync(outputDir, { recursive: true });
   // Flat names only (handoff.sh carries top-level files), built from validated ids, never raw paths.
@@ -248,6 +279,8 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
         ...settings,
         baseBranch: defaultBranch,
         codingStandardsFile: hasStandards ? CODING_STANDARDS_COPY : null,
+        prompts,
+        repoSkillCopies,
       },
       null,
       2,
@@ -272,6 +305,8 @@ export const resolveAgentsConfig = (options: ResolveOptions): ResolvedAgentsConf
     ...settings,
     baseBranch: defaultBranch,
     codingStandardsFile: hasStandards ? copyPath : null,
+    prompts,
+    repoSkillCopies,
   };
 };
 
@@ -296,7 +331,9 @@ if (isCli) {
       `Agent settings from ${config.baseBranch}: harness ${config.harness}, model ${config.model}, ` +
         `${config.plugins.length} plugin(s), brain ${config.brain ? "on" : "off"}, ` +
         `setup ${config.setup ? "set" : "none"}, coding standards ${config.codingStandardsFile ? "found" : "none"}, ` +
-        `${overrides} prompt override file(s), ${repoSkills.length} repo skill(s)` +
+        `${overrides} prompt override file(s), ` +
+        `${Object.keys(config.prompts).length} prompt config(s)${Object.keys(config.prompts).length ? ` (${Object.keys(config.prompts).join(", ")})` : ""}, ` +
+        `${repoSkills.length} repo skill(s)` +
         `${repoSkills.length ? `: ${repoSkills.map((skill) => skill.source).join(", ")}` : ""}.`,
     );
   } catch (error) {

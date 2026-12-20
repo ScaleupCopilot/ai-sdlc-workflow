@@ -27,7 +27,7 @@ export const DEFAULTS = {
   /** The extra plugins (DEFAULT_PLUGINS), as `<owner>/<repo>:<plugin>@<ref>` lines. */
   /** @type {string[]} */
   plugins: [],
-  /** The names of the plugins always installed (REQUIRED_PLUGINS). */
+  /** The names of the required plugins (REQUIRED_PLUGINS), installed for the agents whose prompts use them. */
   requiredPlugins: ["compound-engineering", "mattpocock-skills", "ponytail"],
   brain: true,
   agents: [...AGENT_NAMES],
@@ -118,9 +118,9 @@ export const configStarter = ({ agents, harness = DEFAULTS.harness }) => {
     "",
     ...harnessLines,
     "",
-    `# Extra plugins to install, each \`<owner>/<repo>:<plugin>[@<ref>]\` from a public GitHub`,
+    `# Extra plugins to install for every agent, each \`<owner>/<repo>:<plugin>[@<ref>]\` from a public GitHub`,
     "# marketplace repo; the ref is a branch, tag or full SHA (default: the repo's default branch).",
-    `# ${DEFAULTS.requiredPlugins.join(", ")} are always installed; an entry with one`,
+    `# ${DEFAULTS.requiredPlugins.join(", ")} are always installed for the agents that use them; an entry with one`,
     "# of those names replaces its repo and ref. Default: no extras. Context7 docs lookup comes",
     "# built in (the find-docs skill); its MCP plugin, which loads only on claude, is an example:",
     "# plugins:",
@@ -147,6 +147,9 @@ Each agent's task prompt has an id. A folder \`.agents/prompts/<id>/\` may hold 
 - \`prompt.md\`: replaces the central prompt. It must keep the agent's required placeholders, or
   that agent fails when it starts.
 
+Beside either one, a \`config.yaml\` may add plugins (\`plugins:\`, in the \`.agents/config.yaml\`
+form) and required skills (\`skills:\`, as \`<plugin>:<skill>\`) for that agent only.
+
 Overrides are read from the default branch only: a PR that changes them runs with the default
 branch's prompts. Any other file in this folder (except a \`README.md\`), an unknown id, an empty
 file or a nested folder fails every agent in the repo.
@@ -163,7 +166,8 @@ export const promptIdReadme = (id) =>
   `# Overrides for \`${id}\`
 
 Add \`append.md\` to add instructions after the central \`${id}\` prompt, or \`prompt.md\` to replace
-it. See [../README.md](../README.md) for the rules.
+it. With either, \`config.yaml\` can add plugins and required skills for this agent. See
+[../README.md](../README.md) for the rules.
 `;
 
 /** @param {string} message */
@@ -289,7 +293,7 @@ const handMapping = () => {
   const required = entries.filter(([, entry]) => isRequiredEntry(entry));
   const rewritten = entries.filter(([, entry]) => !isRequiredEntry(entry));
   return [
-    `delete ${required.map(([old]) => `"${old}"`).join(", ")} (always installed)`,
+    `delete ${required.map(([old]) => `"${old}"`).join(", ")} (installed for the agents that use them)`,
     ...rewritten.map(([old, entry]) => `replace "${old}" with "${entry}"`),
   ].join("; ");
 };

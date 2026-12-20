@@ -12,6 +12,7 @@ import {
   placeholdersIn,
   resolvePrompt,
 } from "./prompts";
+import { AGENTS_CONFIG_FILE } from "./agents-config";
 import { REPO_SKILLS_FILE, REPO_SKILLS_HEADING, repoSkillsBlock } from "./repo-skills";
 import {
   REQUIRED_SKILLS,
@@ -33,7 +34,7 @@ const read = (file: string) => fs.readFileSync(file, "utf8");
 const central = (id: (typeof PROMPT_IDS)[number]) => read(centralPromptPath(id));
 /** The central prompt as resolvePrompt() gives it with no overrides: its "Required skills" block after it. */
 const centralWithBlock = (id: (typeof PROMPT_IDS)[number], harness: "claude" | "opencode" = "claude") => {
-  const block = requiredSkillsBlock(id, harness);
+  const block = requiredSkillsBlock(REQUIRED_SKILLS[id], harness);
   return block === null ? central(id) : `${central(id).trimEnd()}\n\n${block}`;
 };
 
@@ -170,7 +171,7 @@ describe("resolvePrompt", () => {
   it("ends the plan prompt with the Required skills block, after the append text", () => {
     const dir = configDir({ [overrideFileName("plan", "append.md")]: "Keep plans short.\n" });
     const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
-    const block = requiredSkillsBlock("plan", "claude") ?? "";
+    const block = requiredSkillsBlock(REQUIRED_SKILLS["plan"], "claude") ?? "";
     assert.ok(text.endsWith(`${APPEND_HEADING}\n\nKeep plans short.\n\n${block}`));
     assert.ok(text.indexOf(APPEND_HEADING) < text.indexOf(REQUIRED_SKILLS_HEADING));
   });
@@ -206,6 +207,33 @@ describe("resolvePrompt", () => {
     });
     const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
     assert.equal(text, `Plan {{ISSUE_CONTEXT_PATH}}.\n\n${APPEND_HEADING}\n\nBe terse.\n`);
+  });
+
+  const withAdditions = (files: Record<string, string>, prompts: unknown) => configDir({
+    ...files,
+    [AGENTS_CONFIG_FILE]: JSON.stringify({
+      setup: null, harness: "claude", model: "m", plugins: [], brain: false, provider: null,
+      baseBranch: "main", codingStandardsFile: null, prompts,
+    }),
+  });
+  const tdd = { plugin: "mattpocock-skills", skill: "tdd" };
+
+  it("adds the consumer's declared skills to the block after the central ones", () => {
+    const dir = withAdditions({ [overrideFileName("plan", "append.md")]: "TDD.\n" }, { plan: { plugins: [], skills: [tdd] } });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "claude" }));
+    assert.ok(text.endsWith(requiredSkillsBlock([...REQUIRED_SKILLS.plan, tdd], "claude") ?? "-"));
+    assert.match(text, /- `compound-engineering:ce-plan`\n- `mattpocock-skills:tdd`\n/);
+  });
+
+  it("gives a replaced prompt a block naming only its declared skills", () => {
+    const dir = withAdditions({ [overrideFileName("plan", "prompt.md")]: "Plan {{ISSUE_CONTEXT_PATH}}.\n" }, { plan: { plugins: [], skills: [tdd] } });
+    const text = read(resolvePrompt("plan", { required: ["ISSUE_CONTEXT_PATH"], configDir: dir, harness: "opencode" }));
+    assert.equal(text, `Plan {{ISSUE_CONTEXT_PATH}}.\n\n${requiredSkillsBlock([tdd], "opencode")}`);
+  });
+
+  it("does not give one prompt's declared skills to another", () => {
+    const dir = withAdditions({ [overrideFileName("plan", "append.md")]: "x\n" }, { plan: { plugins: [], skills: [tdd] } });
+    assert.equal(read(resolvePrompt("verify", { required: [], configDir: dir, harness: "claude" })), central("verify"));
   });
 
   it("adds no block to a prompt that requires no skills", () => {
@@ -248,7 +276,7 @@ describe("repository skills block", () => {
     assert.match(text, /^- `repo-skills:conventions`: Use conventions when the task needs it\.$/m);
     assert.match(text, /^- `repo-skills:deploy`: /m);
     assert.match(text, /When one fits the task, or a step of it, load it with the Skill tool/);
-    assert.ok(text.endsWith(requiredSkillsBlock("plan", "claude") ?? ""));
+    assert.ok(text.endsWith(requiredSkillsBlock(REQUIRED_SKILLS["plan"], "claude") ?? ""));
   });
 
   it("names them by bare name on opencode", () => {

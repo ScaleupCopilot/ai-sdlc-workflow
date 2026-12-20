@@ -34,7 +34,7 @@ const EXPECTED: Record<string, {
   "update-branch": { wrapper: "agent-update-branch.yaml", baseSha: true, promptId: "update-branch" },
   implement: { wrapper: "agent-implement.yaml", promptId: "implement" },
   "bug-fix": { wrapper: "agent-bug-fix.yaml", promptId: "bug-fix" },
-  triage: { wrapper: "agent-triage.yaml", authorGate: true, promptId: "triage-format" },
+  triage: { wrapper: "agent-triage.yaml", authorGate: true, promptId: "triage-format,triage-dedupe" },
   "feature-map": { wrapper: null, forkGate: true, fence: "feature-map", promptId: "feature-map" },
 };
 
@@ -288,6 +288,12 @@ export const checkCalledWorkflow = (agent: string, text: string): string[] => {
         !new RegExp(`agent-tsx agents/shared/check-required-skills\\.ts ${promptId} "\\$HARNESS"$`, "m").test(checkStep.run ?? "")) {
       problems.push(`agent: "${checkStep.name}" must run check-required-skills.ts ${promptId} "$HARNESS"`);
     }
+    // The install step installs only what these prompts need, so it must name the same ones.
+    const installStep = pluginsIndex >= 0 ? steps[pluginsIndex] : undefined;
+    if (installStep && promptId &&
+        !new RegExp(`agent-tsx agents/shared/install-plugins\\.ts ${promptId}$`, "m").test(installStep.run ?? "")) {
+      problems.push(`agent: "${installStep.name}" must run install-plugins.ts ${promptId}`);
+    }
     for (const step of steps) {
       const gating = GATING_STEPS.includes(step.name ?? "") ||
         /agent-tsx agents\/shared\/(install-plugins|check-required-skills)\.ts\b/.test(step.run ?? "");
@@ -407,6 +413,15 @@ const SHARED_STEPS = [
   "publish/Check out the PR head",
 ];
 
+/**
+ * A step as checkSharedSteps compares it. The plugin install names its agent's prompts last
+ * (checked per agent in checkWorkflow), so that argument is blanked here.
+ */
+const sharedForm = (key: string, step: Step): Step =>
+  key === "agent/Install plugins and skills" && typeof step.run === "string"
+    ? { ...step, run: step.run.replace(/(install-plugins\.ts) \S+$/m, "$1 <prompt-ids>") }
+    : step;
+
 /** Problems with the SHARED_STEPS copies across the called workflows, keyed by agent name. */
 export const checkSharedSteps = (texts: Record<string, string>): string[] => {
   const docs = Object.entries(texts).map(([agent, text]) => [agent, parse(text) as Workflow] as const);
@@ -415,8 +430,10 @@ export const checkSharedSteps = (texts: Record<string, string>): string[] => {
     const [job, name] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     const variants = new Map<string, string[]>();
     for (const [agent, doc] of docs) {
-      const step = doc.jobs?.[job]?.steps?.find((candidate) => candidate.name === name);
-      if (step) variants.set(JSON.stringify(step), [...(variants.get(JSON.stringify(step)) ?? []), agent]);
+      const found = doc.jobs?.[job]?.steps?.find((candidate) => candidate.name === name);
+      if (!found) continue;
+      const step = JSON.stringify(sharedForm(key, found));
+      variants.set(step, [...(variants.get(step) ?? []), agent]);
     }
     const holders = [...variants.values()].flat();
     if (holders.length < 2) problems.push(`${key}: shared by fewer than two workflows; drop it from SHARED_STEPS`);
@@ -438,6 +455,7 @@ const BUG_FIX_TO_IMPLEMENT: [string, string][] = [
   ["Starting the bug fix agent.", "Starting the implementation agent."],
   ["agents/bug-fix/bug-fix.ts", "agents/implement/implement.ts"],
   ["check-required-skills.ts bug-fix", "check-required-skills.ts implement"],
+  ["install-plugins.ts bug-fix", "install-plugins.ts implement"],
   ["publish-checks.ts outputs bug-fix", "publish-checks.ts outputs implement"],
   ['"RUN_NAME":"bug-fix"', '"RUN_NAME":"implement"'],
 ];
@@ -655,7 +673,7 @@ jobs:
         uses: actions/checkout@v7
         with: { repository: mindmuxai/brain.md, ref: 9577f728eee4990f0248ae0d675e11ede92d8149, path: .brain-src, persist-credentials: false }
       - name: Install plugins and skills
-        run: agent-tsx agents/shared/install-plugins.ts
+        run: agent-tsx agents/shared/install-plugins.ts fixture
       - name: Write opencode config
         run: agent-tsx agents/shared/opencode-config.ts "$RUNNER_TEMP/opencode.json"
       - name: Check required skills
@@ -768,14 +786,14 @@ describe("checkCalledWorkflow", () => {
   it("flags claude-plugins", () =>
     fires(broken("opencode-ai@4.5.6\n", "opencode-ai@4.5.6 claude-plugins@0.2.0\n          claude-plugins install some/plugin < /dev/null\n"), /uses claude-plugins/));
   it("flags a missing plugin install", () =>
-    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", ""), /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts fixture\n", ""), /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
   it("flags the plugin install before the agent settings", () =>
     fires(broken("      - name: Install agent settings\n        run: for file in agents-config.json repo-skills.json; do sudo install \"$OUTPUT_DIR/$file\" \"$AGENTS_CONFIG_DIR/$file\"; done\n", "")
       .replace("      - name: Check required skills\n", "      - name: Install agent settings\n        run: for file in agents-config.json repo-skills.json; do sudo install \"$OUTPUT_DIR/$file\" \"$AGENTS_CONFIG_DIR/$file\"; done\n      - name: Check required skills\n"),
       /must install the plugins \(install-plugins\.ts\) after Install agent settings/));
   it("flags the plugin install after sudo is dropped", () =>
-    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", "")
-      .replace("      - name: Project setup\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n      - name: Project setup\n"),
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts fixture\n", "")
+      .replace("      - name: Project setup\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts fixture\n      - name: Project setup\n"),
       /must install the plugins \(install-plugins\.ts\) after Install agent settings and before sudo is dropped/));
   it("flags a missing required-skill check", () =>
     fires(broken("      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n", ""), /must check the required skills/));
@@ -787,6 +805,10 @@ describe("checkCalledWorkflow", () => {
     fires(broken("      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n", "")
       .replace("      - name: Project setup\n", "      - name: Check required skills\n        run: agent-tsx agents/shared/check-required-skills.ts fixture \"$HARNESS\"\n      - name: Project setup\n"),
       /must check the required skills \(check-required-skills\.ts\) after the plugin install and before sudo is dropped/));
+  it("flags a plugin install for another prompt, or for none", () => {
+    fires(broken("install-plugins.ts fixture\n", "install-plugins.ts plan\n"), /"Install plugins and skills" must run install-plugins\.ts fixture/);
+    fires(broken("install-plugins.ts fixture\n", "install-plugins.ts\n"), /"Install plugins and skills" must run install-plugins\.ts fixture/);
+  });
   it("flags a required-skill check of another prompt", () =>
     fires(broken("check-required-skills.ts fixture", "check-required-skills.ts plan"), /"Check required skills" must run check-required-skills\.ts fixture "\$HARNESS"/));
   it("flags an agent step that does not pin AGENT_PLUGINS_DIR", () => {
@@ -815,8 +837,8 @@ describe("checkCalledWorkflow", () => {
       .replace("      - name: Check out brain tools\n", "      - name: Write opencode config\n        run: agent-tsx agents/shared/opencode-config.ts \"$RUNNER_TEMP/opencode.json\"\n      - name: Check out brain tools\n"),
       /"Write opencode config" writes the opencode config before the plugin install/));
   it("flags the brain checkout after the plugin install", () =>
-    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n", "")
-      .replace("      - name: Check out brain tools\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts\n      - name: Check out brain tools\n"),
+    fires(broken("      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts fixture\n", "")
+      .replace("      - name: Check out brain tools\n", "      - name: Install plugins and skills\n        run: agent-tsx agents/shared/install-plugins.ts fixture\n      - name: Check out brain tools\n"),
       /"Check out brain tools" must check out the brain tools before the plugin install/));
   it("flags a removal step that keeps ~/.claude/skills", () =>
     fires(broken(' "$HOME/.claude/skills"', ""), /"Remove repo-supplied agent settings" must remove "\$HOME\/\.claude\/skills"/));

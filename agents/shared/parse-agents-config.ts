@@ -12,12 +12,16 @@ import {
   isRecord,
   mergePlugins,
   parsePluginEntry,
+  parseSkillRef,
   PLUGIN_ENTRY_FORMAT,
+  SKILL_REF_FORMAT,
   splitProviderModel,
   type AgentsSettings,
   type OpenCodeProvider,
   type PluginEntry,
+  type PromptAdditions,
 } from "./agents-config";
+import type { RequiredSkill } from "./required-skills";
 
 const FILE = "`.agents/config.yaml`";
 const KEYS = ["setup", "harness", "model", "plugins", "brain", "agents", "provider"] as const;
@@ -39,11 +43,11 @@ export const AGENT_NAMES = [
   "triage",
 ] as const;
 
-const invalid = (message: string): Error => new Error(`${FILE}: ${message}`);
+const invalid = (message: string, file: string = FILE): Error => new Error(`${file}: ${message}`);
 
-const nonEmptyString = (value: unknown, field: string): string => {
+const nonEmptyString = (value: unknown, field: string, file: string = FILE): string => {
   if (!isNonEmptyString(value)) {
-    throw invalid(`\`${field}\` must be a non-empty string`);
+    throw invalid(`\`${field}\` must be a non-empty string`, file);
   }
   return value;
 };
@@ -64,13 +68,14 @@ const FORMAT_HINT =
   "`EveryInc/compound-engineering-plugin:compound-engineering`";
 
 /** One `plugins:` string, parsed; an old registry ID or any other form fails with the new form. */
-const parsePluginItem = (value: unknown, index: number): PluginEntry => {
+const parsePluginItem = (value: unknown, index: number, file: string = FILE): PluginEntry => {
   const field = `plugins[${index}]`;
-  const text = nonEmptyString(value, field).trim();
+  const text = nonEmptyString(value, field, file).trim();
   const entry = parsePluginEntry(text);
   if (entry && GENERATED_PLUGINS.includes(entry.plugin)) {
     throw invalid(
       `\`${field}\`: the plugin name \`${entry.plugin}\` is reserved for the skills the workflow installs itself. Remove the line.`,
+      file,
     );
   }
   if (entry) return entry;
@@ -80,10 +85,73 @@ const parsePluginItem = (value: unknown, index: number): PluginEntry => {
     throw invalid(
       `\`${field}\`: \`${text}\` is an old plugin ID. Replace the line with:\n  - ${replacement}\n` +
         `(\`${plugin}\` is installed by default, so you can also delete the line.)`,
+      file,
     );
   }
   const kind = text.startsWith("@") ? "an old plugin ID, which is no longer accepted" : "not a plugin entry";
-  throw invalid(`\`${field}\`: \`${text}\` is ${kind}. ${FORMAT_HINT}`);
+  throw invalid(`\`${field}\`: \`${text}\` is ${kind}. ${FORMAT_HINT}`, file);
+};
+
+/** A `plugins:` list: entries parsed, a repeated plugin name fails. */
+const parsePluginList = (value: unknown, file: string): PluginEntry[] => {
+  if (!Array.isArray(value)) {
+    throw invalid(`\`plugins\` must be a list of plugin entries (\`${PLUGIN_ENTRY_FORMAT}\`)`, file);
+  }
+  const seen = new Set<string>();
+  return value.map((item, index) => {
+    const entry = parsePluginItem(item, index, file);
+    if (seen.has(entry.plugin)) {
+      throw invalid(`\`plugins[${index}]\`: plugin \`${entry.plugin}\` is listed more than once`, file);
+    }
+    seen.add(entry.plugin);
+    return entry;
+  });
+};
+
+/** YAML text as a mapping; `null` for an empty document. Throws naming the file. */
+const parseMapping = (text: string, file: string, example: string): Record<string, unknown> | null => {
+  let doc: unknown;
+  try {
+    doc = parse(text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    throw invalid(`not valid YAML (${reason})`, file);
+  }
+  if (doc === null || doc === undefined) return null;
+  if (!isRecord(doc)) throw invalid(`must be a mapping of settings, such as \`${example}\``, file);
+  return doc;
+};
+
+const PROMPT_CONFIG_KEYS = ["plugins", "skills"] as const;
+
+/**
+ * Parses a prompt's `.agents/prompts/<id>/config.yaml` (`file` names it in errors): `plugins:`
+ * entries in the `.agents/config.yaml` form, and `skills:` as `<plugin>:<skill>`. Unknown keys,
+ * bad entries and repeats fail, naming the file and the entry.
+ */
+export const parsePromptConfig = (text: string, file: string): PromptAdditions => {
+  const record = parseMapping(text, file, "skills: [<plugin>:<skill>]") ?? {};
+  for (const key of Object.keys(record)) {
+    if (!(PROMPT_CONFIG_KEYS as readonly string[]).includes(key)) {
+      throw invalid(`unknown key \`${key}\` (allowed: ${PROMPT_CONFIG_KEYS.join(", ")})`, file);
+    }
+  }
+  const plugins = "plugins" in record ? parsePluginList(record.plugins, file) : [];
+  const skills: RequiredSkill[] = [];
+  if ("skills" in record) {
+    if (!Array.isArray(record.skills)) throw invalid(`\`skills\` must be a list of skills (\`${SKILL_REF_FORMAT}\`)`, file);
+    record.skills.forEach((item, index) => {
+      const field = `skills[${index}]`;
+      const text = nonEmptyString(item, field, file).trim();
+      const skill = parseSkillRef(text);
+      if (!skill) throw invalid(`\`${field}\`: \`${text}\` is not a skill. Write each as \`${SKILL_REF_FORMAT}\`, for example \`compound-engineering:ce-plan\``, file);
+      if (skills.some((other) => other.plugin === skill.plugin && other.skill === skill.skill)) {
+        throw invalid(`\`${field}\`: skill \`${text}\` is listed more than once`, file);
+      }
+      skills.push(skill);
+    });
+  }
+  return { plugins, skills };
 };
 
 /**
@@ -116,19 +184,8 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
   const settings = defaultSettings();
   if (text === null) return settings;
 
-  let doc: unknown;
-  try {
-    doc = parse(text);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    throw invalid(`not valid YAML (${reason})`);
-  }
-  if (doc === null || doc === undefined) return settings;
-  if (typeof doc !== "object" || Array.isArray(doc)) {
-    throw invalid("must be a mapping of settings, such as `model: <name>`");
-  }
-
-  const record = doc as Record<string, unknown>;
+  const record = parseMapping(text, FILE, "model: <name>");
+  if (record === null) return settings;
   for (const key of Object.keys(record)) {
     if (!(KEYS as readonly string[]).includes(key)) {
       throw invalid(`unknown key \`${key}\` (allowed: ${KEYS.join(", ")})`);
@@ -136,22 +193,7 @@ export const parseAgentsConfig = (text: string | null): AgentsSettings => {
   }
 
   // `plugins:` lists extras; the required plugins are always added (mergePlugins).
-  let plugins = settings.plugins;
-  if ("plugins" in record) {
-    if (!Array.isArray(record.plugins)) {
-      throw invalid(`\`plugins\` must be a list of plugin entries (\`${PLUGIN_ENTRY_FORMAT}\`)`);
-    }
-    const seen = new Set<string>();
-    const extras = record.plugins.map((value, index) => {
-      const entry = parsePluginItem(value, index);
-      if (seen.has(entry.plugin)) {
-        throw invalid(`\`plugins[${index}]\`: plugin \`${entry.plugin}\` is listed more than once`);
-      }
-      seen.add(entry.plugin);
-      return entry;
-    });
-    plugins = mergePlugins(extras);
-  }
+  const plugins = "plugins" in record ? mergePlugins(parsePluginList(record.plugins, FILE)) : settings.plugins;
 
   if ("agents" in record) {
     if (!Array.isArray(record.agents)) {

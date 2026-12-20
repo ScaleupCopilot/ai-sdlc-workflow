@@ -11,9 +11,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { agentsConfigDir, loadAgentsConfig, type Harness } from "./agents-config";
+import { agentsConfigDir, loadAgentsConfig, readPromptAdditions, type Harness } from "./agents-config";
 import { readRepoSkillsFile, repoSkillsBlock } from "./repo-skills";
-import { REQUIRED_SKILLS, requiredSkillsBlock } from "./required-skills";
+import { promptSkills, requiredSkillsBlock } from "./required-skills";
 
 /** The agents/ folder, which the central prompt paths are relative to. */
 const AGENTS_DIR = path.join(import.meta.dirname, "..");
@@ -130,8 +130,9 @@ export interface ResolvePromptOptions {
  * `promptFile`. The base is the consumer's replacement `prompt.md` when installed, else the
  * central prompt. An installed `append.md` follows under APPEND_HEADING. When the consumer repo
  * has skills of its own (repo-skills.ts, installed in the config dir), a "Repository skills" block
- * naming them follows, on a replacement prompt too. A central prompt with required skills then
- * ends with their "Required skills" block (required-skills.ts); a replacement prompt gets none.
+ * naming them follows, on a replacement prompt too. The prompt then ends with a "Required skills"
+ * block (required-skills.ts) naming promptSkills(): the central prompt's skills unless replaced,
+ * plus the consumer's declared ones.
  * With no config dir (a workflow that runs no resolver) the central prompt is used. Overrides are
  * read only from the config dir, never OUTPUT_DIR, which PR code can write.
  */
@@ -216,9 +217,13 @@ export const resolvePrompt = (
   const harness = (): Harness => (resolvedHarness ??= options.harness ?? loadAgentsConfig().harness);
   const repoSkills = readRepoSkillsFile(configDir)?.skills ?? [];
   const repoBlock = repoSkills.length > 0 ? repoSkillsBlock(repoSkills, harness()) : null;
-  // Code, not prompt text, owns stop-and-report. A replacement prompt owns its own skills.
-  const requiredBlock =
-    replacement === null && REQUIRED_SKILLS[id].length > 0 ? requiredSkillsBlock(id, harness()) : null;
+  // Code, not prompt text, owns stop-and-report. A replacement prompt drops the central skills;
+  // the consumer's declared ones (config.yaml) are named either way.
+  const skills = promptSkills(id, {
+    replaced: replacement !== null,
+    added: readPromptAdditions(configDir)[id]?.skills ?? [],
+  });
+  const requiredBlock = skills.length > 0 ? requiredSkillsBlock(skills, harness()) : null;
   let text = withAppend;
   for (const block of [repoBlock, requiredBlock]) {
     if (block !== null) text = `${text.trimEnd()}\n\n${block}`;

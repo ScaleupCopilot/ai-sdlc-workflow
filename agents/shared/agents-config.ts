@@ -7,6 +7,8 @@
 // the resolver needs the parser (parse-agents-config.ts).
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { PromptId } from "./prompts";
+import type { RequiredSkill } from "./required-skills";
 
 export const DEFAULT_MODEL = "claude-opus-4-8";
 
@@ -60,7 +62,7 @@ export const REPO_SKILLS_PLUGIN = "repo-skills";
 /** Plugin names the install step generates itself, so a `plugins:` entry may not use them. */
 export const GENERATED_PLUGINS: readonly string[] = [AGENT_SKILLS_PLUGIN, REPO_SKILLS_PLUGIN];
 
-/** The vendored skills (this repo's skills/) every run gets in AGENT_SKILLS_PLUGIN. */
+/** The vendored skills (this repo's skills/) an agent can select into AGENT_SKILLS_PLUGIN. */
 export const VENDORED_SKILLS = ["build-ticket", "build-feature-map", "find-docs"] as const;
 
 /**
@@ -93,14 +95,28 @@ export const parsePluginEntry = (text: string): PluginEntry | null => {
   return { repo, plugin, ref: ref ?? null };
 };
 
+/** How a skill is written in a prompt's `config.yaml`, for error messages and docs. */
+export const SKILL_REF_FORMAT = "<plugin>:<skill>";
+
+const SKILL_REF = new RegExp(String.raw`^(${PLUGIN_NAME_PATTERN}):(${PLUGIN_NAME_PATTERN})$`);
+
+/** Parses `<plugin>:<skill>`, or returns null when the text is not in that form. */
+export const parseSkillRef = (text: string): RequiredSkill | null => {
+  const match = SKILL_REF.exec(text);
+  if (!match) return null;
+  const [, plugin, skill] = match;
+  if ([plugin, skill].some((part) => part === "." || part === "..")) return null;
+  return { plugin, skill };
+};
+
 /** An entry in its config form, `<owner>/<repo>:<plugin>[@<ref>]`. */
 export const formatPluginEntry = (entry: PluginEntry): string =>
   `${entry.repo}:${entry.plugin}${entry.ref ? `@${entry.ref}` : ""}`;
 
 /**
- * The plugins the central prompts depend on, always installed whatever `plugins:` says. A
- * `plugins:` entry with the same plugin name replaces one (its repo and ref). Central entries
- * pin a full SHA.
+ * The plugins the central prompts depend on, installed for the agents whose prompts use them
+ * (agent-plugins.ts) whatever `plugins:` says. A `plugins:` entry with the same plugin name
+ * replaces one (its repo and ref). Central entries pin a full SHA.
  */
 export const REQUIRED_PLUGINS: readonly PluginEntry[] = [
   { repo: "EveryInc/compound-engineering-plugin", plugin: "compound-engineering", ref: "2797c4f322fdd0a11a7f3b1087599fa84442f084" },
@@ -125,6 +141,19 @@ export const mergePlugins = (extras: readonly PluginEntry[]): PluginEntry[] => {
   const requiredNames = new Set(REQUIRED_PLUGINS.map((entry) => entry.plugin));
   return [...required, ...extras.filter((entry) => !requiredNames.has(entry.plugin))];
 };
+
+/**
+ * What a consumer adds for one prompt in `.agents/prompts/<id>/config.yaml`: plugins installed for
+ * that agent only (a name already in the list replaces that entry for this agent), and skills the
+ * prompt requires, checked before the run and named in its "Required skills" block.
+ */
+export interface PromptAdditions {
+  readonly plugins: readonly PluginEntry[];
+  readonly skills: readonly RequiredSkill[];
+}
+
+/** The consumer's additions by prompt id; an id without a `config.yaml` has no entry. */
+export type PromptAdditionsMap = Readonly<Partial<Record<PromptId, PromptAdditions>>>;
 
 /** The base branch when no resolved config exists and BASE_BRANCH is unset. */
 export const DEFAULT_BASE_BRANCH = "main";
@@ -177,6 +206,13 @@ export interface ResolvedAgentsConfig extends AgentsSettings {
    * from, because the workflow moves the resolver's output to a root-owned directory.
    */
   readonly codingStandardsFile: string | null;
+  /** The consumer's per-prompt additions (`.agents/prompts/<id>/config.yaml`). */
+  readonly prompts: PromptAdditionsMap;
+  /**
+   * The agent-skills skills the repo committed copies of. The resolver skips those copies, so
+   * every agent installs the workflow's copy in their place.
+   */
+  readonly repoSkillCopies: readonly string[];
 }
 
 export const defaultSettings = (): AgentsSettings => ({
@@ -198,6 +234,39 @@ export const agentsConfigDir = (env: NodeJS.ProcessEnv = process.env): string | 
 
 export const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
+
+/** Resolved per-prompt additions: each a plugin list and a list of `{ plugin, skill }`. */
+const checkResolvedPrompts = (value: unknown): PromptAdditionsMap | null => {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return null;
+  const result: Partial<Record<string, PromptAdditions>> = {};
+  for (const [id, additions] of Object.entries(value)) {
+    if (!/^[a-z][a-z-]*$/.test(id) || !isRecord(additions) || Object.keys(additions).length !== 2) return null;
+    const plugins = checkPlugins(additions.plugins);
+    if (!plugins || !Array.isArray(additions.skills)) return null;
+    const skills: RequiredSkill[] = [];
+    for (const item of additions.skills) {
+      if (!isRecord(item) || Object.keys(item).length !== 2 || typeof item.plugin !== "string" || typeof item.skill !== "string") return null;
+      const parsed = parseSkillRef(`${item.plugin}:${item.skill}`);
+      if (!parsed || parsed.plugin !== item.plugin || parsed.skill !== item.skill) return null;
+      skills.push(parsed);
+    }
+    result[id] = { plugins, skills };
+  }
+  return result as PromptAdditionsMap;
+};
+
+/** Resolved repo skill copies: unique skill names. */
+const checkRepoSkillCopies = (value: unknown): string[] | null => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const names = new Set<string>();
+  for (const name of value) {
+    if (typeof name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(name) || names.has(name)) return null;
+    names.add(name);
+  }
+  return [...names];
+};
 
 /** A resolved plugin list: entries that round-trip through the config form, names unique. */
 const checkPlugins = (value: unknown): PluginEntry[] | null => {
@@ -249,6 +318,10 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     provider = { name: value.name, baseUrl: value.baseUrl };
   }
   if (!isNonEmptyString(record.baseBranch)) throw bad("baseBranch");
+  const prompts = checkResolvedPrompts(record.prompts);
+  if (!prompts) throw bad("prompts");
+  const repoSkillCopies = checkRepoSkillCopies(record.repoSkillCopies);
+  if (!repoSkillCopies) throw bad("repoSkillCopies");
   if (record.codingStandardsFile !== null && record.codingStandardsFile !== CODING_STANDARDS_COPY) {
     throw bad("codingStandardsFile");
   }
@@ -262,6 +335,8 @@ const checkResolved = (value: unknown, dir: string): ResolvedAgentsConfig => {
     baseBranch: record.baseBranch,
     codingStandardsFile:
       record.codingStandardsFile === null ? null : path.join(dir, CODING_STANDARDS_COPY),
+    prompts,
+    repoSkillCopies,
   };
 };
 
@@ -280,6 +355,8 @@ export const readAgentsConfig = (
       ...defaultSettings(),
       baseBranch: env.BASE_BRANCH || DEFAULT_BASE_BRANCH,
       codingStandardsFile: null,
+      prompts: {},
+      repoSkillCopies: [],
     };
   }
   const file = path.join(dir, AGENTS_CONFIG_FILE);
@@ -299,6 +376,18 @@ export const readAgentsConfig = (
   }
   return checkResolved(parsed, dir);
 };
+
+/** `dir`'s resolved config, or null when there is no `dir` or the dir has none (a prompt-only config dir, as in tests). */
+const readResolvedIfPresent = (dir: string | undefined): ResolvedAgentsConfig | null =>
+  dir && fs.existsSync(path.join(dir, AGENTS_CONFIG_FILE)) ? readAgentsConfig(dir) : null;
+
+/** The per-prompt additions in `dir`'s resolved config; none without one. resolvePrompt() reads it. */
+export const readPromptAdditions = (dir: string | undefined): PromptAdditionsMap =>
+  readResolvedIfPresent(dir)?.prompts ?? {};
+
+/** The repo skill copies in `dir`'s resolved config; none without one. */
+export const readRepoSkillCopies = (dir: string | undefined): readonly string[] =>
+  readResolvedIfPresent(dir)?.repoSkillCopies ?? [];
 
 /**
  * The `{{PROJECT_DOCS}}` prompt argument: the docs an agent should read. The conventions are

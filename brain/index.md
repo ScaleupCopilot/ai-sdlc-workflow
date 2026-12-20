@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T17:40:36.696Z._
+_Auto-generated. Last updated 2026-12-20T22:11:27.611Z._
 
 - [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
 - [agents-never-push-github-dir](pages/agents-never-push-github-dir.md) — category: decision | tags: [security, workflows, publish] | ## Decision
@@ -12,6 +12,7 @@ _Auto-generated. Last updated 2026-12-20T17:40:36.696Z._
 - [harness-setting-and-agent-factory](pages/harness-setting-and-agent-factory.md) — category: decision | tags: [config, harness, opencode, agents] | ## Decision
 - [label-driven-pipeline](pages/label-driven-pipeline.md) — category: concept | tags: [agents, github] | ## Definition
 - [no-token-in-agent-step](pages/no-token-in-agent-step.md) — category: decision | tags: [security, architecture] | ## Decision
+- [per-agent-plugin-sets](pages/per-agent-plugin-sets.md) — category: decision | tags: [plugins, skills, consumers, prompts] | ## Decision
 - [per-repo-prompt-overrides](pages/per-repo-prompt-overrides.md) — category: decision | tags: [prompts, security, consumers] | ## Decision
 - [produce-then-extract](pages/produce-then-extract.md) — category: decision | tags: [agents, sandcastle] | ## Decision
 - [prompts-name-skills-not-slash](pages/prompts-name-skills-not-slash.md) — category: decision | tags: [prompts, plugins, skills] | **Skills in prompts.** Sandcastle pipes each prompt into `claude --print` on stdin. Headless

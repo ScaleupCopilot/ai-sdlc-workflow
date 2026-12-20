@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [prompts, security, consumers]
 created: "2026-12-16T12:11:28"
-updated: "2026-12-20T12:27:57"
+updated: "2026-12-20T16:58:55"
 ---
 
 <!-- compiled_truth -->
@@ -70,3 +70,9 @@ Agent pushes are not yet fenced from `.agents/prompts/` (only `.github/` is, per
   summary: "Consumer repo skills (#46) ride the same settings path: repo-skills.json in AGENTS_CONFIG_DIR; see repo-skills-from-default-branch."
   source: "issue #46"
   affects: [per-repo-prompt-overrides, repo-skills-from-default-branch]
+
+- time: 2026-12-20T16:58:55
+  kind: decision
+  summary: "A prompt folder may now hold config.yaml (plugins: and skills:) adding plugins and required skills for that agent only; needs a prompt.md or append.md beside it. A replacement prompt.md now drops only the central skills: its declared skills are still checked and named in the Required skills block. See per-agent-plugin-sets."
+  source: "issue #47"
+  affects: [per-repo-prompt-overrides, per-agent-plugin-sets]
