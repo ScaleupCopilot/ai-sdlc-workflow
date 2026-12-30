@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [config, harness, opencode, agents]
 created: "2026-12-18T01:39:34"
-updated: "2026-12-20T17:36:39"
+updated: "2026-12-30T13:18:21"
 ---
 
 <!-- compiled_truth -->
@@ -48,9 +48,11 @@ opencode gets its prompt as one command-line argument, which Linux caps at 128 K
 ## Setup CLI (#31)
 `setup --harness` writes the harness keys and checks that harness's secret. See [[setup-cli-harness-choice]].
 
+## Released
+Everything above, including #30, #31 and per-agent plugins (#61), was first released in `v2.1.0`.
+
 ## Not done
 - No live opencode run has been made yet: the opencode section of `docs/VERIFY-WORKFLOWS.md` (plan on opencode with skills loading, missing key, large PR) is unticked. Provider auth, `skills.paths` and the 1.19.x config keys are proven only by tests.
-- #30, #31 and per-agent plugins (#61) are merged after `v2.0.0` and not yet released, so consumers on `v2` don't have them.
 - opencode usage reporting (deliberately skipped with a log line).
 
 Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce-then-extract]], [[prompts-name-skills-not-slash]], [[no-token-in-agent-step]].
@@ -134,4 +136,16 @@ Related: [[consumer-agents-config]], [[agents-never-push-github-dir]], [[produce
   kind: decision
   summary: "Recorded #30 and #31 as shipped; Not done now lists only the live run, the release and usage reporting"
   source: "PRs #58, #60"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-30T13:18:14
+  kind: decision
+  summary: "#30, #31 and #61 released in v2.1.0; dropped them from Not done"
+  source: "v2.1.0 release (PR #63)"
+  affects: [harness-setting-and-agent-factory]
+
+- time: 2026-12-30T13:18:21
+  kind: decision
+  summary: "Worded the release note so it doesn't go stale at the next tag move"
+  source: "v2.1.0 release (PR #63)"
   affects: [harness-setting-and-agent-factory]
