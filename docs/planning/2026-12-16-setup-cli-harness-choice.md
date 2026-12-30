@@ -4,7 +4,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Shipped in [#60](https://github.com/ScaleupCopilot/ai-sdlc-workflow/pull/60) (not yet released) |
+| Status | Shipped in [#60](https://github.com/ScaleupCopilot/ai-sdlc-workflow/pull/60) (released in `v2.1.0`) |
 | Change name | `setup` asks for the harness and checks that harness's secrets; docs cover opencode |
 | Related features | Consumer setup command (#7) |
 | Complexity | Low — one prompt, one secret check, doc updates |

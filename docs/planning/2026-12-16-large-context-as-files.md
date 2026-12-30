@@ -4,7 +4,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Shipped in [#58](https://github.com/ScaleupCopilot/ai-sdlc-workflow/pull/58) (not yet released); the opencode criteria wait for a live run |
+| Status | Shipped in [#58](https://github.com/ScaleupCopilot/ai-sdlc-workflow/pull/58) (released in `v2.1.0`); the opencode criteria wait for a live run |
 | Change name | Diffs, PR comments and issue bodies go to files the prompt points to |
 | Related features | Per-repo prompt overrides (#6); `harness-setting-and-agent-factory` |
 | Complexity | Medium — eight prompts (review, verify, implement-pr, triage-format, triage-dedupe, implement, bug-fix, explore) and their override placeholders change together |
