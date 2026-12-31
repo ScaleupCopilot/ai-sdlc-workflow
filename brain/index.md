@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T22:36:39.707Z._
+_Auto-generated. Last updated 2026-12-31T15:51:14.374Z._
 
 - [agent-tools-from-trusted-ref](pages/agent-tools-from-trusted-ref.md) — category: decision | tags: [security, agent-tools] | ## Decision
 - [agents-never-push-github-dir](pages/agents-never-push-github-dir.md) — category: decision | tags: [security, workflows, publish] | ## Decision

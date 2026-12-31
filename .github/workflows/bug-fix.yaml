@@ -267,7 +267,8 @@ jobs:
         if: steps.go.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: gh issue view "$ISSUE_NUMBER" --comments > "$RUNNER_TEMP/prepare/issue_context.txt" || true
+          OUTPUT_DIR: ${{ runner.temp }}/prepare
+        run: agent-tsx agents/shared/fetch-issue-context.ts "$ISSUE_NUMBER"
 
       - name: Pack the prepare files
         if: steps.go.outputs.run == 'true'
