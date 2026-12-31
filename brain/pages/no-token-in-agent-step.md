@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, architecture]
 created: "2026-12-15T10:13:53"
-updated: "2026-12-15T19:20:38"
+updated: "2026-12-31T10:51:14"
 ---
 
 <!-- compiled_truth -->
@@ -75,3 +75,9 @@ The agent runs arbitrary model-driven commands on content that PR authors can in
   summary: "Sudo dropped before setup, not after"
   source: "fix/drop-sudo-before-setup, drill AE2, 2026-12-16"
   affects: [no-token-in-agent-step]
+
+- time: 2026-12-31T10:51:14
+  kind: decision
+  summary: "prepare fetches issue context with 'gh issue view --json' (agents/shared/fetch-issue-context.ts), never plain 'gh issue view': the plain form also queries projectItems, which the App token can't read, so it failed for issues on a Projects board. The old '|| true' hid that and agents planned from the title alone. The fetch now fails the prepare job, and plan/implement/bug-fix refuse an empty context (readIssueContext)."
+  source: fix/issue-context-fetch
+  affects: [plan, implement, bug-fix]

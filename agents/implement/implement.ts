@@ -6,13 +6,12 @@ import {
   baseRef,
   fail,
   git,
-  ISSUE_CONTEXT_FILE,
   outputDir,
-  readContextFile,
   required,
   writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { readIssueContext } from "../shared/issue-context";
 import { resolvePrompt } from "../shared/prompts";
 import { assertSkillsLoaded, clearSkillUnavailable } from "../shared/required-skills";
 
@@ -21,9 +20,7 @@ const ISSUE_TITLE = required("ISSUE_TITLE");
 const BRANCH = required("BRANCH");
 
 try {
-  const issueContext =
-    readContextFile(ISSUE_CONTEXT_FILE).trim() ||
-    `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
+  const issueContext = readIssueContext(ISSUE_NUMBER);
 
   const config = loadAgentsConfig();
   clearSkillUnavailable();

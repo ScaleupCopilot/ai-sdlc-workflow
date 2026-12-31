@@ -8,14 +8,13 @@ import {
   asRecord,
   asString,
   fail,
-  ISSUE_CONTEXT_FILE,
-  readContextFile,
   required,
   standardSchema,
   writeJson,
   writeText,
 } from "../shared/common";
 import { loadAgentsConfig, projectDocs } from "../shared/agents-config";
+import { readIssueContext } from "../shared/issue-context";
 import { resolvePrompt } from "../shared/prompts";
 import { runWithExtraction } from "../shared/run-with-extraction";
 
@@ -51,9 +50,7 @@ const ISSUE_NUMBER = required("ISSUE_NUMBER");
 const ISSUE_TITLE = required("ISSUE_TITLE");
 
 try {
-  const issueContext =
-    readContextFile(ISSUE_CONTEXT_FILE).trim() ||
-    `Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}`;
+  const issueContext = readIssueContext(ISSUE_NUMBER);
 
   const result = await runWithExtraction({
     name: `plan-#${ISSUE_NUMBER}`,
